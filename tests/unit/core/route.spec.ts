@@ -17,7 +17,7 @@ describe("Route (Unit)", () => {
       const route = new Route("/users", router);
       route.get(noop);
 
-      const routes = (router as unknown as { routes: { method: string; path: string }[] }).routes;
+      const routes = router.getRegisteredRoutes();
       expect(routes.length).toBe(1);
       expect(routes[0]).toMatchObject({ method: "GET", path: "/users" });
     });
@@ -26,7 +26,7 @@ describe("Route (Unit)", () => {
       const route = new Route("/users", router);
       route.post(noop);
 
-      const routes = (router as unknown as { routes: { method: string; path: string }[] }).routes;
+      const routes = router.getRegisteredRoutes();
       expect(routes.length).toBe(1);
       expect(routes[0]).toMatchObject({ method: "POST", path: "/users" });
     });
@@ -35,7 +35,7 @@ describe("Route (Unit)", () => {
       const route = new Route("/users/:id", router);
       route.put(noop);
 
-      const routes = (router as unknown as { routes: { method: string; path: string }[] }).routes;
+      const routes = router.getRegisteredRoutes();
       expect(routes.length).toBe(1);
       expect(routes[0]).toMatchObject({ method: "PUT", path: "/users/:id" });
     });
@@ -44,7 +44,7 @@ describe("Route (Unit)", () => {
       const route = new Route("/users/:id", router);
       route.delete(noop);
 
-      const routes = (router as unknown as { routes: { method: string; path: string }[] }).routes;
+      const routes = router.getRegisteredRoutes();
       expect(routes.length).toBe(1);
       expect(routes[0]).toMatchObject({ method: "DELETE", path: "/users/:id" });
     });
@@ -53,7 +53,7 @@ describe("Route (Unit)", () => {
       const route = new Route("/users/:id", router);
       route.patch(noop);
 
-      const routes = (router as unknown as { routes: { method: string; path: string }[] }).routes;
+      const routes = router.getRegisteredRoutes();
       expect(routes.length).toBe(1);
       expect(routes[0]).toMatchObject({ method: "PATCH", path: "/users/:id" });
     });
@@ -62,7 +62,7 @@ describe("Route (Unit)", () => {
       const route = new Route("/users", router);
       route.options(noop);
 
-      const routes = (router as unknown as { routes: { method: string; path: string }[] }).routes;
+      const routes = router.getRegisteredRoutes();
       expect(routes.length).toBe(1);
       expect(routes[0]).toMatchObject({ method: "OPTIONS", path: "/users" });
     });
@@ -71,7 +71,7 @@ describe("Route (Unit)", () => {
       const route = new Route("/users", router);
       route.head(noop);
 
-      const routes = (router as unknown as { routes: { method: string; path: string }[] }).routes;
+      const routes = router.getRegisteredRoutes();
       expect(routes.length).toBe(1);
       expect(routes[0]).toMatchObject({ method: "HEAD", path: "/users" });
     });
@@ -80,7 +80,7 @@ describe("Route (Unit)", () => {
       const route = new Route("/ping", router);
       route.all(noop);
 
-      const routes = (router as unknown as { routes: { method: string }[] }).routes;
+      const routes = router.getRegisteredRoutes();
       expect(routes.length).toBe(7);
     });
   });
@@ -105,7 +105,7 @@ describe("Route (Unit)", () => {
       const route = new Route("/items", router);
       route.get(noop).post(noop).delete(noop);
 
-      const routes = (router as unknown as { routes: { method: string; path: string }[] }).routes;
+      const routes = router.getRegisteredRoutes();
       expect(routes.length).toBe(3);
 
       for (const r of routes) {
@@ -119,13 +119,14 @@ describe("Route (Unit)", () => {
   });
 
   describe("Multiple Handlers", () => {
-    it("should pass multiple handlers to the router", () => {
+    it("should pass multiple handlers to the router", async () => {
       const handler2: Handler = (_req, _res, next) => next();
+      const finalHandler: Handler = (_req, res) => res.send("both ran");
       const route = new Route("/protected", router);
-      route.get(noop, handler2);
+      route.get(noop, handler2, finalHandler);
 
-      const routes = (router as unknown as { routes: { handlers: unknown[] }[] }).routes;
-      expect(routes[0].handlers.length).toBe(2);
+      const response = await router.handle(new Request("http://localhost/protected"));
+      expect(await response.text()).toBe("both ran");
     });
   });
 });

@@ -16,100 +16,47 @@ describe("Router (Unit)", () => {
     router = new Router();
   });
 
+  const ok = (body: string) => (_req: any, res: any) => res.send(body);
+  const get = (path: string, method = "GET") => router.handle(new Request(`http://localhost${path}`, { method }));
+  const text = async (path: string, method = "GET") => (await get(path, method)).text();
+
   describe("Route Registration", () => {
-    it("should register GET route", () => {
-      router.get("/users", () => {});
+    for (const method of ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"] as const) {
+      it(`should register ${method} route`, async () => {
+        (router as any)[method.toLowerCase()]("/users/:id", ok(method));
 
-      const routes = (router as unknown as { routes: unknown[] }).routes;
-      expect(routes.length).toBe(1);
-      expect(routes[0]).toMatchObject({
-        method: "GET",
-        path: "/users",
+        expect(router.getRegisteredRoutes()).toEqual([{ method, path: "/users/:id", fullPath: "/users/:id" }]);
+        expect(await text("/users/1", method)).toBe(method);
       });
+    }
+
+    it("should register HEAD route", async () => {
+      router.head("/users", (_req: any, res: any) => res.set("X-Head", "yes").end());
+
+      expect(router.getRegisteredRoutes()).toEqual([{ method: "HEAD", path: "/users", fullPath: "/users" }]);
+      expect((await get("/users", "HEAD")).headers.get("x-head")).toBe("yes");
     });
 
-    it("should register POST route", () => {
-      router.post("/users", () => {});
+    it("should register ALL route for all methods", async () => {
+      router.all("/ping", ok("pong"));
 
-      const routes = (router as unknown as { routes: unknown[] }).routes;
-      expect(routes.length).toBe(1);
-      expect(routes[0]).toMatchObject({
-        method: "POST",
-        path: "/users",
-      });
+      expect(router.getRegisteredRoutes().length).toBe(7); // listed once per standard method
+      for (const method of ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]) {
+        expect(await text("/ping", method)).toBe("pong");
+      }
     });
 
-    it("should register PUT route", () => {
-      router.put("/users/:id", () => {});
+    it("should register multiple handlers for a route", async () => {
+      const calls: string[] = [];
+      router.get(
+        "/users",
+        (_req: any, _res: any, next: any) => { calls.push("h1"); next(); },
+        (_req: any, _res: any, next: any) => { calls.push("h2"); next(); },
+        (_req: any, res: any) => { calls.push("h3"); res.send("done"); }
+      );
 
-      const routes = (router as unknown as { routes: unknown[] }).routes;
-      expect(routes.length).toBe(1);
-      expect(routes[0]).toMatchObject({
-        method: "PUT",
-        path: "/users/:id",
-      });
-    });
-
-    it("should register DELETE route", () => {
-      router.delete("/users/:id", () => {});
-
-      const routes = (router as unknown as { routes: unknown[] }).routes;
-      expect(routes.length).toBe(1);
-      expect(routes[0]).toMatchObject({
-        method: "DELETE",
-        path: "/users/:id",
-      });
-    });
-
-    it("should register PATCH route", () => {
-      router.patch("/users/:id", () => {});
-
-      const routes = (router as unknown as { routes: unknown[] }).routes;
-      expect(routes.length).toBe(1);
-      expect(routes[0]).toMatchObject({
-        method: "PATCH",
-        path: "/users/:id",
-      });
-    });
-
-    it("should register OPTIONS route", () => {
-      router.options("/users", () => {});
-
-      const routes = (router as unknown as { routes: unknown[] }).routes;
-      expect(routes.length).toBe(1);
-      expect(routes[0]).toMatchObject({
-        method: "OPTIONS",
-        path: "/users",
-      });
-    });
-
-    it("should register HEAD route", () => {
-      router.head("/users", () => {});
-
-      const routes = (router as unknown as { routes: unknown[] }).routes;
-      expect(routes.length).toBe(1);
-      expect(routes[0]).toMatchObject({
-        method: "HEAD",
-        path: "/users",
-      });
-    });
-
-    it("should register ALL route for all methods", () => {
-      router.all("/ping", () => {});
-
-      const routes = (router as unknown as { routes: unknown[] }).routes;
-      expect(routes.length).toBe(7); // GET, POST, PUT, DELETE, PATCH, OPTIONS, HEAD
-    });
-
-    it("should register multiple handlers for a route", () => {
-      const handler1 = () => {};
-      const handler2 = () => {};
-      const handler3 = () => {};
-
-      router.get("/users", handler1, handler2, handler3);
-
-      const routes = (router as unknown as { routes: { handlers: unknown[] }[] }).routes;
-      expect(routes[0].handlers.length).toBe(3);
+      expect(await text("/users")).toBe("done");
+      expect(calls).toEqual(["h1", "h2", "h3"]);
     });
 
     it("should support chaining", () => {
@@ -119,151 +66,120 @@ describe("Router (Unit)", () => {
         .put("/c", () => {});
 
       expect(result).toBe(router);
-      const routes = (router as unknown as { routes: unknown[] }).routes;
-      expect(routes.length).toBe(3);
+      expect(router.getRegisteredRoutes().length).toBe(3);
     });
   });
 
   describe("Path Pattern Parsing", () => {
-    it("should match static path", () => {
-      router.get("/users", () => {});
+    it("should match static path", async () => {
+      router.get("/users", ok("users"));
 
-      const routes = (router as unknown as { routes: { regex: RegExp }[] }).routes;
-      expect(routes[0].regex.test("/users")).toBe(true);
-      expect(routes[0].regex.test("/users/")).toBe(false);
-      expect(routes[0].regex.test("/user")).toBe(false);
+      expect((await get("/users")).status).toBe(200);
+      expect((await get("/users/")).status).toBe(200); // non-strict: trailing slash allowed
+      expect((await get("/user")).status).toBe(404);
     });
 
-    it("should match path with named parameter", () => {
-      router.get("/users/:id", () => {});
+    it("should match path with named parameter", async () => {
+      router.get("/users/:id", (req: any, res: any) => res.json(req.params));
 
-      const routes = (router as unknown as { routes: { regex: RegExp; keys: string[] }[] }).routes;
-      expect(routes[0].regex.test("/users/123")).toBe(true);
-      expect(routes[0].regex.test("/users/abc")).toBe(true);
-      expect(routes[0].regex.test("/users")).toBe(false);
-      expect(routes[0].keys).toEqual(["id"]);
+      expect(await (await get("/users/123")).json()).toEqual({ id: "123" });
+      expect(await (await get("/users/abc")).json()).toEqual({ id: "abc" });
+      expect((await get("/users")).status).toBe(404);
     });
 
-    it("should match path with multiple parameters", () => {
-      router.get("/users/:userId/posts/:postId", () => {});
+    it("should match path with multiple parameters", async () => {
+      router.get("/users/:userId/posts/:postId", (req: any, res: any) => res.json(req.params));
 
-      const routes = (router as unknown as { routes: { regex: RegExp; keys: string[] }[] }).routes;
-      expect(routes[0].regex.test("/users/1/posts/2")).toBe(true);
-      expect(routes[0].keys).toEqual(["userId", "postId"]);
+      expect(await (await get("/users/1/posts/2")).json()).toEqual({ userId: "1", postId: "2" });
     });
 
-    it("should match path with optional parameter", () => {
-      router.get("/users/:id?", () => {});
+    it("should match path with optional parameter", async () => {
+      router.get("/users/:id?", (req: any, res: any) => res.json(req.params));
 
-      const routes = (router as unknown as { routes: { regex: RegExp; keys: string[] }[] }).routes;
-      expect(routes[0].regex.test("/users")).toBe(true);
-      expect(routes[0].regex.test("/users/123")).toBe(true);
-      expect(routes[0].keys).toEqual(["id"]);
+      expect(await (await get("/users")).json()).toEqual({});
+      expect(await (await get("/users/123")).json()).toEqual({ id: "123" });
     });
 
-    it("should match path with wildcard", () => {
-      router.get("/files/*", () => {});
+    it("should match path with wildcard", async () => {
+      router.get("/files/*", (req: any, res: any) => res.json(req.params));
 
-      const routes = (router as unknown as { routes: { regex: RegExp; keys: string[] }[] }).routes;
-      expect(routes[0].regex.test("/files/a")).toBe(true);
-      expect(routes[0].regex.test("/files/a/b/c")).toBe(true);
-      expect(routes[0].regex.test("/files/")).toBe(true);
+      expect(await (await get("/files/a")).json()).toEqual({ 0: "a" });
+      expect(await (await get("/files/a/b/c")).json()).toEqual({ 0: "a/b/c" });
+      expect((await get("/files/")).status).toBe(200);
     });
 
-    it("should match path with named wildcard", () => {
-      router.get("/files/*path", () => {});
+    it("should match path with named wildcard", async () => {
+      router.get("/files/*path", (req: any, res: any) => res.json(req.params));
 
-      const routes = (router as unknown as { routes: { regex: RegExp; keys: string[] }[] }).routes;
-      expect(routes[0].regex.test("/files/a/b/c")).toBe(true);
-      expect(routes[0].keys).toContain("path");
+      expect(await (await get("/files/a/b/c")).json()).toEqual({ path: "a/b/c" });
     });
 
-    it("should extract parameters from match", () => {
-      router.get("/users/:id", () => {});
+    it("should not treat regex characters in a literal path as patterns", async () => {
+      router.get("/v1.0/status", ok("status"));
 
-      const routes = (router as unknown as { routes: { regex: RegExp; keys: string[] }[] }).routes;
-      const match = "/users/123".match(routes[0].regex);
-      expect(match).toBeTruthy();
-      expect(match![1]).toBe("123");
-    });
-
-    it("should extract multiple parameters", () => {
-      router.get("/users/:userId/posts/:postId", () => {});
-
-      const routes = (router as unknown as { routes: { regex: RegExp; keys: string[] }[] }).routes;
-      const match = "/users/42/posts/99".match(routes[0].regex);
-      expect(match).toBeTruthy();
-      expect(match![1]).toBe("42");
-      expect(match![2]).toBe("99");
+      expect((await get("/v1.0/status")).status).toBe(200);
+      expect((await get("/v1X0/status")).status).toBe(404);
     });
   });
 
   describe("Middleware Registration", () => {
-    it("should register global middleware", () => {
-      const middleware = () => {};
-      router.use(middleware);
+    it("should run global middleware before routes registered after it", async () => {
+      const calls: string[] = [];
+      router.use((_req: any, _res: any, next: any) => { calls.push("m1"); next(); });
+      router.use((_req: any, _res: any, next: any) => { calls.push("m2"); next(); });
+      router.get("/", (_req: any, res: any) => { calls.push("route"); res.send("ok"); });
 
-      const middlewares = (router as unknown as { middlewares: unknown[] }).middlewares;
-      expect(middlewares.length).toBe(1);
-      expect(middlewares[0]).toBe(middleware);
+      await get("/");
+      expect(calls).toEqual(["m1", "m2", "route"]);
     });
 
-    it("should register multiple middlewares", () => {
-      const m1 = () => {};
-      const m2 = () => {};
-      const m3 = () => {};
+    it("should run path-based middleware only under its path", async () => {
+      const seen: string[] = [];
+      router.use("/api", (req: any, _res: any, next: any) => { seen.push(req.originalUrl); next(); });
+      router.get("/api/x", ok("x"));
+      router.get("/other", ok("other"));
 
-      router.use(m1);
-      router.use(m2);
-      router.use(m3);
-
-      const middlewares = (router as unknown as { middlewares: unknown[] }).middlewares;
-      expect(middlewares.length).toBe(3);
+      await get("/api/x");
+      await get("/other");
+      expect(seen).toEqual(["/api/x"]);
     });
 
-    it("should register path-based middleware", () => {
-      router.use("/api", () => {});
+    it("should treat 4-param middleware as an error handler", async () => {
+      let normalRuns = 0;
+      router.use((err: unknown, _req: any, res: any, _next: any) => res.status(500).send("never for normal requests"));
+      router.get("/ok", (_req: any, res: any) => { normalRuns++; res.send("fine"); });
+      router.get("/boom", () => { throw new Error("boom"); });
+      router.use((err: any, _req: any, res: any, _next: any) => res.status(500).send(`caught ${err.message}`));
 
-      const prefixMiddlewares = (router as unknown as { prefixMiddlewares: unknown[] }).prefixMiddlewares;
-      expect(prefixMiddlewares.length).toBe(1);
-    });
-
-    it("should register error handler (4-param middleware)", () => {
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const errorHandler = (_err: unknown, _req: unknown, _res: unknown, _next: unknown) => {};
-      router.use(errorHandler);
-
-      const errorHandlers = (router as unknown as { errorHandlers: unknown[] }).errorHandlers;
-      expect(errorHandlers.length).toBe(1);
+      expect(await text("/ok")).toBe("fine");
+      expect(normalRuns).toBe(1);
+      expect(await text("/boom")).toBe("caught boom");
     });
   });
 
   describe("Sub-Router Registration", () => {
-    it("should register sub-router with prefix", () => {
+    it("should register sub-router with prefix", async () => {
       const subRouter = new Router();
-      subRouter.get("/items", () => {});
+      subRouter.get("/items", ok("items"));
 
       router.use("/api", subRouter);
 
-      const children = (router as unknown as { children: { prefix: string; router: Router }[] }).children;
-      expect(children.length).toBe(1);
-      expect(children[0].prefix).toBe("/api");
-      expect(children[0].router).toBe(subRouter);
+      expect(router.getRegisteredRoutes()).toEqual([{ method: "GET", path: "/items", fullPath: "/api/items" }]);
+      expect(await text("/api/items")).toBe("items");
     });
 
-    it("should support nested sub-routers", () => {
+    it("should support nested sub-routers", async () => {
       const v1Router = new Router();
       const usersRouter = new Router();
 
-      usersRouter.get("/", () => {});
-      usersRouter.get("/:id", () => {});
+      usersRouter.get("/", ok("list"));
+      usersRouter.get("/:id", (req: any, res: any) => res.send(`user ${req.params.id}`));
 
       v1Router.use("/users", usersRouter);
       router.use("/api/v1", v1Router);
 
-      const children = (router as unknown as { children: { prefix: string; router: Router }[] }).children;
-      expect(children.length).toBe(1);
-      expect(children[0].prefix).toBe("/api/v1");
+      expect(await text("/api/v1/users")).toBe("list");
+      expect(await text("/api/v1/users/9")).toBe("user 9");
     });
   });
 
@@ -293,45 +209,35 @@ describe("Router (Unit)", () => {
     });
   });
 
+
   describe("Route Grouping", () => {
-    it("should create route group with prefix", () => {
+    it("should create route group with prefix", async () => {
       router.group("/api", (api) => {
-        api.get("/users", () => {});
-        api.get("/posts", () => {});
+        api.get("/users", ok("users"));
+        api.get("/posts", ok("posts"));
       });
 
-      const children = (router as unknown as { children: { prefix: string; router: Router }[] }).children;
-      expect(children.length).toBe(1);
-      expect(children[0].prefix).toBe("/api");
-
-      const groupRoutes = (children[0].router as unknown as { routes: unknown[] }).routes;
-      expect(groupRoutes.length).toBe(2);
+      expect(router.getRegisteredRoutes().map((r) => r.fullPath)).toEqual(["/api/users", "/api/posts"]);
+      expect(await text("/api/posts")).toBe("posts");
     });
 
-    it("should create route group with middleware", () => {
-      const authMiddleware = () => {};
-
-      router.group("/admin", { middleware: [authMiddleware] }, (admin) => {
-        admin.get("/dashboard", () => {});
+    it("should create route group with middleware", async () => {
+      router.group("/admin", { middleware: [(_req: any, res: any) => res.status(401).send("no")] }, (admin) => {
+        admin.get("/dashboard", ok("dashboard"));
       });
 
-      const children = (router as unknown as { children: { prefix: string; router: Router }[] }).children;
-      const groupMiddlewares = (children[0].router as unknown as { middlewares: unknown[] }).middlewares;
-      expect(groupMiddlewares.length).toBe(1);
+      const response = await get("/admin/dashboard");
+      expect(response.status).toBe(401);
     });
 
-    it("should support nested groups", () => {
+    it("should support nested groups", async () => {
       router.group("/api", (api) => {
         api.group("/v1", (v1) => {
-          v1.get("/users", () => {});
+          v1.get("/users", ok("v1 users"));
         });
       });
 
-      const children = (router as unknown as { children: { prefix: string; router: Router }[] }).children;
-      expect(children[0].prefix).toBe("/api");
-
-      const nestedChildren = (children[0].router as unknown as { children: { prefix: string }[] }).children;
-      expect(nestedChildren[0].prefix).toBe("/v1");
+      expect(await text("/api/v1/users")).toBe("v1 users");
     });
   });
 
@@ -404,20 +310,17 @@ describe("Router (Unit)", () => {
     });
   });
 
+
   describe("Middleware Execution Order", () => {
-    it("should track middleware registration order", () => {
+    it("should run middleware and routes in registration order", async () => {
       const tracker = createOrderTracker();
 
-      router.use(() => tracker.track("m1"));
-      router.use(() => tracker.track("m2"));
-      router.get("/", () => tracker.track("handler"));
+      router.use((_req: any, _res: any, next: any) => { tracker.track("m1"); next(); });
+      router.use((_req: any, _res: any, next: any) => { tracker.track("m2"); next(); });
+      router.get("/", (_req: any, res: any) => { tracker.track("handler"); res.send("ok"); });
 
-      // Just verify registration order - execution tested in integration
-      const middlewares = (router as unknown as { middlewares: unknown[] }).middlewares;
-      const routes = (router as unknown as { routes: unknown[] }).routes;
-
-      expect(middlewares.length).toBe(2);
-      expect(routes.length).toBe(1);
+      await get("/");
+      expect(tracker.order).toEqual(["m1", "m2", "handler"]);
     });
   });
 });

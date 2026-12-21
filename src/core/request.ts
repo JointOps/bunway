@@ -178,6 +178,11 @@ export class BunRequest {
     this._baseUrl = baseUrl;
   }
 
+  /** @internal Set the path as seen by the current router (mount prefix removed). */
+  _setPath(path: string): void {
+    this._pathname = path;
+  }
+
   setApp(app: RequestAppContext): void {
     this._app = app;
   }

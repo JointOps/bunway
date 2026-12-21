@@ -100,11 +100,14 @@ export class BunWayApp extends Router {
 
   set(setting: string, value: unknown): this {
     this.settings[setting] = value;
-    if (setting === "strict routing") {
-      this.routerOptions.strict = value === true;
-      this.fastMatcher.setStrict(value === true);
-    }
     return this;
+  }
+
+  protected override routingFlags(): { strict: boolean; sensitive: boolean } {
+    return {
+      strict: this.settings["strict routing"] === true || this.routerOptions.strict === true,
+      sensitive: this.settings["case sensitive routing"] === true || this.routerOptions.caseSensitive === true,
+    };
   }
 
   override get(setting: string): unknown;
@@ -235,22 +238,49 @@ export class BunWayApp extends Router {
       bunReq.setSocketIp(socketAddr?.address ?? null);
     }
 
-    // Run pre-upgrade middlewares
+    // Run pre-upgrade middlewares (global app middleware, then the route's own).
+    // They go through the normal dispatcher, so asynchronous next(err) or a
+    // response sent later (e.g. an auth check) correctly blocks the upgrade.
     const res = new BunResponse();
     res.setApp(this);
+    res.setReq(bunReq);
+    bunReq.setRes(res);
 
-    const pipeline = [...this.getMiddlewares(), ...route.middlewares];
+    const gate = new Router();
+    for (const handler of [...this.getMiddlewares(), ...route.middlewares]) gate.use(handler);
 
-    try {
-      await this.runUpgradePipeline(pipeline, bunReq, res);
-    } catch {
-      // Middleware rejected the upgrade
-      return new Response("Upgrade rejected", { status: 403 });
+    const outcome = await new Promise<{ error: unknown } | "responded">((resolve) => {
+      let settled = false;
+      const settle = (value: { error: unknown } | "responded") => {
+        if (settled) return;
+        settled = true;
+        resolve(value);
+      };
+      res._onFinish(() => settle("responded"));
+      gate.dispatch(
+        bunReq,
+        res,
+        {
+          allowed: null,
+          finished: () => settled,
+          respondWith: () => settle("responded"),
+        },
+        params,
+        (error) => settle({ error })
+      );
+    });
+
+    if (outcome === "responded") {
+      // Middleware answered instead of letting the upgrade through.
+      try {
+        return res.toResponse();
+      } catch {
+        return new Response("Upgrade rejected", { status: 403 });
+      }
     }
 
-    if (res.isSent()) {
-      // Middleware already sent a response (rejected upgrade)
-      return res.toResponse();
+    if (outcome.error !== undefined) {
+      return new Response("Upgrade rejected", { status: 403 });
     }
 
     // Perform the upgrade
@@ -268,67 +298,6 @@ export class BunWayApp extends Router {
     }
 
     return undefined; // Signals successful upgrade to Bun
-  }
-
-  private async runUpgradePipeline(pipeline: Handler[], req: BunRequest, res: BunResponse): Promise<void> {
-    const len = pipeline.length;
-    let idx = 0;
-
-    const next = async (err?: unknown): Promise<void> => {
-      if (err !== undefined) {
-        throw err;
-      }
-      if (idx >= len || res.isSent()) return;
-
-      const handler = pipeline[idx++]!;
-
-      // Track whether next() was called synchronously
-      let nextCalledSync = false;
-      let syncErr: unknown = undefined;
-
-      const done = (error?: unknown): void => {
-        nextCalledSync = true;
-        syncErr = error;
-      };
-
-      let result: unknown;
-      try {
-        result = handler(req, res, done);
-      } catch (e) {
-        throw e;
-      }
-
-      // Fast path: sync handler called next() inline
-      if (nextCalledSync) {
-        if (syncErr !== undefined) {
-          throw syncErr;
-        }
-        // Recurse only if response not yet sent
-        if (!res.isSent()) return next();
-        return;
-      }
-
-      // Slow path: async handler returned a Promise
-      if (
-        result !== null &&
-        result !== undefined &&
-        typeof (result as Promise<void>).then === "function"
-      ) {
-        await (result as Promise<void>);
-        if (nextCalledSync) {
-          if (syncErr !== undefined) {
-            throw syncErr;
-          }
-          if (!res.isSent()) return next();
-        }
-        return;
-      }
-
-      // Handler didn't call next() and didn't return a Promise.
-      // If response was sent, we're done. Otherwise request will hang (matches Express).
-    };
-
-    return next();
   }
 }
 

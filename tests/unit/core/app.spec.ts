@@ -244,17 +244,15 @@ describe("BunWayApp (Unit)", () => {
     it("should register a GET route when called with handlers", () => {
       app.get("/users", noop);
 
-      const routes = (app as unknown as { routes: { method: string; path: string }[] }).routes;
-      expect(routes.length).toBe(1);
-      expect(routes[0]).toMatchObject({ method: "GET", path: "/users" });
+      expect(app.getRegisteredRoutes()).toEqual([{ method: "GET", path: "/users", fullPath: "/users" }]);
     });
 
-    it("should register a GET route with multiple handlers", () => {
+    it("should register a GET route with multiple handlers", async () => {
       const handler2: Handler = (_req, _res, next) => next();
-      app.get("/items", noop, handler2);
+      app.get("/items", noop, handler2, (_req, res) => res.send("third"));
 
-      const routes = (app as unknown as { routes: { handlers: unknown[] }[] }).routes;
-      expect(routes[0].handlers.length).toBe(2);
+      const response = await app.handle(new Request("http://localhost/items"));
+      expect(await response.text()).toBe("third");
     });
   });
 
@@ -501,80 +499,70 @@ describe("BunWayApp (Unit)", () => {
     });
   });
 
-  describe("runUpgradePipeline()", () => {
-    it("runs all handlers in order and resolves", async () => {
+  describe("upgrade middleware pipeline", () => {
+    const upgradeWith = async (...middleware: any[]) => {
       const app = new BunWayApp();
-      const req = new BunRequest(new Request("http://localhost/"), "/");
-      const res = new BunResponse();
+      app.ws("/ws", ...middleware, { open: () => {} });
+      return (app as any).handleWebSocketUpgrade(makeWsRequest("/ws"), makeMockServer());
+    };
+
+    it("runs all handlers in order before upgrading", async () => {
       const order: number[] = [];
-      const pipeline = [
+      const result = await upgradeWith(
         (_r: any, _s: any, next: any) => { order.push(1); next(); },
         (_r: any, _s: any, next: any) => { order.push(2); next(); },
-      ];
-      await (app as any).runUpgradePipeline(pipeline, req, res);
+      );
       expect(order).toEqual([1, 2]);
+      expect(result).toBeUndefined();
     });
 
-    it("calling done() twice inside a handler does not resolve twice", async () => {
-      const app = new BunWayApp();
-      const req = new BunRequest(new Request("http://localhost/"), "/");
-      const res = new BunResponse();
-      let resolveCount = 0;
-      const pipeline = [
-        (_r: any, _s: any, next: any) => { next(); next(); resolveCount++; },
-      ];
-      await (app as any).runUpgradePipeline(pipeline, req, res);
-      expect(resolveCount).toBe(1);
+    it("calling next() twice inside a handler runs the next handler once", async () => {
+      let secondRuns = 0;
+      await upgradeWith(
+        (_r: any, _s: any, next: any) => { next(); next(); },
+        (_r: any, _s: any, next: any) => { secondRuns++; next(); },
+      );
+      expect(secondRuns).toBe(1);
     });
 
-    it("async middleware is awaited before continuing", async () => {
-      const app = new BunWayApp();
-      const req = new BunRequest(new Request("http://localhost/"), "/");
-      const res = new BunResponse();
+    it("awaits async middleware before continuing", async () => {
       const order: number[] = [];
-      const pipeline = [
+      await upgradeWith(
         async (_r: any, _s: any, next: any) => {
           await new Promise<void>(r => setTimeout(r, 10));
           order.push(1);
           next();
         },
         (_r: any, _s: any, next: any) => { order.push(2); next(); },
-      ];
-      await (app as any).runUpgradePipeline(pipeline, req, res);
+      );
       expect(order).toEqual([1, 2]);
     });
 
-    it("stops processing further handlers when res.isSent() is true", async () => {
-      const app = new BunWayApp();
-      const req = new BunRequest(new Request("http://localhost/"), "/");
-      const res = new BunResponse();
+    it("stops and returns the response when a middleware responds", async () => {
       let secondCalled = false;
-      const pipeline = [
-        (_r: any, r: any, next: any) => { r.json({ ok: true }); next(); },
-        (_r: any, _s: any, _next: any) => { secondCalled = true; },
-      ];
-      await (app as any).runUpgradePipeline(pipeline, req, res);
+      const result = await upgradeWith(
+        (_r: any, r: any, next: any) => { r.status(401).json({ ok: false }); next(); },
+        () => { secondCalled = true; },
+      );
       expect(secondCalled).toBe(false);
+      expect((result as Response).status).toBe(401);
     });
 
-    it("rejects when a handler throws synchronously", async () => {
-      const app = new BunWayApp();
-      const req = new BunRequest(new Request("http://localhost/"), "/");
-      const res = new BunResponse();
-      const pipeline = [
-        () => { throw new Error("sync boom"); },
-      ];
-      await expect((app as any).runUpgradePipeline(pipeline, req, res)).rejects.toThrow("sync boom");
+    it("rejects the upgrade when a handler throws synchronously", async () => {
+      const result = await upgradeWith(() => { throw new Error("sync boom"); });
+      expect((result as Response).status).toBe(403);
     });
 
-    it("rejects when next() is called with an error", async () => {
-      const app = new BunWayApp();
-      const req = new BunRequest(new Request("http://localhost/"), "/");
-      const res = new BunResponse();
-      const pipeline = [
-        (_r: any, _s: any, next: any) => { next(new Error("next error")); },
-      ];
-      await expect((app as any).runUpgradePipeline(pipeline, req, res)).rejects.toThrow("next error");
+    it("rejects the upgrade when next() is called with an error", async () => {
+      const result = await upgradeWith((_r: any, _s: any, next: any) => next(new Error("next error")));
+      expect((result as Response).status).toBe(403);
+    });
+
+    it("rejects the upgrade when an auth check fails asynchronously via a callback", async () => {
+      const result = await upgradeWith((_r: any, _s: any, next: any) => {
+        setTimeout(() => next(new Error("token invalid")), 5);
+      });
+      expect((result as Response).status).toBe(403);
     });
   });
 });

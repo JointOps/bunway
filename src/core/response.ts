@@ -40,7 +40,37 @@ export class BunResponse {
   private _headersMap: Map<string, string> | null = null;
   private _multiHeaders: Map<string, string[]> | null = null;
   private _body: ResponseBody = null;
-  private _sent = false;
+  private _sentFlag = false;
+  private _finishListener: (() => void) | null = null;
+
+  // Every "this._sent = true" goes through this setter so the router learns
+  // the moment a response is ready, even when it is sent later from a timer
+  // or callback.
+  private get _sent(): boolean {
+    return this._sentFlag;
+  }
+
+  private set _sent(value: boolean) {
+    this._sentFlag = value;
+    if (value) this._notifyFinish();
+  }
+
+  private _notifyFinish(): void {
+    const listener = this._finishListener;
+    if (listener !== null) {
+      this._finishListener = null;
+      listener();
+    }
+  }
+
+  /**
+   * @internal Called once when the response is sent or starts streaming
+   * (immediately if that already happened). Used by the router.
+   */
+  _onFinish(listener: () => void): void {
+    if (this._sentFlag || this._streaming) listener();
+    else this._finishListener = listener;
+  }
   private _app?: AppContext;
   private _acceptHeader?: string;
   private _req?: BunRequest;
@@ -748,6 +778,9 @@ export class BunResponse {
 
     // Store the stream directly as a resolved promise
     this._streamPromise = Promise.resolve(stream);
+
+    // Streaming has started: the response (headers + stream) can go out now.
+    this._notifyFinish();
   }
 
   /**

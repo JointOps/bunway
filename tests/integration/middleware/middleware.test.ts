@@ -177,10 +177,10 @@ describe("errorHandler middleware", () => {
 
   it("handles generic errors", async () => {
     const app = bunway();
-    app.use(errorHandler({ development: true }));
     app.get("/test", () => {
       throw new Error("Something went wrong");
     });
+    app.use(errorHandler({ development: true }));
 
     const response = await app.handle(buildRequest("/test"));
     expect(response.status).toBe(500);
@@ -191,10 +191,10 @@ describe("errorHandler middleware", () => {
   it("logs errors when logger is provided", async () => {
     const logged: unknown[] = [];
     const app = bunway();
-    app.use(errorHandler({ logger: (err) => logged.push(err) }));
     app.get("/test", () => {
       throw new Error("Test error");
     });
+    app.use(errorHandler({ logger: (err) => logged.push(err) }));
 
     await app.handle(buildRequest("/test"));
     expect(logged.length).toBe(1);

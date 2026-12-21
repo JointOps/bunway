@@ -1,64 +1,67 @@
-import { FastMatcher } from "../../src/core/fast-matcher";
+import { PathMatcher } from "../../src/core/path-match";
+import { Router } from "../../src/core/router";
 import type { Handler } from "../../src";
 
-type BenchCase = { name: string; fn: () => void };
+type BenchCase = { name: string; fn: () => unknown };
 const cases: BenchCase[] = [];
 
 function group(name: string, fn: () => void): void {
-  console.log(name);
+  cases.push({ name: `\n${name}`, fn: () => {} });
   fn();
 }
 
-function bench(name: string, fn: () => void): void {
-  cases.push({ name, fn });
+function bench(name: string, fn: () => unknown): void {
+  cases.push({ name: `  ${name}`, fn });
 }
 
-function run(): void {
+async function run(): Promise<void> {
   for (const c of cases) {
+    if (c.name.startsWith("\n")) {
+      console.log(c.name.slice(1));
+      continue;
+    }
     const end = performance.now() + 500;
     let iterations = 0;
     while (performance.now() < end) {
-      c.fn();
+      const r = c.fn();
+      if (r instanceof Promise) await r;
       iterations++;
     }
-    console.log(`  ${c.name}: ${Math.round(iterations * 2).toLocaleString()} ops/sec`);
+    console.log(`${c.name}: ${Math.round(iterations * 2).toLocaleString()} ops/sec`);
   }
 }
 
-const noop: Handler = (_req, _res, next) => {
-  next();
-};
+const ok: Handler = (_req, res) => res.send("ok");
 
-group("static routes - 100 registered", () => {
-  const m = new FastMatcher();
-  for (let i = 0; i < 100; i++) m.add("GET", `/r${i}`, [noop]);
+group("PathMatcher", () => {
+  const literal = new PathMatcher("/users/profile", true);
+  const dynamic = new PathMatcher("/users/:id/posts/:postId", true);
+  const mount = new PathMatcher("/api", false);
 
-  bench("match first", () => m.match("GET", "/r0"));
-  bench("match middle", () => m.match("GET", "/r49"));
-  bench("match last", () => m.match("GET", "/r99"));
-  bench("miss", () => m.match("GET", "/notfound"));
+  bench("literal hit", () => literal.match("/users/profile", false, false));
+  bench("literal miss", () => literal.match("/users/other", false, false));
+  bench("dynamic hit", () => dynamic.match("/users/42/posts/7", false, false));
+  bench("mount prefix hit", () => mount.match("/api/users", false, false));
 });
 
-group("dynamic routes - 100 registered", () => {
-  const m = new FastMatcher();
-  for (let i = 0; i < 100; i++) m.add("GET", `/r${i}/:id`, [noop]);
+group("Router.handle - 100 routes registered", () => {
+  const statics = new Router();
+  for (let i = 0; i < 100; i++) statics.get(`/r${i}`, ok);
+  const dynamics = new Router();
+  for (let i = 0; i < 100; i++) dynamics.get(`/r${i}/:id`, ok);
 
-  bench("match first", () => m.match("GET", "/r0/abc"));
-  bench("match middle", () => m.match("GET", "/r49/abc"));
-  bench("match last", () => m.match("GET", "/r99/abc"));
+  bench("static first", () => statics.handle(new Request("http://localhost/r0")));
+  bench("static last", () => statics.handle(new Request("http://localhost/r99")));
+  bench("dynamic last", () => dynamics.handle(new Request("http://localhost/r99/abc")));
+  bench("404 miss", () => statics.handle(new Request("http://localhost/notfound")));
 });
 
 group("route registration", () => {
-  bench("add 1 static", () => {
-    const m = new FastMatcher();
-    m.add("GET", "/test", [noop]);
-  });
-
   bench("add 100 mixed", () => {
-    const m = new FastMatcher();
-    for (let i = 0; i < 50; i++) m.add("GET", `/s${i}`, [noop]);
-    for (let i = 0; i < 50; i++) m.add("GET", `/d${i}/:id`, [noop]);
+    const r = new Router();
+    for (let i = 0; i < 50; i++) r.get(`/s${i}`, ok);
+    for (let i = 0; i < 50; i++) r.get(`/d${i}/:id`, ok);
   });
 });
 
-run();
+await run();
