@@ -940,6 +940,32 @@ export class BunResponse {
     return this._sent;
   }
 
+  private _pending: Promise<unknown>[] | null = null;
+
+  /**
+   * Delay delivery of this response until `promise` settles (e.g. a session
+   * store write). The router awaits every registered promise before turning
+   * the response into a `Response`. Rejections are ignored here; report them
+   * yourself if they matter.
+   */
+  waitUntil(promise: Promise<unknown>): void {
+    (this._pending ??= []).push(promise);
+  }
+
+  /** @internal Await all promises registered with waitUntil(), including ones added while waiting. */
+  async settlePending(): Promise<void> {
+    while (this._pending && this._pending.length > 0) {
+      const batch = this._pending;
+      this._pending = null;
+      await Promise.allSettled(batch);
+    }
+  }
+
+  /** @internal True when waitUntil() promises are outstanding. */
+  hasPending(): boolean {
+    return this._pending !== null && this._pending.length > 0;
+  }
+
   async render(view: string, options?: RenderOptions, callback?: (err: Error | null, html?: string) => void): Promise<void> {
     if (typeof options === "function") {
       callback = options;
