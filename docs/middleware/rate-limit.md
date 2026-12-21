@@ -50,10 +50,23 @@ interface RateLimitOptions {
   statusCode?: number;  // Error status (default: 429)
   headers?: boolean;    // Include rate limit headers (default: true)
   keyGenerator?: (req) => string;  // Custom key function
+  ipv6Subnet?: number | false;     // IPv6 prefix for the default key (default: 64)
   skip?: (req) => boolean;         // Skip certain requests
   onLimitReached?: (req) => void;  // Callback when limit hit
 }
 ```
+
+### Default key and IPv6
+
+By default requests are keyed by client IP (`req.ip`):
+
+- **IPv4** addresses are used as-is.
+- **IPv6** addresses are grouped by their **/64 prefix** (the same default as express-rate-limit v7). One client usually controls a whole /64, so keying on the full address would let it rotate addresses to get around the limit (and fill the store). `2001:db8:1:2::a` and `2001:db8:1:2::b` share one counter.
+- **IPv4-mapped IPv6** (`::ffff:203.0.113.7`) is treated as the IPv4 address.
+
+Change the prefix with `ipv6Subnet` (e.g. `56` for ISPs that hand out /56s), or set `ipv6Subnet: false` to key on the full IPv6 address. `ipv6Subnet` is ignored when you pass your own `keyGenerator`.
+
+Behind a proxy or load balancer, set `app.set("trust proxy", ...)` so `req.ip` is the client address and not the proxy's.
 
 ### Custom Key Generator
 
@@ -265,8 +278,8 @@ keyGenerator: (req) => req.get('x-api-key') || req.ip
 // For authenticated users: use user ID
 keyGenerator: (req) => req.session?.userId || req.ip
 
-// For public endpoints: use IP
-keyGenerator: (req) => req.ip
+// For public endpoints: omit keyGenerator. The default keys on the client IP
+// and groups IPv6 clients by /64; a plain `(req) => req.ip` does not.
 ```
 
 ### 3. Provide Clear Error Messages

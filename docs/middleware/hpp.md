@@ -30,11 +30,16 @@ app.use(hpp());
 
 ## How It Works
 
-1. **Query params**: De-duplicates to the last value; original multi-value array moved to `req.locals.queryPolluted`
-2. **Body params**: De-duplicates to the last value; original multi-value array moved to `req.locals.bodyPolluted`
-3. **URLSearchParams safety**: bunWay's `req.query.get()` already returns the last value — HPP adds detection and body sanitization
+1. **Query params**: every duplicated param in `req.query` is reduced to its **last** value (`?role=user&role=admin` → `req.query.role === "admin"`); the original array is moved to `req.queryPolluted`
+2. **Body params**: every array value in an object `req.body` is reduced to its last value; the original array is moved to `req.bodyPolluted`
 
-Original multi-value params are preserved in `req.locals.queryPolluted` and `req.locals.bodyPolluted` for inspection — whitelisted params are left untouched in both places.
+This matches the `hpp` npm package. For convenience the same objects are also available as `req.locals.queryPolluted` and `req.locals.bodyPolluted`. They are only set when something was reduced. Whitelisted params are left untouched (still arrays) and are not recorded.
+
+`req.query` is changed in place, so register `hpp()` before any middleware or route that reads `req.query`. Malformed percent-escapes in the query string (`?a=%E0`) do not cause an error.
+
+::: warning urlencoded bodies
+bunWay's built-in `urlencoded()` parser already keeps only the last value of a repeated key, so for form bodies `req.body` is never an array and `req.bodyPolluted` is not populated. `checkBody` matters for JSON bodies and for custom body parsers that produce arrays.
+:::
 
 ## Options
 
@@ -66,7 +71,7 @@ app.get("/search", (req, res) => {
   if (req.locals.queryPolluted) {
     console.warn("HPP detected:", req.locals.queryPolluted);
   }
-  res.json({ q: req.query.get("q") });
+  res.json({ q: req.query.q }); // GET /search?q=a&q=b → "b"
 });
 ```
 

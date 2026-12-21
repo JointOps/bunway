@@ -9,7 +9,7 @@ describe("Integration: hpp middleware", () => {
     app.use(hpp());
     app.get("/search", (req, res) => {
       res.json({
-        query: req.query.get("q"),
+        query: req.query.q,
         polluted: req.locals.queryPolluted,
       });
     });
@@ -20,8 +20,8 @@ describe("Integration: hpp middleware", () => {
     const body = await response.json();
     expect(body.polluted).toBeDefined();
     expect(body.polluted.q).toEqual(["first", "second"]);
-    // req.query.get() returns first value (URLSearchParams default)
-    expect(body.query).toBe("first");
+    // hpp reduces the duplicated param to its last value (hpp npm behaviour)
+    expect(body.query).toBe("second");
   });
 
   it("sanitizes body arrays with hpp middleware", async () => {
@@ -73,7 +73,7 @@ describe("Integration: hpp middleware", () => {
     app.use(hpp());
     app.get("/api", (req, res) => {
       res.json({
-        name: req.query.get("name"),
+        name: req.query.name,
         polluted: req.locals.queryPolluted,
       });
     });

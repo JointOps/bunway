@@ -41,13 +41,13 @@ app.use('/static', serveStatic('assets'));
 interface StaticOptions {
   index?: string | string[] | false;  // Index files (default: 'index.html')
   dotfiles?: 'allow' | 'deny' | 'ignore';  // Dotfile handling (default: 'ignore')
-  maxAge?: number;      // Cache-Control max-age in ms (default: 0)
+  maxAge?: number;      // Cache-Control max-age in SECONDS (default: 0) — see note below
   immutable?: boolean;  // Add immutable to Cache-Control (default: false)
   etag?: boolean;       // Generate ETags (default: true)
   lastModified?: boolean;  // Set Last-Modified header (default: true)
   fallthrough?: boolean;   // Pass to next middleware if not found (default: true)
   extensions?: string[];   // Try these extensions (default: [])
-  statCacheTtl?: number;   // TTL for stat cache in ms (default: 5000)
+  statCacheTtl?: number;   // TTL for file-lookup cache in ms, 0 disables (default: 5000)
 }
 ```
 
@@ -58,19 +58,26 @@ interface StaticOptions {
 ```ts
 // Cache for 1 day
 app.use(serveStatic('public', {
-  maxAge: 86400000  // 1 day in ms
+  maxAge: 86400  // 1 day in seconds → Cache-Control: max-age=86400
 }));
 
 // Cache forever (use with hashed filenames)
 app.use('/assets', serveStatic('dist/assets', {
-  maxAge: 31536000000,  // 1 year
+  maxAge: 31536000,  // 1 year in seconds
   immutable: true
 }));
 ```
 
+::: warning Differs from Express
+bunWay's `maxAge` is written to `Cache-Control` as-is, in **seconds**. Express's `express.static()` takes milliseconds. If you are porting `maxAge: 86400000` from Express, divide by 1000.
+:::
+
 ### ETags
 
 ETags are enabled by default. The server returns `304 Not Modified` when the file hasn't changed:
+
+- `If-None-Match` is compared weakly against the file's ETag. A list of ETags (`"a", W/"b"`) and `*` are supported.
+- `If-Modified-Since` is compared at one-second precision (the resolution of HTTP dates). It is ignored when `If-None-Match` is present, as RFC 9110 requires.
 
 ```ts
 app.use(serveStatic('public', {
@@ -87,6 +94,12 @@ app.use(serveStatic('public', {
   lastModified: false
 }));
 ```
+
+### Lookup cache
+
+File lookups are cached for `statCacheTtl` milliseconds (default 5 s), keyed on the resolved file path, so `/a.txt`, `//a.txt` and `/./a.txt` share one entry. Misses are cached too: with a global `app.use(serveStatic(...))`, requests for your API routes don't hit the filesystem on every request. The cache holds at most 5,000 entries per `serveStatic()`; the oldest are evicted first.
+
+Because of the cache, a file that is added, changed or deleted can take up to `statCacheTtl` to be noticed. Set `statCacheTtl: 0` to disable caching (useful in development).
 
 ## Index Files
 
@@ -153,6 +166,8 @@ app.use(serveStatic('public', { fallthrough: true }));
 // Return 404 immediately
 app.use(serveStatic('public', { fallthrough: false }));
 ```
+
+A request path with a malformed percent-escape (for example `/%E0%A4%A`) is treated as not found: it falls through when `fallthrough` is on, and gets `400 Bad Request` when it is off.
 
 With fallthrough enabled:
 
@@ -250,7 +265,7 @@ app.use('/assets', express.static('assets', { maxAge: '1d' }));
 
 // bunWay
 app.use(serveStatic('public'));
-app.use('/assets', serveStatic('assets', { maxAge: 86400000 }));
+app.use('/assets', serveStatic('assets', { maxAge: 86400 }));
 ```
 
-Note: bunWay uses milliseconds for `maxAge` instead of a string.
+Note: bunWay's `maxAge` is a number of **seconds** (Express takes milliseconds or a string such as `'1d'`).

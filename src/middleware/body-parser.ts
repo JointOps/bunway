@@ -1,4 +1,6 @@
-import type { Handler } from "../types";
+import type { Handler, NextFunction } from "../types";
+import type { BunRequest } from "../core/request";
+import type { BunResponse } from "../core/response";
 import { HttpError } from "../core/errors";
 
 const DEFAULT_LIMIT = 1024 * 1024;
@@ -45,6 +47,13 @@ function matchesType(contentType: string, matcher: string | RegExp | ((ct: strin
   return matcher(contentType);
 }
 
+/** True when the body has not been parsed yet and the content type matches. */
+function shouldParse(req: BunRequest, typeMatcher: string | RegExp | ((ct: string) => boolean)): boolean {
+  if (req.isBodyParsed()) return false;
+  const contentType = req.get("content-type");
+  return !!contentType && matchesType(contentType, typeMatcher);
+}
+
 function parseLimit(limit: number | string): number {
   if (typeof limit === "number") return limit;
 
@@ -70,18 +79,7 @@ export function json(options: JsonOptions = {}): Handler {
   const limit = parseLimit(options.limit ?? DEFAULT_LIMIT);
   const typeMatcher = options.type ?? "application/json";
 
-  return async (req, res, next) => {
-    if (req.isBodyParsed()) {
-      next();
-      return;
-    }
-
-    const contentType = req.get("content-type");
-    if (!contentType || !matchesType(contentType, typeMatcher)) {
-      next();
-      return;
-    }
-
+  async function parse(req: BunRequest, next: NextFunction): Promise<void> {
     try {
       await req.parseJson(limit);
       next();
@@ -90,6 +88,15 @@ export function json(options: JsonOptions = {}): Handler {
       const message = err instanceof Error ? err.message : "Invalid JSON";
       next(new HttpError(status, message));
     }
+  }
+
+  // Synchronous fast path: no promise is created unless there is a body to read.
+  return (req, _res, next) => {
+    if (!shouldParse(req, typeMatcher)) {
+      next();
+      return;
+    }
+    return parse(req, next);
   };
 }
 
@@ -97,18 +104,7 @@ export function urlencoded(options: UrlencodedOptions = {}): Handler {
   const limit = parseLimit(options.limit ?? DEFAULT_LIMIT);
   const typeMatcher = options.type ?? "application/x-www-form-urlencoded";
 
-  return async (req, res, next) => {
-    if (req.isBodyParsed()) {
-      next();
-      return;
-    }
-
-    const contentType = req.get("content-type");
-    if (!contentType || !matchesType(contentType, typeMatcher)) {
-      next();
-      return;
-    }
-
+  async function parse(req: BunRequest, next: NextFunction): Promise<void> {
     try {
       await req.parseUrlencoded(limit);
       next();
@@ -117,6 +113,14 @@ export function urlencoded(options: UrlencodedOptions = {}): Handler {
       const message = err instanceof Error ? err.message : "Invalid form data";
       next(new HttpError(status, message));
     }
+  }
+
+  return (req, _res, next) => {
+    if (!shouldParse(req, typeMatcher)) {
+      next();
+      return;
+    }
+    return parse(req, next);
   };
 }
 
@@ -124,18 +128,7 @@ export function text(options: TextOptions = {}): Handler {
   const limit = parseLimit(options.limit ?? DEFAULT_LIMIT);
   const typeMatcher = options.type ?? "text/plain";
 
-  return async (req, res, next) => {
-    if (req.isBodyParsed()) {
-      next();
-      return;
-    }
-
-    const contentType = req.get("content-type");
-    if (!contentType || !matchesType(contentType, typeMatcher)) {
-      next();
-      return;
-    }
-
+  async function parse(req: BunRequest, next: NextFunction): Promise<void> {
     try {
       await req.parseText(limit);
       next();
@@ -144,6 +137,14 @@ export function text(options: TextOptions = {}): Handler {
       const message = err instanceof Error ? err.message : "Invalid text";
       next(new HttpError(status, message));
     }
+  }
+
+  return (req, _res, next) => {
+    if (!shouldParse(req, typeMatcher)) {
+      next();
+      return;
+    }
+    return parse(req, next);
   };
 }
 
@@ -152,18 +153,7 @@ export function raw(options: RawOptions = {}): Handler {
   const typeMatcher = options.type ?? "application/octet-stream";
   const verify = options.verify;
 
-  return async (req, res, next) => {
-    if (req.isBodyParsed()) {
-      next();
-      return;
-    }
-
-    const contentType = req.get("content-type");
-    if (!contentType || !matchesType(contentType, typeMatcher)) {
-      next();
-      return;
-    }
-
+  async function parse(req: BunRequest, res: BunResponse, next: NextFunction): Promise<void> {
     try {
       let rawBody: Uint8Array;
       try {
@@ -194,5 +184,13 @@ export function raw(options: RawOptions = {}): Handler {
       const message = err instanceof Error ? err.message : "Failed to parse raw body";
       next(new HttpError(400, message));
     }
+  }
+
+  return (req, res, next) => {
+    if (!shouldParse(req, typeMatcher)) {
+      next();
+      return;
+    }
+    return parse(req, res, next);
   };
 }

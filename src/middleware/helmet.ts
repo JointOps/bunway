@@ -42,11 +42,17 @@ const DEFAULT_DIRECTIVES: Record<string, string[]> = {
   "upgrade-insecure-requests": [],
 };
 
+/** `defaultSrc` → `default-src` (helmet npm accepts both spellings). */
+function directiveName(key: string): string {
+  return key.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
+}
+
 function formatDirectives(directives: Record<string, string | string[]>): string {
   return Object.entries(directives)
     .map(([key, value]) => {
+      const name = directiveName(key);
       const values = Array.isArray(value) ? value : [value];
-      return values.length > 0 ? `${key} ${values.join(" ")}` : key;
+      return values.length > 0 ? `${name} ${values.join(" ")}` : name;
     })
     .join("; ");
 }
@@ -100,9 +106,10 @@ export function helmet(options: HelmetOptions = {}): Handler {
     headers.set("X-Frame-Options", action.toUpperCase());
   }
 
-  if (options.hidePoweredBy !== false) {
-    headers.set("X-Powered-By", "");
-  }
+  // hidePoweredBy: never emit X-Powered-By (an empty header still leaks that
+  // the header was considered); remove one set earlier when the response
+  // object supports it.
+  const hidePoweredBy = options.hidePoweredBy !== false;
 
   if (options.hsts !== false) {
     const hstsOptions = typeof options.hsts === "object" ? options.hsts : {};
@@ -154,6 +161,10 @@ export function helmet(options: HelmetOptions = {}): Handler {
     for (let i = 0; i < headerCount; i++) {
       const entry = headerEntries[i]!;
       res.set(entry[0], entry[1]);
+    }
+    if (hidePoweredBy) {
+      const remove = (res as { removeHeader?: (name: string) => unknown }).removeHeader;
+      if (typeof remove === "function") remove.call(res, "X-Powered-By");
     }
     next();
   };

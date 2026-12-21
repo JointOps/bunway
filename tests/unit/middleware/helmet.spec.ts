@@ -56,10 +56,17 @@ describe("Helmet Middleware (Unit)", () => {
       expect(getHeaders(res).get("X-Frame-Options")).toBe("SAMEORIGIN");
     });
 
-    it("sets X-Powered-By to empty string", () => {
+    it("does not send an X-Powered-By header", () => {
       const { req, res } = createReqRes();
       helmet()(req as any, res as any, () => {});
-      expect(getHeaders(res).get("X-Powered-By")).toBe("");
+      expect(getHeaders(res).has("X-Powered-By")).toBe(false);
+    });
+
+    it("removes an X-Powered-By header set earlier when res.removeHeader exists", () => {
+      const removed: string[] = [];
+      const res = { set: () => res, removeHeader: (name: string) => removed.push(name) };
+      helmet()({} as any, res as any, () => {});
+      expect(removed).toEqual(["X-Powered-By"]);
     });
 
     it("sets Strict-Transport-Security with default maxAge and includeSubDomains", () => {

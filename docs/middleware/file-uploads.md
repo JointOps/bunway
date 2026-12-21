@@ -172,6 +172,8 @@ Memory storage holds entire files in memory. For large files or high traffic, us
 
 Files are written to disk using `Bun.file().writer()`. Use this for large files or persistent storage.
 
+If a request fails part-way (for example the second file exceeds `fileSize`, or the body is malformed), every file already written for that request is deleted. Your route handler only ever sees complete, accepted uploads, and a rejected request leaves nothing behind on disk.
+
 ```ts
 import { upload, diskStorage } from 'bunway';
 
@@ -264,6 +266,10 @@ const configured = upload({
 | `fieldNameSize` | `number` | Max field name size in bytes |
 | `parts` | `number` | Max total parts (files + fields) |
 
+Each part's header block (`Content-Disposition`, `Content-Type`, ...) is limited to 16 KB. Larger headers are rejected with `400 Part headers too large`, so a single request cannot make the parser buffer and rescan megabytes of header data.
+
+The `boundary` parameter of the `Content-Type` header may be a plain token (`boundary=abc`) or a quoted string (`boundary="abc"`), as RFC 2046 allows.
+
 ## File Filter
 
 Accept or reject files before they are stored:
@@ -305,29 +311,15 @@ Upload errors are returned as HTTP responses with appropriate status codes:
 |-----------|--------|---------|
 | Missing multipart boundary | 400 | Missing multipart boundary |
 | Missing request body | 400 | Missing request body |
+| Malformed multipart body | 400 | Malformed multipart data |
+| Part header block over 16 KB | 400 | Part headers too large |
 | File too large | 413 | File too large |
 | Too many files | 413 | Too many files |
 | Unexpected field name | 400 | Unexpected field: {name} |
 | File sent to `none()` | 400 | File upload not allowed |
 | `fileFilter` rejection | 400 | Custom error message |
 
-Handle errors in your own error middleware:
-
-```ts
-app.post('/upload', configured.single('file'), (req, res) => {
-  res.json({ file: req.file.originalname });
-});
-
-app.use((err, req, res, next) => {
-  if (err.message === 'File too large') {
-    return res.status(413).json({ error: 'File exceeds 5 MB limit' });
-  }
-  if (err.message.startsWith('Unexpected field')) {
-    return res.status(400).json({ error: 'Use the "file" field name' });
-  }
-  next(err);
-});
-```
+The upload middleware sends these responses itself as `{ "error": "<message>" }` JSON; the errors are **not** passed to `next(err)`, so your error-handling middleware does not see them and your route handler is not called.
 
 ## Examples
 

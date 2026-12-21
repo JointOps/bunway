@@ -23,9 +23,15 @@ Clients that send `Accept-Encoding: br, gzip` receive Brotli-compressed response
 
 ## Encoding priority
 
-1. **Brotli** (`br`) — best ratio, used when the client supports it
-2. **gzip** — wide compatibility fallback
-3. **deflate** — last resort
+The `Accept-Encoding` header is parsed properly, including q-values:
+
+- The encoding with the highest q-value wins. An encoding sent with `q=0` is never used, so `br;q=0, gzip` gets gzip.
+- `*` covers any encoding not listed explicitly (`br;q=0, *` gets gzip; `*;q=0` gets no compression).
+- When q-values are equal, the server prefers:
+  1. **Brotli** (`br`) — best ratio
+  2. **gzip** — wide compatibility fallback
+  3. **deflate** — last resort
+- If the client prefers `identity` over every compression it accepts (or sends only `identity`), the response is sent uncompressed.
 
 ## Threshold
 

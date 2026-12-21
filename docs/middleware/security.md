@@ -32,6 +32,7 @@ Helmet sets these headers on every response:
 | Cross-Origin-Resource-Policy | `same-origin` | Prevent cross-origin reads |
 | X-DNS-Prefetch-Control | `off` | Disable DNS prefetching |
 | X-Frame-Options | `SAMEORIGIN` | Prevent clickjacking |
+| X-Powered-By | *(not sent)* | `hidePoweredBy` removes it rather than sending an empty value |
 | Strict-Transport-Security | `max-age=15552000` | Force HTTPS |
 | X-Download-Options | `noopen` | IE download protection |
 | X-Content-Type-Options | `nosniff` | Prevent MIME sniffing |
@@ -51,6 +52,8 @@ app.use(helmet({
       "img-src":     ["'self'", "data:", "*.example.com"]
     }
   },
+  // camelCase keys work too, as in the helmet npm package:
+  // directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"] }
   crossOriginEmbedderPolicy: false,
   hsts: {
     maxAge: 31536000,
@@ -65,7 +68,8 @@ app.use(helmet({
 
 ```ts
 interface HelmetOptions {
-  contentSecurityPolicy?: boolean | { directives?: Record<string, string[]>, reportOnly?: boolean };
+  // Directive keys may be kebab-case ("default-src") or camelCase (defaultSrc).
+  contentSecurityPolicy?: boolean | { directives?: Record<string, string | string[]>, reportOnly?: boolean };
   crossOriginEmbedderPolicy?: boolean | { policy?: string };
   crossOriginOpenerPolicy?: boolean | { policy?: string };
   crossOriginResourcePolicy?: boolean | { policy?: string };

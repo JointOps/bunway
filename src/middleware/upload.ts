@@ -60,6 +60,10 @@ export interface UploadInstance {
 interface WriteHandle {
   write(chunk: Uint8Array): void;
   end(): Promise<Partial<UploadedFile>>;
+  /**
+   * Discard the file. Called for the file in progress when the request fails,
+   * and also after `end()` for files already stored earlier in the same request.
+   */
   abort(): Promise<void>;
 }
 
@@ -92,6 +96,13 @@ const DEFAULT_LIMITS: Required<UploadLimits> = {
   fieldNameSize: 100,
   parts: Infinity,
 };
+
+/**
+ * Maximum size of one part's header block. Real-world part headers are a few
+ * hundred bytes; the cap stops a single request from making the parser buffer
+ * (and rescan) megabytes while it looks for the end of the headers.
+ */
+const MAX_PART_HEADER_SIZE = 16 * 1024;
 
 const CRLF = new Uint8Array([13, 10]);
 const DOUBLE_CRLF = new Uint8Array([13, 10, 13, 10]);
@@ -176,12 +187,19 @@ async function parseMultipartStream(
   const crlfDashBoundary = new TextEncoder().encode("\r\n--" + boundary);
 
   const reader = stream.getReader();
-  let buf: Uint8Array = new Uint8Array(0);
+  // `buf` is the unconsumed window of `store`. New chunks are appended into
+  // spare capacity of `store` (growing it geometrically), so buffering is
+  // amortised linear instead of copying the whole buffer on every chunk.
+  // Bytes before the end of `buf` are never overwritten: views handed to
+  // storage writers stay valid.
+  let store: Uint8Array = new Uint8Array(0);
+  let buf: Uint8Array = store;
   let done = false;
 
   const fields: Record<string, string> = {};
   const files: UploadedFile[] = [];
   const activeWriters: WriteHandle[] = [];
+  const completedWriters: WriteHandle[] = [];
   let fileCount = 0;
   let fieldCount = 0;
   let partCount = 0;
@@ -195,7 +213,23 @@ async function parseMultipartStream(
       return;
     }
     const chunk = new Uint8Array(result.value.buffer, result.value.byteOffset, result.value.byteLength);
-    buf = concat(buf, chunk);
+    if (chunk.length === 0) return;
+    if (buf.length === 0) {
+      store = buf = chunk;
+      return;
+    }
+    const start = buf.byteOffset - store.byteOffset;
+    const end = start + buf.length;
+    if (end + chunk.length <= store.length) {
+      store.set(chunk, end);
+      buf = store.subarray(start, end + chunk.length);
+    } else {
+      const next = new Uint8Array(Math.max(2 * (buf.length + chunk.length), 64 * 1024));
+      next.set(buf, 0);
+      next.set(chunk, buf.length);
+      store = next;
+      buf = next.subarray(0, buf.length + chunk.length);
+    }
   }
 
   async function ensureData(minBytes: number): Promise<boolean> {
@@ -233,13 +267,16 @@ async function parseMultipartStream(
     }
   }
 
+  // On failure, discard the file being written AND every file already
+  // stored for this request, so a rejected upload leaves nothing on disk.
   async function abortAll(): Promise<void> {
-    for (const w of activeWriters) {
+    for (const w of [...activeWriters, ...completedWriters]) {
       try {
         await w.abort();
       } catch {}
     }
     activeWriters.length = 0;
+    completedWriters.length = 0;
   }
 
   try {
@@ -259,10 +296,18 @@ async function parseMultipartStream(
     }
 
     while (true) {
-      while (findSequence(buf, DOUBLE_CRLF) === -1 && !done) {
+      // Scan only the newly arrived bytes (plus a 3-byte overlap) on each
+      // read, and give up once the header block exceeds the cap.
+      let scanFrom = 0;
+      let headerEnd: number;
+      while (true) {
+        headerEnd = findSequence(buf, DOUBLE_CRLF, scanFrom);
+        if (headerEnd !== -1 || done) break;
+        if (buf.length > MAX_PART_HEADER_SIZE) throw makeUploadError("Part headers too large", 400);
+        scanFrom = Math.max(0, buf.length - (DOUBLE_CRLF.length - 1));
         await read();
       }
-      const headerEnd = findSequence(buf, DOUBLE_CRLF);
+      if (headerEnd > MAX_PART_HEADER_SIZE) throw makeUploadError("Part headers too large", 400);
       if (headerEnd === -1) throw makeUploadError("Malformed multipart data", 400);
 
       const headerBytes = buf.subarray(0, headerEnd);
@@ -343,6 +388,7 @@ async function parseMultipartStream(
             }
             const info = await writer.end();
             activeWriters.pop();
+            completedWriters.push(writer);
             files.push({
               fieldname: fileInfo.fieldname,
               originalname: fileInfo.originalname,
@@ -493,19 +539,25 @@ export function diskStorage(options: DiskStorageOptions = {}): StorageEngine {
       await mkdir(dest, { recursive: true });
 
       const writer = Bun.file(fullPath).writer();
+      let ended = false;
 
       return {
         write(chunk: Uint8Array) {
           writer.write(chunk);
         },
         async end(): Promise<Partial<UploadedFile>> {
+          ended = true;
           await writer.end();
           return { destination: dest, filename: fname, path: fullPath };
         },
+        // Also called after end() when a later part of the request fails.
         async abort() {
-          try {
-            await writer.end();
-          } catch {}
+          if (!ended) {
+            ended = true;
+            try {
+              await writer.end();
+            } catch {}
+          }
           await unlink(fullPath).catch(() => {});
         },
       };
@@ -532,8 +584,10 @@ function createUploadInstance(opts: UploadOptions = {}): UploadInstance {
         return;
       }
 
-      const boundaryMatch = contentType.match(/boundary=([^\s;]+)/);
-      if (!boundaryMatch || !boundaryMatch[1]) {
+      // RFC 2046: the boundary may be a token or a quoted-string.
+      const boundaryMatch = contentType.match(/;\s*boundary=(?:"([^"]+)"|([^\s;]+))/i);
+      const boundary = boundaryMatch ? boundaryMatch[1] ?? boundaryMatch[2] : undefined;
+      if (!boundary) {
         res.status(400).json({ error: "Missing multipart boundary" });
         return;
       }
@@ -556,7 +610,7 @@ function createUploadInstance(opts: UploadOptions = {}): UploadInstance {
       }
 
       try {
-        const result = await parseMultipartStream(stream, boundaryMatch[1], {
+        const result = await parseMultipartStream(stream, boundary, {
           storage,
           limits,
           fileFilter: filterFn,

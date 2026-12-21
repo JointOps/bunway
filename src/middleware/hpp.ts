@@ -11,13 +11,15 @@ export interface HppOptions {
   whitelist?: string[];
 
   /**
-   * If true, store the original polluted query values in req.locals.queryPolluted.
+   * If true, reduce duplicated query parameters to their last value and store
+   * the original arrays in req.queryPolluted (and req.locals.queryPolluted).
    * Default: true
    */
   checkQuery?: boolean;
 
   /**
-   * If true, also sanitize req.body (for urlencoded bodies with duplicate keys).
+   * If true, also reduce array values in an object req.body to their last value
+   * and store the originals in req.bodyPolluted (and req.locals.bodyPolluted).
    * Default: true
    */
   checkBody?: boolean;
@@ -41,42 +43,28 @@ export function hpp(options: HppOptions = {}): Handler {
   };
 }
 
+/**
+ * Reduce duplicated query parameters to their last value (hpp npm behaviour).
+ * Works on the already-parsed `req.query` object, so it never re-decodes the
+ * raw URL (malformed escapes such as `%E0` cannot throw here), and assigns
+ * keys in place so every later `req.query.x` read sees the reduced value.
+ */
 function sanitizeQuery(req: BunRequest, whitelist: Set<string>): void {
-  const polluted: Record<string, string[]> = {};
-  let hasPollution = false;
+  const query = req.query as unknown as Record<string, unknown>;
+  if (!query || typeof query !== "object") return;
 
-  // Detect duplicate query parameters
-  const seen = new Map<string, string[]>();
-  const url = req.url;
-  const qIndex = url.indexOf("?");
-  if (qIndex === -1) return;
+  let polluted: Record<string, unknown[]> | null = null;
 
-  const searchStr = url.slice(qIndex + 1);
-  const pairs = searchStr.split("&");
-
-  for (const pair of pairs) {
-    const eqIndex = pair.indexOf("=");
-    const key = eqIndex === -1 ? decodeURIComponent(pair) : decodeURIComponent(pair.slice(0, eqIndex));
-    const value = eqIndex === -1 ? "" : decodeURIComponent(pair.slice(eqIndex + 1));
-
-    if (!seen.has(key)) {
-      seen.set(key, [value]);
-    } else {
-      seen.get(key)!.push(value);
-    }
+  for (const key of Object.keys(query)) {
+    const value = query[key];
+    if (!Array.isArray(value) || whitelist.has(key)) continue;
+    if (polluted === null) polluted = {};
+    polluted[key] = value;
+    query[key] = value[value.length - 1];
   }
 
-  // For each parameter with multiple values, store polluted and keep last
-  for (const [key, values] of seen) {
-    if (values.length > 1 && !whitelist.has(key)) {
-      polluted[key] = values;
-      hasPollution = true;
-      // URLSearchParams.get() already returns the last value, so the default
-      // behavior is safe. We store the full array in queryPolluted for inspection.
-    }
-  }
-
-  if (hasPollution) {
+  if (polluted !== null) {
+    (req as unknown as { queryPolluted?: Record<string, unknown[]> }).queryPolluted = polluted;
     req.locals.queryPolluted = polluted;
   }
 }
@@ -96,6 +84,7 @@ function sanitizeBody(req: BunRequest, whitelist: Set<string>): void {
   }
 
   if (hasPollution) {
+    (req as unknown as { bodyPolluted?: Record<string, unknown[]> }).bodyPolluted = polluted;
     req.locals.bodyPolluted = polluted;
   }
 }

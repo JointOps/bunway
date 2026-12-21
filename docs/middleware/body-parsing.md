@@ -201,6 +201,8 @@ Body-parsing middleware fits into the standard middleware chain like any other `
 
 Skip redundant work by calling `req.isBodyParsed()` inside custom middleware to avoid duplicate parsing.
 
+The parsers are cheap to mount globally: when a request has no matching `Content-Type` (every `GET`, for example) or its body was already parsed, they call `next()` synchronously without reading the body or allocating a promise. Only requests they actually parse go asynchronous.
+
 ## Error handling
 
 If parsing fails (invalid JSON, payload too large, a `raw()` `verify` callback throwing), the body parser calls `next(err)` with an `HttpError` carrying the right status (`400`/`413`/`403`) — it never responds directly. With no custom [`errorHandler()`](error-handler.md) mounted, bunway's default error handling produces the same `413`/`400`/`403` response automatically; with one mounted, it sees and can react to body-parsing errors like any other error in the pipeline.
