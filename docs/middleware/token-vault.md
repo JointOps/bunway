@@ -55,7 +55,7 @@ app.get('/api/profile', jwt({ secret: process.env.ACCESS_SECRET! }), (req, res) 
 ```ts
 interface TokenVaultOptions {
   accessSecret: string;    // Required, >= 32 characters
-  refreshSecret: string;   // Required, >= 32 characters — should differ from accessSecret
+  refreshSecret: string;   // Required, >= 32 characters — must differ from accessSecret
   accessExpiresIn: number;   // Access token lifetime in seconds (e.g. 900 = 15 min)
   refreshExpiresIn: number;  // Refresh token lifetime in seconds (e.g. 604800 = 7 days)
   store?: VaultStore;         // Custom store (default: new VaultMemoryStore())
@@ -71,7 +71,9 @@ interface TokenVaultOptions {
 }
 ```
 
-`tokenVault()` throws synchronously at creation time if `accessSecret`/`refreshSecret` are missing or under 32 characters, or if `cookie` is provided without a `name`. The two secrets are not checked against each other — using the same value for both is allowed but not recommended.
+`tokenVault()` throws synchronously at creation time if `accessSecret`/`refreshSecret` are missing or under 32 characters, if they are identical, or if `cookie` is provided without a `name`. With one shared secret a refresh token would also carry a valid access-token signature.
+
+Refresh tokens carry a `token_use: "refresh"` claim, and [`jwt()`](./jwt) rejects any token with that claim with `401` — so a refresh token can never be used as an access token, even if an app points `jwt()` at the wrong secret. Access tokens are unchanged.
 
 If `cookie` is omitted, **cookie mode is disabled** entirely: calling `issue()`/`rotate()`/`revoke()` with a `res`/`req` argument throws, since there's no cookie configuration to write to.
 

@@ -22,7 +22,7 @@ app.get('/preferences', (req, res) => {
 });
 
 app.post('/preferences', (req, res) => {
-  res.cookie('theme', 'dark', { maxAge: 86400 });
+  res.cookie('theme', 'dark', { maxAge: 86400000 }); // 1 day (ms)
   res.json({ saved: true });
 });
 
@@ -49,7 +49,7 @@ Use `res.cookie()` to set cookies:
 ```ts
 app.post('/login', (req, res) => {
   res.cookie('token', 'abc123', {
-    maxAge: 86400,        // 1 day in seconds
+    maxAge: 86400000,     // 1 day in milliseconds (like Express)
     httpOnly: true,       // Not accessible via JavaScript
     secure: true,         // HTTPS only
     sameSite: 'strict',   // CSRF protection
@@ -64,7 +64,7 @@ app.post('/login', (req, res) => {
 
 ```ts
 interface CookieOptions {
-  maxAge?: number;      // Lifetime in seconds
+  maxAge?: number;      // Lifetime in milliseconds (sent as Max-Age in seconds)
   expires?: Date;       // Expiration date
   httpOnly?: boolean;   // HTTP only (default: false)
   secure?: boolean;     // HTTPS only (default: false)
@@ -110,7 +110,11 @@ app.get('/profile', (req, res) => {
 });
 ```
 
-If a signed cookie has been tampered with, it won't appear in `signedCookies`.
+If a signed cookie has been tampered with, its value in `signedCookies` is `false` (and it is removed from `req.cookies`).
+
+::: tip Using with session()
+`cookieParser(secret)` moves signed (`s:`) cookies out of `req.cookies`. `session()` reads its own cookie from the raw `Cookie` header, so `app.use(cookieParser(secret)); app.use(session({ secret }))` works with the same or a different secret.
+:::
 
 ### Multiple Secrets
 
@@ -141,8 +145,8 @@ app.post('/login', (req, res) => {
   const { username, password, rememberMe } = req.body;
 
   const maxAge = rememberMe
-    ? 30 * 24 * 60 * 60  // 30 days
-    : 24 * 60 * 60;      // 1 day
+    ? 30 * 24 * 60 * 60 * 1000  // 30 days
+    : 24 * 60 * 60 * 1000;      // 1 day
 
   res.cookie('session', sessionToken, {
     maxAge,
@@ -169,7 +173,7 @@ app.get('/api/preferences', (req, res) => {
 app.post('/api/preferences', (req, res) => {
   const { theme, language, fontSize } = req.body;
 
-  const options = { maxAge: 365 * 24 * 60 * 60, path: '/' };
+  const options = { maxAge: 365 * 24 * 60 * 60 * 1000, path: '/' };
 
   if (theme) res.cookie('theme', theme, options);
   if (language) res.cookie('language', language, options);
@@ -186,7 +190,7 @@ const isProduction = process.env.NODE_ENV === 'production';
 
 app.post('/login', (req, res) => {
   res.cookie('auth', token, {
-    maxAge: 86400,
+    maxAge: 86400000,        // 1 day (ms)
     httpOnly: true,          // Always
     secure: isProduction,    // HTTPS in production
     sameSite: 'strict',      // CSRF protection

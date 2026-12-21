@@ -102,7 +102,7 @@ app.use(logger('[:date] ":method :url" :status'));
 | `:referrer` | Referrer header |
 | `:user-agent` | User-Agent header |
 | `:remote-addr` | Client IP address |
-| `:remote-user` | Basic auth username |
+| `:remote-user` | User name from `Authorization: Basic` credentials; `-` for any other scheme (Bearer tokens are never decoded or logged) |
 | `:http-version` | HTTP version |
 
 ## Custom Format Function

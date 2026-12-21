@@ -5,7 +5,7 @@ import { timingSafeCompare } from "../utils/crypto";
 import { createHmac } from "crypto";
 
 type SubtleAlgorithm = Parameters<typeof crypto.subtle.importKey>[2];
-type JwkWithKid = Record<string, unknown> & { kid?: string; alg?: string };
+type JwkWithKid = Record<string, unknown> & { kid?: string; alg?: string; kty?: string; crv?: string; use?: string };
 
 export interface JwtOptions {
   secret?: string | Buffer | ((header: JwtHeader) => Promise<string | Buffer>);
@@ -50,34 +50,113 @@ export interface JwtPayload {
 }
 
 interface JwksCacheEntry {
-  keys: Map<string, CryptoKey>;
+  /** Raw JWKs by kid from the last successful fetch. */
+  keys: Map<string, JwkWithKid>;
+  /** Imported keys by `${kid}|${alg}` — a JWK without `alg` may serve several algs. */
+  imported: Map<string, Promise<CryptoKey>>;
+  /** Time of the last successful fetch (0 = never). */
   fetchedAt: number;
+  /** Time and error of the last failed fetch, for the negative cache. */
+  failedAt: number;
+  error?: unknown;
+  /** Fetch in progress, shared by concurrent requests. */
+  inflight?: Promise<void>;
+  /** Last refetch triggered by an unknown kid (rate limit). */
+  kidRefetchAt: number;
 }
 
 const jwksCache = new Map<string, JwksCacheEntry>();
 
-async function fetchJwks(uri: string, ttl: number): Promise<Map<string, CryptoKey>> {
-  const now = Date.now();
-  const cached = jwksCache.get(uri);
-  if (cached && now - cached.fetchedAt < ttl) {
-    return cached.keys;
+/** A failed JWKS fetch is not retried for this long (every request would otherwise refetch). */
+const JWKS_FAILURE_BACKOFF_MS = 10_000;
+/** An unknown kid triggers at most one refetch per this period (key rotation support). */
+const JWKS_KID_REFETCH_INTERVAL_MS = 30_000;
+
+function getJwksEntry(uri: string): JwksCacheEntry {
+  let entry = jwksCache.get(uri);
+  if (!entry) {
+    entry = { keys: new Map(), imported: new Map(), fetchedAt: 0, failedAt: 0, kidRefetchAt: 0 };
+    jwksCache.set(uri, entry);
+  }
+  return entry;
+}
+
+function refreshJwks(uri: string, entry: JwksCacheEntry): Promise<void> {
+  if (entry.inflight) return entry.inflight;
+  if (entry.failedAt && Date.now() - entry.failedAt < JWKS_FAILURE_BACKOFF_MS) {
+    return Promise.reject(entry.error);
+  }
+  entry.inflight = (async () => {
+    try {
+      const res = await Bun.fetch(uri);
+      if (!res.ok) throw new Error(`JWKS fetch failed: ${res.status}`);
+      const body = await res.json() as { keys?: unknown };
+      if (!Array.isArray(body.keys)) throw new Error("JWKS response has no keys array");
+      const keys = new Map<string, JwkWithKid>();
+      for (const jwk of body.keys as JwkWithKid[]) {
+        if (jwk && typeof jwk === "object" && typeof jwk.kid === "string") keys.set(jwk.kid, jwk);
+      }
+      entry.keys = keys;
+      entry.imported = new Map();
+      entry.fetchedAt = Date.now();
+      entry.failedAt = 0;
+      entry.error = undefined;
+    } catch (err) {
+      entry.failedAt = Date.now();
+      entry.error = err;
+      throw err;
+    } finally {
+      entry.inflight = undefined;
+    }
+  })();
+  return entry.inflight;
+}
+
+/**
+ * Whether a JWK may verify a token signed with `alg`. A JWK that declares
+ * `alg` only serves that alg; one that omits it (Microsoft Entra ID does) is
+ * matched by key type — never an HMAC alg, so a public key can't be used as
+ * an HMAC secret.
+ */
+function jwkAllowsAlg(jwk: JwkWithKid, alg: JwtAlgorithm): boolean {
+  if (jwk.use !== undefined && jwk.use !== "sig") return false;
+  if (typeof jwk.alg === "string") return jwk.alg === alg;
+  if (jwk.kty === "RSA") return alg.startsWith("RS") || alg.startsWith("PS");
+  if (jwk.kty === "EC") {
+    const curve: Record<string, string> = { ES256: "P-256", ES384: "P-384", ES512: "P-521" };
+    return curve[alg] !== undefined && jwk.crv === curve[alg];
+  }
+  return false;
+}
+
+/** Resolve the verification key for (kid, alg), or null if the JWKS has no usable key. */
+async function getJwksKey(uri: string, ttl: number, kid: string, alg: JwtAlgorithm): Promise<CryptoKey | null> {
+  const entry = getJwksEntry(uri);
+  if (!entry.fetchedAt || Date.now() - entry.fetchedAt >= ttl) {
+    await refreshJwks(uri, entry);
   }
 
-  const res = await Bun.fetch(uri);
-  if (!res.ok) throw new Error(`JWKS fetch failed: ${res.status}`);
-
-  const { keys } = await res.json() as { keys: JwkWithKid[] };
-  const keyMap = new Map<string, CryptoKey>();
-
-  for (const jwk of keys) {
-    if (!jwk.kid) continue;
-    const alg = jwkAlgToSubtle(jwk.alg as string);
-    const key = await crypto.subtle.importKey("jwk", jwk, alg, false, ["verify"]);
-    keyMap.set(jwk.kid, key);
+  let jwk = entry.keys.get(kid);
+  if (!jwk && Date.now() - entry.kidRefetchAt >= JWKS_KID_REFETCH_INTERVAL_MS) {
+    // Unknown kid: the provider may have rotated keys. Refetch once (rate limited).
+    entry.kidRefetchAt = Date.now();
+    try {
+      await refreshJwks(uri, entry);
+    } catch {
+      // Keep the cached keys; the kid is simply unknown.
+    }
+    jwk = entry.keys.get(kid);
   }
+  if (!jwk || !jwkAllowsAlg(jwk, alg)) return null;
 
-  jwksCache.set(uri, { keys: keyMap, fetchedAt: now });
-  return keyMap;
+  const cacheKey = `${kid}|${alg}`;
+  let key = entry.imported.get(cacheKey);
+  if (!key) {
+    key = crypto.subtle.importKey("jwk", jwk, jwkAlgToSubtle(alg), false, ["verify"]);
+    entry.imported.set(cacheKey, key);
+    key.catch(() => entry.imported.delete(cacheKey));
+  }
+  return key;
 }
 
 function jwkAlgToSubtle(alg: string): SubtleAlgorithm {
@@ -245,14 +324,21 @@ export function jwt(options: JwtOptions): Handler {
 
       if (options.jwksUri) {
         if (!header.kid) return next(new HttpError(401, "Token missing kid claim"));
-        const keyMap = await fetchJwks(options.jwksUri, jwksTtl);
-        const key = keyMap.get(header.kid);
+        const key = await getJwksKey(options.jwksUri, jwksTtl, header.kid, alg);
         if (!key) return next(new HttpError(401, "Unknown kid"));
         verified = await verifyAsymmetric(raw[0], raw[1], raw[2], key, alg);
       } else if (options.secret) {
         const secret = typeof options.secret === "function"
           ? await options.secret(header)
           : options.secret;
+
+        // Bind the algorithm family to the key type: HMAC only with a shared
+        // secret, RS/ES/PS only with a PEM public key. Otherwise a token
+        // HMAC-signed with the (public!) PEM text would verify.
+        const isPublicKey = looksLikePem(secret);
+        if (alg.startsWith("HS") === isPublicKey) {
+          return next(new HttpError(401, `Algorithm ${alg} not accepted for this key`));
+        }
 
         if (alg.startsWith("HS")) {
           verified = await verifyHmac(raw[0], raw[1], raw[2], secret, alg as "HS256" | "HS384" | "HS512");
@@ -271,6 +357,11 @@ export function jwt(options: JwtOptions): Handler {
 
       if (!verified) {
         return next(new HttpError(401, "Invalid token signature"));
+      }
+
+      // tokenVault() refresh tokens are not access tokens, whatever key signed them.
+      if (payload.token_use === "refresh") {
+        return next(new HttpError(401, "Refresh token cannot be used as an access token"));
       }
 
       const claimsError = validateClaims(payload, options);
@@ -307,6 +398,11 @@ export function jwt(options: JwtOptions): Handler {
       next(new HttpError(401, "Token verification failed", { cause: err }));
     }
   };
+}
+
+function looksLikePem(key: string | Buffer): boolean {
+  const str = typeof key === "string" ? key : key.toString("latin1");
+  return str.includes("-----BEGIN ");
 }
 
 function pemToDer(pem: string): ArrayBuffer {

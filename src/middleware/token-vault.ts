@@ -70,6 +70,9 @@ export interface TokenVault {
 
 const VAULT_SWEEP_INTERVAL_MS = 60_000;
 
+/** `token_use` claim stamped on refresh tokens; jwt() refuses it as an access token. */
+const REFRESH_TOKEN_USE = "refresh";
+
 export class VaultMemoryStore implements VaultStore {
   private tokens = new Map<string, VaultEntry>();
   // Tracks exp alongside each consumed jti so the sweep can GC it once it's
@@ -172,6 +175,10 @@ export function tokenVault(options: TokenVaultOptions): TokenVault {
   if (!options.refreshSecret || options.refreshSecret.length < 32) {
     throw new Error("tokenVault: refreshSecret must be at least 32 characters");
   }
+  if (options.accessSecret === options.refreshSecret) {
+    // With one secret, a refresh token is also a valid signature for jwt().
+    throw new Error("tokenVault: accessSecret and refreshSecret must differ");
+  }
   if (options.cookie !== undefined && !options.cookie.name) {
     throw new Error("tokenVault: cookie.name is required when cookie mode is enabled");
   }
@@ -207,8 +214,9 @@ export function tokenVault(options: TokenVaultOptions): TokenVault {
     );
 
     // Refresh token — only carries sub, jti (rotation lock), fid (family for revokeAll)
+    // and token_use: "refresh", which jwt() rejects as an access token.
     const refreshToken = jwtSign(
-      { sub: String(payload.sub ?? ""), jti, fid: familyId },
+      { sub: String(payload.sub ?? ""), jti, fid: familyId, token_use: REFRESH_TOKEN_USE },
       options.refreshSecret,
       { expiresIn: options.refreshExpiresIn }
     );
@@ -298,7 +306,7 @@ export function tokenVault(options: TokenVaultOptions): TokenVault {
     );
 
     const newRefreshToken = jwtSign(
-      { sub, jti: newJti, fid },
+      { sub, jti: newJti, fid, token_use: REFRESH_TOKEN_USE },
       options.refreshSecret,
       { expiresIn: options.refreshExpiresIn }
     );

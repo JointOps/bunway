@@ -105,11 +105,15 @@ function createTokens(): TokenRegistry {
     "user-agent": (req) => req.get("user-agent") ?? "-",
     "remote-addr": (req) => req.ip,
     "remote-user": (req) => {
+      // Only Basic credentials carry a user name (Morgan / basic-auth behaviour).
+      // Never decode other schemes: a Bearer token must not end up in logs.
       const auth = req.get("authorization");
-      if (!auth) return "-";
+      const match = auth ? /^ *basic +([A-Za-z0-9._~+/-]+=*) *$/i.exec(auth) : null;
+      if (!match) return "-";
       try {
-        const decoded = atob(auth.replace("Basic ", ""));
-        return decoded.split(":")[0] || "-";
+        const decoded = atob(match[1]!);
+        const colon = decoded.indexOf(":");
+        return (colon === -1 ? "" : decoded.slice(0, colon)) || "-";
       } catch {
         return "-";
       }

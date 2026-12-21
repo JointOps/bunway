@@ -94,6 +94,16 @@ Keys are fetched lazily on first use and cached in memory, keyed by `jwksUri`, f
 
 Supported asymmetric algorithms are `RS256`/`RS384`/`RS512`, `ES256`/`ES384`/`ES512`, and `PS256`/`PS384`/`PS512` (RSA-PSS, using a salt length equal to the hash output size per RFC 7518 §3.5) — for both JWKS-based and PEM-`secret`-based verification.
 
+JWKS details:
+
+- **Keys without `alg`** (Microsoft Entra ID publishes them this way) are matched by key type: an `RSA` key verifies `RS*`/`PS*` tokens, an `EC` key verifies the `ES*` algorithm for its curve. A key that declares `alg` only verifies tokens with that exact `alg`, and keys with `use` other than `sig` are ignored. JWKS keys are never used for `HS*` tokens.
+- **Key rotation**: a token whose `kid` is not in the cached set triggers one refetch of the JWKS, at most once every 30 seconds per `jwksUri`, so new keys are picked up immediately and random `kid`s cannot be used to flood the provider.
+- **Fetch failures** are cached for 10 seconds: during that time requests that need the JWKS fail with `401` without refetching. Concurrent requests share one in-flight fetch.
+
+### Algorithm and key type must match
+
+With a static or callback `secret`, `HS*` tokens are only verified with a shared secret, and `RS*`/`ES*`/`PS*` tokens only with a PEM public key (anything containing `-----BEGIN `). This blocks the classic algorithm-confusion attack in which a token is HMAC-signed with your *public* key, so it is safe to list both families in `algorithms`, although allowing only the family you actually use is still recommended.
+
 ## Role Gating
 
 Require a specific role (or one of several) on the verified payload before allowing the request through:
@@ -177,7 +187,9 @@ Returns `null` if the token isn't well-formed (not three base64url segments, or 
 | No token, `credentialsRequired: false` | — | Request proceeds; `req.user` is left unset |
 | Malformed token (not 3 segments / bad JSON) | 401 | |
 | Algorithm not in `algorithms` list | 401 | |
-| Missing/unknown `kid` (JWKS mode) | 401 | |
+| Missing/unknown `kid` (JWKS mode), or JWK not usable for the token's `alg` | 401 | |
+| `HS*` token with a PEM public key, or `RS*`/`ES*`/`PS*` token with a shared secret | 401 | `Algorithm … not accepted for this key` |
+| Token has `token_use: "refresh"` (a [Token Vault](./token-vault) refresh token) | 401 | Refresh tokens are never access tokens |
 | Invalid signature | 401 | |
 | Expired (`exp`) / not-yet-valid (`nbf`) / bad `iss`/`aud` | 401 | |
 | `isRevoked` returns `true` | 401 | |

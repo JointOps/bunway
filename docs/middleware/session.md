@@ -73,6 +73,31 @@ app.get('/user', (req, res) => {
 });
 ```
 
+### Regenerating and destroying
+
+`regenerate()` gives the session a new ID: the old ID is destroyed in the store
+and a new cookie is sent. Writes made to the old session earlier in the same
+request (or between the `regenerate()` call and its callback) are discarded, so
+the old cookie can never come back to life with logged-in data. Do your writes
+in the callback:
+
+```ts
+req.session.regenerate((err) => {
+  if (err) return next(err);
+  req.session.userId = user.id; // stored under the new ID
+  res.redirect('/dashboard');
+});
+```
+
+`destroy()` likewise wins over any write queued before it.
+
+### When session data is saved
+
+Session writes go through an ordered queue and are registered with
+`res.waitUntil()`, so the response is only delivered once the store has the
+data. A client that sends its next request as soon as it gets the login
+response always sees the logged-in session, even with a slow store.
+
 ### Flash Messages
 
 Built-in flash message support:
@@ -120,7 +145,16 @@ app.use(session({
 | `all()` | `Promise<SessionData[]>` | Return all non-expired sessions |
 | `length()` | `Promise<number>` | Count non-expired sessions |
 | `clear()` | `Promise<void>` | Clear all sessions |
-| `size` | `number` | Raw map size (includes not-yet-GC'd expired entries) |
+| `prune()` | `void` | Remove expired sessions now |
+| `size` | `number` | Raw map size (includes not-yet-swept expired entries) |
+
+Expired sessions are swept out automatically: on the first write after
+`checkPeriod` milliseconds (default `60000`) and after every large burst of
+writes. No timer is used, so the store never keeps the process alive.
+
+```ts
+const store = new MemoryStore({ checkPeriod: 10 * 60 * 1000 }); // sweep every 10 minutes
+```
 
 ```ts
 // Direct store usage
@@ -135,7 +169,7 @@ await store.clear();
 ::: warning Production Use
 MemoryStore is not suitable for production:
 - Data lost on server restart
-- Memory grows unbounded with many sessions
+- Every session lives in process memory until it expires (with the default `saveUninitialized: true`, that includes one per cookieless visitor)
 - Not shared across multiple server instances
 
 Use FileStore or a custom Redis/database store in production.
@@ -292,6 +326,18 @@ app.use(session({
   },
   rolling: true  // Reset expiration on each request
 }));
+```
+
+## Using with cookieParser()
+
+`session()` reads its cookie straight from the `Cookie` header, like
+express-session, so the usual Express setup works whether or not
+`cookieParser()` is given a secret, and whether that secret matches the
+session secret:
+
+```ts
+app.use(cookieParser('cookie-secret'));
+app.use(session({ secret: 'session-secret' }));
 ```
 
 ## Migration from express-session

@@ -104,20 +104,25 @@ app.post('/login', (req, res, next) => {
 ## `req.login()` / `req.logout()`
 
 ```ts
-req.login(user: AuthUser, options?: { session?: boolean }): Promise<void>;
+req.login(user: AuthUser, options?: { session?: boolean; keepSessionInfo?: boolean }): Promise<void>;
 req.login(user: AuthUser, callback: (err?: unknown) => void): Promise<void>;
-req.login(user: AuthUser, options: { session?: boolean }, callback: (err?: unknown) => void): Promise<void>;
+req.login(user: AuthUser, options: { session?: boolean; keepSessionInfo?: boolean }, callback: (err?: unknown) => void): Promise<void>;
 
 req.logout(options?: { keepSessionInfo?: boolean }): Promise<void>;
 req.logout(callback: (err?: unknown) => void): Promise<void>;
+req.logout(options: { keepSessionInfo?: boolean }, callback: (err?: unknown) => void): Promise<void>;
 ```
 
-`req.login()` sets `req.user`/`req.auth` and, unless `{ session: false }` is passed, serializes the user into `req.session.passport.user` via `passport.serializeUser()` and saves the session. `req.logout()` clears `req.user`/`req.auth` and removes `req.session.passport` if present.
+`req.login()` serializes the user via `passport.serializeUser()`, **regenerates the session** (new session ID and cookie, old ID destroyed in the store), stores the result in `req.session.passport.user`, saves the session and then sets `req.user`/`req.auth`. Pass `{ session: false }` to skip the session entirely.
+
+`req.logout()` clears `req.user`/`req.auth`, removes `req.session.passport` and **regenerates the session** as well, so the authenticated session ID cannot be replayed after logout.
+
+This matches Passport 0.6+ and prevents session fixation: a session ID planted in the victim's browser before login never becomes an authenticated session. Session data from before login/logout (a shopping cart, say) is dropped unless you pass `{ keepSessionInfo: true }` — to `passportAuthenticate()`'s options or to `req.login()`/`req.logout()` directly — in which case it is copied into the new session.
 
 Both return a Promise and also accept an optional Node-style `(err?) => void` callback for drop-in compatibility with Express Passport code — call whichever form fits your code.
 
-::: warning `keepSessionInfo` is a no-op
-`req.logout()`'s `keepSessionInfo` option is accepted for Express API compatibility but is not read anywhere — session data outside of `req.session.passport` is never specially preserved or cleared based on this flag.
+::: tip Custom session middleware
+Regeneration uses `req.session.regenerate()`. If your session object has no `regenerate()` method, login and logout fall back to updating the existing session in place.
 :::
 
 ## `req.isAuthenticated()` / `req.isUnauthenticated()`

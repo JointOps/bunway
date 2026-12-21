@@ -12,7 +12,42 @@ type PassportLike = {
 type PassportSession = {
   passport?: { user?: unknown };
   save(callback?: (err?: Error) => void): void;
+  regenerate?(callback?: (err?: Error) => void): void;
+  [key: string]: unknown;
 };
+
+/** Session fields that belong to the session object itself, not to its data. */
+const SESSION_OWN_KEYS = new Set(["id", "cookie"]);
+
+/** Copy the data fields of a session (used for Passport's keepSessionInfo). */
+function snapshotSession(sess: PassportSession): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(sess)) {
+    if (SESSION_OWN_KEYS.has(key)) continue;
+    const value = sess[key];
+    if (typeof value === "function") continue;
+    out[key] = value;
+  }
+  return out;
+}
+
+/**
+ * Regenerate the session (new id, old id destroyed) the way Passport >= 0.6
+ * does on login/logout, to prevent session fixation. Stores without
+ * regenerate() are left as they are.
+ */
+function regenerateSession(sess: PassportSession, keep?: Record<string, unknown>): Promise<void> {
+  if (typeof sess.regenerate !== "function") return Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    sess.regenerate!((err) => {
+      if (err) return reject(err);
+      if (keep) {
+        for (const [k, v] of Object.entries(keep)) sess[k] = v;
+      }
+      resolve();
+    });
+  });
+}
 
 function makeHeadersProxy(req: BunRequest, headers: Headers): Record<string, string> {
   return new Proxy(Object.create(null) as Record<string, string>, {
@@ -88,34 +123,38 @@ export function passportInitialize(passportInstance: PassportLike): Handler {
     // Passport calls req.logIn(user, options, callback) on success — the callback
     // continuation is how it hands control back to the middleware chain.
     // Also supports req.logIn(user, callback) (options omitted).
+    // Like Passport >= 0.6, login regenerates the session (new id, old id
+    // destroyed) so an id planted before login never becomes authenticated.
+    // Pre-login data is dropped unless { keepSessionInfo: true }.
     mutableReq.login = mutableReq.logIn = async (
       user: unknown,
-      optionsOrCb: { session?: boolean } | ((err?: unknown) => void) = {},
+      optionsOrCb: { session?: boolean; keepSessionInfo?: boolean } | ((err?: unknown) => void) = {},
       maybeCb?: (err?: unknown) => void
     ): Promise<void> => {
-      const options: { session?: boolean } =
+      const options: { session?: boolean; keepSessionInfo?: boolean } =
         typeof optionsOrCb === "function" ? {} : optionsOrCb;
       const cb: ((err?: unknown) => void) | undefined =
         typeof optionsOrCb === "function" ? optionsOrCb : maybeCb;
 
       try {
-        req.user = user as typeof req.user;
-        req.auth = user as typeof req.auth;
         const passportSession = req.session as PassportSession | undefined;
         if (passportSession && typeof passportSession.save === "function" && options.session !== false) {
+          const serialized = await new Promise<unknown>((resolve, reject) => {
+            pp.serializeUser(user, req, (err, obj) => (err ? reject(err) : resolve(obj)));
+          });
+          const kept = options.keepSessionInfo ? snapshotSession(passportSession) : undefined;
+          await regenerateSession(passportSession, kept);
+          passportSession.passport = { ...(passportSession.passport ?? {}), user: serialized };
           await new Promise<void>((resolve, reject) => {
-            pp.serializeUser(user, req, (err, obj) => {
-              if (err) return reject(err);
-              passportSession.passport = { user: obj };
-              passportSession.save((saveErr) => {
-                if (saveErr) return reject(saveErr);
-                resolve();
-              });
-            });
+            passportSession.save((saveErr) => (saveErr ? reject(saveErr) : resolve()));
           });
         }
+        req.user = user as typeof req.user;
+        req.auth = user as typeof req.auth;
         cb?.(undefined);
       } catch (err) {
+        req.user = undefined;
+        req.auth = undefined;
         cb?.(err);
       }
     };
@@ -128,12 +167,19 @@ export function passportInitialize(passportInstance: PassportLike): Handler {
       const cb: ((err?: unknown) => void) | undefined =
         typeof optionsOrCb === "function" ? optionsOrCb : maybeCb;
 
+      const options: { keepSessionInfo?: boolean } =
+        typeof optionsOrCb === "object" && optionsOrCb !== null ? optionsOrCb : {};
+
       try {
         req.user = undefined;
         req.auth = undefined;
         const passportSession = req.session as PassportSession | undefined;
-        if (passportSession?.passport) {
-          delete passportSession.passport;
+        if (passportSession && typeof passportSession.save === "function") {
+          // Like Passport >= 0.6: clear the login, then regenerate so the
+          // authenticated session id cannot be replayed after logout.
+          if (passportSession.passport) delete passportSession.passport;
+          const kept = options.keepSessionInfo ? snapshotSession(passportSession) : undefined;
+          await regenerateSession(passportSession, kept);
           await new Promise<void>((resolve, reject) => {
             passportSession.save((err) => (err ? reject(err) : resolve()));
           });

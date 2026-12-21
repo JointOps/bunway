@@ -123,6 +123,36 @@ export interface SessionOptions {
   genid?: (req: BunRequest) => string;
 }
 
+/**
+ * Find the session id in the request, the way express-session does: read the
+ * raw Cookie header first, so a cookieParser(secret) mounted earlier (which
+ * moves `s:` cookies out of req.cookies) cannot hide the session cookie.
+ * Falls back to req.cookies for requests whose cookies were set by hand.
+ */
+function readSessionId(req: BunRequest, name: string, secrets: string[]): string | null {
+  const header = req.get("cookie");
+  if (header) {
+    for (const pair of header.split(";")) {
+      const idx = pair.indexOf("=");
+      if (idx === -1) continue;
+      let key = pair.slice(0, idx).trim();
+      try { key = decodeURIComponent(key); } catch { /* keep raw */ }
+      if (key !== name) continue;
+      let value = pair.slice(idx + 1).trim();
+      if (value.length > 1 && value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
+      try { value = decodeURIComponent(value); } catch { /* keep raw */ }
+      const sid = unsignSessionId(value, secrets);
+      if (sid) return sid;
+    }
+  }
+  const fromCookies = (req.cookies as Record<string, unknown>)[name];
+  if (typeof fromCookies === "string") {
+    const sid = unsignSessionId(fromCookies, secrets);
+    if (sid) return sid;
+  }
+  return null;
+}
+
 function hashSession(data: SessionData): string {
   return createHash("sha1")
     .update(
@@ -133,8 +163,38 @@ function hashSession(data: SessionData): string {
     .digest("hex");
 }
 
+export interface MemoryStoreOptions {
+  /**
+   * How often (ms) expired sessions are swept out of memory. The sweep runs
+   * opportunistically on the next write after this interval has passed (and
+   * after a large burst of writes), so no timer keeps the process alive.
+   * Default: 60000.
+   */
+  checkPeriod?: number;
+}
+
+const MEMORY_STORE_CHECK_PERIOD = 60_000;
+/** Minimum writes between count-triggered sweeps (keeps sweeping amortised O(1) per write). */
+const MEMORY_STORE_SWEEP_WRITES = 1000;
+
 export class MemoryStore implements SessionStore {
   private sessions = new Map<string, { data: SessionData; expires?: number; ttl?: number }>();
+  private readonly checkPeriod: number;
+  private lastSweep = Date.now();
+  private writesSinceSweep = 0;
+
+  constructor(options: MemoryStoreOptions = {}) {
+    this.checkPeriod = options.checkPeriod ?? MEMORY_STORE_CHECK_PERIOD;
+  }
+
+  /** Remove every expired session now. Also runs automatically from set(). */
+  prune(now: number = Date.now()): void {
+    for (const [sid, entry] of this.sessions) {
+      if (entry.expires && now > entry.expires) this.sessions.delete(sid);
+    }
+    this.lastSweep = now;
+    this.writesSinceSweep = 0;
+  }
 
   async get(sid: string): Promise<SessionData | null> {
     const entry = this.sessions.get(sid);
@@ -149,8 +209,17 @@ export class MemoryStore implements SessionStore {
   }
 
   async set(sid: string, session: SessionData, maxAge?: number): Promise<void> {
-    const expires = maxAge ? Date.now() + maxAge : undefined;
+    const now = Date.now();
+    const expires = maxAge ? now + maxAge : undefined;
     this.sessions.set(sid, { data: { ...session }, expires, ttl: maxAge });
+
+    this.writesSinceSweep++;
+    if (
+      now - this.lastSweep >= this.checkPeriod ||
+      this.writesSinceSweep >= Math.max(MEMORY_STORE_SWEEP_WRITES, this.sessions.size >> 1)
+    ) {
+      this.prune(now);
+    }
   }
 
   async destroy(sid: string): Promise<void> {
@@ -342,17 +411,8 @@ export function session(options: SessionOptions): Handler {
   }
 
   return async (req, res, next) => {
-    let sessionId: string | null = null;
+    let sessionId: string | null = readSessionId(req, name, secrets);
     let isNew = false;
-
-    // req.cookies is lazy-parsed and cached by BunRequest — no re-parse needed
-    const signedSid = req.cookies[name];
-    if (signedSid) {
-      const unsigned = unsignSessionId(signedSid, secrets);
-      if (unsigned) {
-        sessionId = unsigned;
-      }
-    }
 
     let sessionData: SessionData | null = null;
 
@@ -378,19 +438,46 @@ export function session(options: SessionOptions): Handler {
     let destroyed = false;
     let dirty = false;
 
-    // Write queue to ensure session writes happen in order
+    // Every store operation of this request runs through one ordered queue, and
+    // each queued operation is registered with res.waitUntil() so the response
+    // is not delivered before the store has the data (a client's next request
+    // must see what this one wrote).
     let pendingWrite: Promise<void> = Promise.resolve();
+    // Ids killed by regenerate()/destroy() during this request. Writes queued
+    // for them are dropped, so they can't resurrect the old session.
+    const deadIds = new Set<string>();
+    // Id that already has a write queued but not yet started (coalescing).
+    let writeQueuedFor: string | null = null;
+
+    const enqueue = (op: () => Promise<void> | void): Promise<void> => {
+      const p = pendingWrite.then(op);
+      pendingWrite = p.catch(() => {}); // keep the queue alive after a failure
+      if (typeof (res as { waitUntil?: unknown }).waitUntil === "function") {
+        res.waitUntil(pendingWrite);
+      }
+      return p;
+    };
+
+    const snapshot = (): SessionData => {
+      const data = { ...internalData };
+      if (Object.keys(flashData).length > 0) {
+        data._flash = { ...flashData };
+      }
+      return data;
+    };
 
     const queueWrite = () => {
       if (destroyed) return;
       dirty = true;
-
-      const data = { ...internalData };
-      if (Object.keys(flashData).length > 0) {
-        data._flash = flashData;
-      }
-      // Chain writes to ensure they complete in order
-      pendingWrite = pendingWrite.then(() => store.set(sessionId!, data, cookieMaxAge));
+      // Coalesce: one queued write picks up every mutation made before it runs.
+      const sid = sessionId!;
+      if (writeQueuedFor === sid) return;
+      writeQueuedFor = sid;
+      enqueue(() => {
+        if (writeQueuedFor === sid) writeQueuedFor = null;
+        if (destroyed || deadIds.has(sid) || sid !== sessionId) return;
+        return store.set(sid, snapshot(), cookieMaxAge);
+      });
     };
 
     const sess: Session = {
@@ -405,27 +492,45 @@ export function session(options: SessionOptions): Handler {
       },
 
       regenerate(callback?: (err?: Error) => void) {
-        store.destroy(sessionId!).then(() => {
-          sessionId = genid(req);
-          sess.id = sessionId;
-          (req as any).sessionID = sessionId;
-          Object.keys(internalData).forEach((k) => delete internalData[k]);
-          isNew = true;
-          setCookie(res, sessionId);
-          return store.set(sessionId, {}, cookieMaxAge).then(() => callback?.());
-        })
-          .catch((err: Error) => callback?.(err));
+        // Kill the old id now: writes already queued for it are dropped, and the
+        // destroy is ordered after any write that is already in flight.
+        const oldId = sessionId!;
+        deadIds.add(oldId);
+        enqueue(async () => {
+          let failure: Error | undefined;
+          try {
+            await store.destroy(oldId);
+            sessionId = genid(req);
+            sess.id = sessionId;
+            (req as any).sessionID = sessionId;
+            Object.keys(internalData).forEach((k) => delete internalData[k]);
+            isNew = true;
+            dirty = false;
+            if (saveUninitialized) {
+              setCookie(res, sessionId);
+              await store.set(sessionId, {}, cookieMaxAge);
+            }
+          } catch (err) {
+            failure = err as Error;
+          }
+          // Called inside the queued operation so writes it makes are
+          // registered (via waitUntil) before this operation settles.
+          callback?.(failure);
+        });
       },
 
       destroy(callback?: (err?: Error) => void): Promise<void> | void {
         destroyed = true;
-        const promise = store.destroy(sessionId!).then(() => {
+        const oldId = sessionId!;
+        deadIds.add(oldId);
+        const promise = enqueue(async () => {
+          await store.destroy(oldId);
           res.cookie(name, "", { maxAge: 0, path: cookiePath });
-          callback?.();
         });
         if (!callback) {
           return promise;
         }
+        promise.then(() => callback(), (err: Error) => callback(err));
       },
 
       reload(callback?: (err?: Error) => void) {
@@ -439,11 +544,11 @@ export function session(options: SessionOptions): Handler {
       },
 
       save(callback?: (err?: Error) => void) {
-        const data = { ...internalData };
-        if (Object.keys(flashData).length > 0) {
-          data._flash = flashData;
-        }
-        store.set(sessionId!, data, cookieMaxAge).then(() => callback?.());
+        const sid = sessionId!;
+        enqueue(() => {
+          if (destroyed || deadIds.has(sid) || sid !== sessionId) return;
+          return store.set(sid, snapshot(), cookieMaxAge);
+        }).then(() => callback?.(), (err: Error) => callback?.(err));
       },
 
       touch() {
