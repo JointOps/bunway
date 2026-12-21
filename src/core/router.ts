@@ -52,6 +52,18 @@ interface Layer {
   handlesErrors: boolean;
 }
 
+interface SkipIndex {
+  flags: number;
+  /** Stack length the index was built for. */
+  length: number;
+  /** For each stack index, the first index at or after it whose layer has no segment key. */
+  nextOther: Int32Array;
+  /** Segment key (see PathMatcher.segmentKey) to the stack indices of its layers, ascending. */
+  byPath: Map<string, number[]>;
+  /** The stack holds only routes: no middleware or mounted routers. */
+  routesOnly: boolean;
+}
+
 /** State shared by every router a single request passes through. */
 interface RequestContext {
   /** Methods of routes whose path matched but whose method did not (for 405 / OPTIONS). */
@@ -65,7 +77,8 @@ const ROUTE_METHODS = ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
 function make404Body(method: string, pathname: string): string {
-  return JSON.stringify({ error: "Not Found", message: `Cannot ${method} ${pathname}` });
+  // Same output as JSON.stringify({ error, message }), without the object.
+  return `{"error":"Not Found","message":${JSON.stringify(`Cannot ${method} ${pathname}`)}}`;
 }
 
 function make405Body(method: string, pathname: string, allow: string): string {
@@ -178,6 +191,39 @@ export class Router {
       }
     }
     return result;
+  }
+
+  private skipIndex: SkipIndex | null = null;
+
+  /**
+   * Index of the stack's layers by their fixed leading path, so dispatch can
+   * jump over runs of layers that cannot match instead of testing each one.
+   * Rebuilt when the stack or the routing flags change.
+   */
+  private getSkipIndex(strict: boolean, sensitive: boolean): SkipIndex {
+    const flags = (strict ? 1 : 0) | (sensitive ? 2 : 0);
+    const stack = this.stack;
+    const cached = this.skipIndex;
+    if (cached !== null && cached.flags === flags && cached.length === stack.length) return cached;
+
+    const nextOther = new Int32Array(stack.length + 1);
+    const byPath = new Map<string, number[]>();
+    nextOther[stack.length] = stack.length;
+    let routesOnly = true;
+    for (let i = stack.length - 1; i >= 0; i--) {
+      const layer = stack[i]!;
+      if (layer.kind !== ROUTE) routesOnly = false;
+      const literal = layer.matcher.segmentKey(strict, sensitive);
+      if (literal === null) {
+        nextOther[i] = i;
+        continue;
+      }
+      nextOther[i] = nextOther[i + 1]!;
+      const list = byPath.get(literal);
+      if (list) list.unshift(i);
+      else byPath.set(literal, [i]);
+    }
+    return (this.skipIndex = { flags, length: stack.length, nextOther, byPath, routesOnly });
   }
 
   param(name: string, handler: ParamHandler): this {
@@ -456,6 +502,14 @@ export class Router {
    */
   handle(original: Request, server?: BunServer<unknown>): Promise<Response> {
     const pathname = getPathname(original.url);
+
+    // A stack of routes only, none of which matches the path: nothing can
+    // run, so answer 404 without building req/res.
+    if (this.cannotMatch(pathname)) {
+      return Promise.resolve(
+        new Response(make404Body(original.method, pathname), { status: 404, headers: JSON_HEADERS })
+      );
+    }
     const req = new BunRequest(original, pathname);
     const res = new BunResponse();
     res.setReq(req);
@@ -493,6 +547,24 @@ export class Router {
         resolve(this.finalHandler(err, req, res, ctx, pathname));
       });
     });
+  }
+
+  /** True when the stack holds only routes and no route's path matches `pathname`. */
+  private cannotMatch(pathname: string): boolean {
+    const { strict, sensitive } = this.routingFlags();
+    const skip = this.getSkipIndex(strict, sensitive);
+    if (!skip.routesOnly) return false;
+    if (keyedCandidates(skip, pathname, sensitive).length > 0) return false;
+    const stack = this.stack;
+    const lower = sensitive ? pathname : pathname.toLowerCase();
+    try {
+      for (let i = skip.nextOther[0]!; i < stack.length; i = skip.nextOther[i + 1]!) {
+        if (stack[i]!.matcher.match(pathname, strict, sensitive, lower) !== null) return false;
+      }
+    } catch {
+      return false; // e.g. bad percent-encoding: let dispatch produce the 400
+    }
+    return true;
   }
 
   /** What to send when the stack is exhausted without a response. */
@@ -600,6 +672,12 @@ export class Router {
     // Lower-cased request path, recomputed only when the path changes.
     let lowerFor: string | null = null;
     let lowerPath = "";
+    const skip = stack.length > 8 ? this.getSkipIndex(strict, sensitive) : null;
+    // Ascending stack indices of keyed layers whose key fits this request's path.
+    let candidates: number[] | null = null;
+    let candidateIdx = 0;
+    // Whether a handler ran since the last "already responded?" check.
+    let mustCheck = true;
 
     // Re-entrancy bookkeeping: `token` identifies the handler currently
     // allowed to call next(); `running` is true while the loop below is on
@@ -629,7 +707,10 @@ export class Router {
       running = true;
       try {
         for (;;) {
-          if (ctx.finished() || res.isSent() || res.isStreaming()) return;
+          if (mustCheck) {
+            if (ctx.finished() || res.isSent() || res.isStreaming()) return;
+            mustCheck = false;
+          }
 
           if (trimmed) {
             req._setPath(entryPath);
@@ -651,6 +732,15 @@ export class Router {
             if (err === "router") {
               exit(undefined);
               return;
+            }
+            if (skip !== null && idx < skip.length && skip.nextOther[idx] !== idx) {
+              // A run of keyed layers: jump to the next one whose key fits
+              // this request's path, or past the run.
+              if (candidates === null) candidates = keyedCandidates(skip, req.path, sensitive);
+              while (candidateIdx < candidates.length && candidates[candidateIdx]! < idx) candidateIdx++;
+              const runEnd = skip.nextOther[idx]!;
+              const hit = candidateIdx < candidates.length ? candidates[candidateIdx]! : runEnd;
+              idx = hit < runEnd ? hit : runEnd;
             }
             if (idx >= stack.length) {
               exit(err);
@@ -721,6 +811,7 @@ export class Router {
           }
 
           // Invoke the handler.
+          mustCheck = true;
           const t = ++token;
           calledSync = false;
           let result: unknown;
@@ -773,6 +864,32 @@ export class Router {
 
     run(undefined);
   }
+}
+
+const NO_CANDIDATES: number[] = [];
+
+/**
+ * Stack indices, ascending, of keyed layers that may match `path`: those whose
+ * key is the path itself or one of its leading segments ("/a", "/a/b" for
+ * "/a/b/c"). Layers without a key are not included; dispatch visits them anyway.
+ */
+function keyedCandidates(skip: SkipIndex, path: string, sensitive: boolean): number[] {
+  const key = sensitive ? path : path.toLowerCase();
+  const byPath = skip.byPath;
+  let found: number[] | null = null;
+  let lists = 0;
+  let slash = key.indexOf("/", 1);
+  for (;;) {
+    const list = byPath.get(slash === -1 ? key : key.slice(0, slash));
+    if (list !== undefined) {
+      found = lists === 0 ? list : found!.concat(list);
+      lists++;
+    }
+    if (slash === -1) break;
+    slash = key.indexOf("/", slash + 1);
+  }
+  if (found === null) return NO_CANDIDATES;
+  return lists > 1 ? found.sort((a, b) => a - b) : found;
 }
 
 function pathToString(path: string | RegExp): string {

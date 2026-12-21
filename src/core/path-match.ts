@@ -23,6 +23,16 @@ interface Compiled {
   keys: string[];
   /** Static path, when the pattern has no parameters (compared without a regex). */
   literal: string | null;
+  /**
+   * Fixed text every match must start with (case-folded unless case-sensitive),
+   * checked before running the regex. Empty when there is nothing useful.
+   */
+  prefix: string;
+  /**
+   * True when `prefix` ends on a segment boundary of the pattern, so every
+   * match is either exactly `prefix` or starts with `prefix + "/"`.
+   */
+  aligned: boolean;
 }
 
 const LITERAL_RE = /^[^:*{}()\\?]*$/;
@@ -121,19 +131,42 @@ function normalize(path: string, strict: boolean): string {
 
 function compile(path: string | RegExp, end: boolean, strict: boolean, sensitive: boolean): Compiled {
   if (path instanceof RegExp) {
-    return { regex: path, keys: [], literal: null };
+    return { regex: path, keys: [], literal: null, prefix: "", aligned: false };
   }
 
   const pattern = normalize(path, strict);
 
   if (LITERAL_RE.test(pattern)) {
-    return { regex: null, keys: [], literal: sensitive ? pattern : pattern.toLowerCase() };
+    return { regex: null, keys: [], literal: sensitive ? pattern : pattern.toLowerCase(), prefix: "", aligned: false };
   }
 
   const keys: string[] = [];
   const source = compileSource(pattern, keys, { wildcard: 0 });
   const tail = end ? (strict ? "$" : "\\/?$") : "(?=\\/|$)";
-  return { regex: new RegExp(`^${source}${tail}`, sensitive ? "" : "i"), keys, literal: null };
+  const prefix = literalPrefix(pattern, sensitive);
+  return {
+    regex: new RegExp(`^${source}${tail}`, sensitive ? "" : "i"),
+    keys,
+    literal: null,
+    prefix,
+    // e.g. "/users/:id" -> "/users" is followed by "/"; "/files-:id" -> "/files-" is not.
+    aligned: prefix !== "" && pattern.charAt(prefix.length) === "/",
+  };
+}
+
+/**
+ * The fixed text at the start of a pattern, up to its first special character.
+ * Conservative: stops one character early when that character may be made
+ * optional, drops a trailing slash, and gives up on non-ASCII text (where
+ * toLowerCase() and the regex "i" flag can disagree).
+ */
+function literalPrefix(pattern: string, sensitive: boolean): string {
+  const stop = pattern.search(/[:*{}()\\?]/);
+  let prefix = stop === -1 ? pattern : pattern.slice(0, stop);
+  if (stop !== -1 && "?(*".includes(pattern[stop]!)) prefix = prefix.slice(0, -1);
+  if (prefix.endsWith("/")) prefix = prefix.slice(0, -1);
+  if (prefix.length < 2 || !/^[\x20-\x7e]*$/.test(prefix)) return "";
+  return sensitive ? prefix : prefix.toLowerCase();
 }
 
 function decodeParam(value: string): string {
@@ -163,6 +196,18 @@ export class PathMatcher {
     this.path = path;
     this.end = end;
     this.matchAll = !end && (path === "/" || path === "" || path === "*" || path === "/*");
+  }
+
+  /**
+   * A fixed leading path (case-folded unless case-sensitive) that every
+   * matching request path either equals or continues with "/" (ignoring a
+   * trailing slash). Null when there is none. Routers use it to skip layers.
+   */
+  segmentKey(strict: boolean, sensitive: boolean): string | null {
+    if (this.matchAll || this.path instanceof RegExp) return null;
+    const c = this.get(strict, sensitive);
+    if (c.literal !== null) return c.literal;
+    return c.aligned ? c.prefix : null;
   }
 
   /** Parameter names, in order (empty for literal paths). */
@@ -202,6 +247,11 @@ export class PathMatcher {
         return { matched: lit === "/" ? "" : path.slice(0, lit.length), params: EMPTY };
       }
       return null;
+    }
+
+    if (c.prefix !== "") {
+      const candidate = sensitive ? path : (lowerPath ?? path.toLowerCase());
+      if (!candidate.startsWith(c.prefix)) return null;
     }
 
     const regex = c.regex!;
