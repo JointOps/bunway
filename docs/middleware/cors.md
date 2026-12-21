@@ -21,14 +21,14 @@ app.use(cors({ origin: true })); // reflect request origin
 app.use(cors({ origin: "https://app.example.com" }));
 ```
 
-Set `credentials: true` to allow cookies/authorization headers—bunway automatically prevents `*` when credentials are enabled by reflecting the incoming origin instead.
+Set `credentials: true` to allow cookies/authorization headers. Pair it with an explicit allow list (or `origin: true` if you really mean "any origin"):
 
 ```ts
 app.use(cors({ origin: true, credentials: true }));
 ```
 
 ::: tip Credentials
-When `credentials: true`, bunway automatically reflects the request origin instead of using `*`. Ensure your allow list covers every origin that should receive credentialed responses.
+With `credentials: true` and the default wildcard origin, bunway sends `Access-Control-Allow-Origin: *`, which browsers refuse for credentialed requests. It never silently reflects an arbitrary origin, because that would let any website read your users' credentialed responses. List the origins that should get credentialed access.
 :::
 
 ## Allow list patterns
@@ -81,9 +81,9 @@ app.get("/raw", () => new Response("raw", { status: 202 }));
 :::details CORS Options reference
 
 - **`origin`**: `"*"` | `true` | `string` | `RegExp` | `(string | RegExp)[]` | `(origin, req) => string | false`
-  - Decide which origins are allowed. Returning `false` blocks the request; when `credentials: true`, bunWay reflects the approved origin instead of `"*"`.
+  - Decide which origins are allowed. Returning `false` blocks the request. A string returned by the function is sent as-is (returning `"*"` sends `*`, even with credentials).
 - **`credentials`**: `boolean` (default `false`)
-  - Allow credentialed requests. bunWay automatically prevents `"*"` when enabled.
+  - Allow credentialed requests. Use an explicit allow list: a wildcard origin is sent as `*`, which browsers reject for credentialed requests.
 - **`methods`**: `string[]` (default `['GET','HEAD','PUT','PATCH','POST','DELETE','OPTIONS']`)
   - Whitelist methods used in preflight responses.
 - **`allowedHeaders`**: `string[]`

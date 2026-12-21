@@ -22,9 +22,13 @@ function matchPattern(origin: string, pattern: string | RegExp): boolean {
   return pattern.test(origin);
 }
 
-function resolveOrigin(requestOrigin: string, option: OriginOption, credentials: boolean, req: BunRequest): string | null {
+function resolveOrigin(requestOrigin: string, option: OriginOption, req: BunRequest): string | null {
+  // A wildcard is never turned into a reflected origin, even with credentials:
+  // reflecting would let any site read credentialed responses. Browsers reject
+  // "*" combined with credentials, so this fails closed (as the `cors` package
+  // does). Use `origin: true` or an allowlist to opt in to reflection.
   if (option === "*" || option === undefined) {
-    return credentials ? requestOrigin : "*";
+    return "*";
   }
 
   if (option === true) return requestOrigin;
@@ -47,7 +51,7 @@ function resolveOrigin(requestOrigin: string, option: OriginOption, credentials:
   if (typeof option === "function") {
     const result = option(requestOrigin, req);
     if (result === false) return null;
-    return result === "*" && credentials ? requestOrigin : result;
+    return result;
   }
 
   return null;
@@ -119,7 +123,7 @@ export function cors(options: CorsOptions = {}): Handler {
     }
 
     // Dynamic origin matching path (non-wildcard configs)
-    const resolved = resolveOrigin(requestOrigin, originOption, credentials, req);
+    const resolved = resolveOrigin(requestOrigin, originOption, req);
     if (!resolved) {
       next();
       return;

@@ -4,18 +4,21 @@ import { HttpError } from "../core/errors";
 const DEFAULT_LIMIT = 1024 * 1024;
 
 export interface JsonOptions {
-  limit?: number;
+  /** Max body size: bytes, or a string such as "100kb" or "10mb". */
+  limit?: number | string;
   type?: string | RegExp | ((contentType: string) => boolean);
 }
 
 export interface UrlencodedOptions {
-  limit?: number;
+  /** Max body size: bytes, or a string such as "100kb" or "10mb". */
+  limit?: number | string;
   extended?: boolean;
   type?: string | RegExp | ((contentType: string) => boolean);
 }
 
 export interface TextOptions {
-  limit?: number;
+  /** Max body size: bytes, or a string such as "100kb" or "10mb". */
+  limit?: number | string;
   type?: string | RegExp | ((contentType: string) => boolean);
 }
 
@@ -27,8 +30,11 @@ export interface RawOptions {
 
 function matchesType(contentType: string, matcher: string | RegExp | ((ct: string) => boolean)): boolean {
   if (typeof matcher === "string") {
-    if (!matcher.includes("*")) return contentType.includes(matcher);
-    const baseType = contentType.split(";")[0]!.trim();
+    // Match against the media type only, never its parameters: matching the
+    // whole header would let e.g. "text/plain; x=application/json" (a CORS
+    // "simple" request that skips preflight) be parsed as JSON.
+    const baseType = contentType.split(";")[0]!.trim().toLowerCase();
+    if (!matcher.includes("*")) return baseType.includes(matcher.toLowerCase());
     const [matchType, matchSub] = matcher.split("/");
     const [ctType, ctSub] = baseType.split("/");
     if (matchType !== "*" && matchType !== ctType) return false;
@@ -49,8 +55,10 @@ function parseLimit(limit: number | string): number {
     gb: 1024 * 1024 * 1024,
   };
 
-  const match = limit.toLowerCase().match(/^(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?$/);
-  if (!match || !match[1]) return DEFAULT_LIMIT;
+  const match = limit.trim().toLowerCase().match(/^(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?$/);
+  if (!match || !match[1]) {
+    throw new TypeError(`Invalid body size limit: ${JSON.stringify(limit)} (expected bytes or a string like "100kb")`);
+  }
 
   const value = parseFloat(match[1]);
   const unitStr = match[2] || "b";
@@ -59,7 +67,7 @@ function parseLimit(limit: number | string): number {
 }
 
 export function json(options: JsonOptions = {}): Handler {
-  const limit = options.limit ?? DEFAULT_LIMIT;
+  const limit = parseLimit(options.limit ?? DEFAULT_LIMIT);
   const typeMatcher = options.type ?? "application/json";
 
   return async (req, res, next) => {
@@ -86,7 +94,7 @@ export function json(options: JsonOptions = {}): Handler {
 }
 
 export function urlencoded(options: UrlencodedOptions = {}): Handler {
-  const limit = options.limit ?? DEFAULT_LIMIT;
+  const limit = parseLimit(options.limit ?? DEFAULT_LIMIT);
   const typeMatcher = options.type ?? "application/x-www-form-urlencoded";
 
   return async (req, res, next) => {
@@ -113,7 +121,7 @@ export function urlencoded(options: UrlencodedOptions = {}): Handler {
 }
 
 export function text(options: TextOptions = {}): Handler {
-  const limit = options.limit ?? DEFAULT_LIMIT;
+  const limit = parseLimit(options.limit ?? DEFAULT_LIMIT);
   const typeMatcher = options.type ?? "text/plain";
 
   return async (req, res, next) => {
@@ -157,11 +165,15 @@ export function raw(options: RawOptions = {}): Handler {
     }
 
     try {
-      const rawBody = await req.rawBody();
-
-      if (rawBody.length > limit) {
-        next(new HttpError(413, "Payload too large"));
-        return;
+      let rawBody: Uint8Array;
+      try {
+        rawBody = await req.rawBody(limit);
+      } catch (err) {
+        if ((err as { status?: number }).status === 413) {
+          next(new HttpError(413, "Payload too large"));
+          return;
+        }
+        throw err;
       }
 
       const buffer = Buffer.from(rawBody);

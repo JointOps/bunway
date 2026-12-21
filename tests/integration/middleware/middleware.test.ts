@@ -177,7 +177,7 @@ describe("errorHandler middleware", () => {
 
   it("handles generic errors", async () => {
     const app = bunway();
-    app.use(errorHandler());
+    app.use(errorHandler({ development: true }));
     app.get("/test", () => {
       throw new Error("Something went wrong");
     });

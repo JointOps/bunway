@@ -6,7 +6,7 @@ export interface ErrorHandlerOptions {
   logger?: (error: unknown, req: BunRequest) => void;
   includeStack?: boolean;
   useAppLogger?: boolean; // When true, uses app.getLogger() for error logging
-  development?: boolean; // When true, includes detailed error info (auto-detected from NODE_ENV)
+  development?: boolean; // When true, includes detailed error info. Defaults to NODE_ENV === "development"
   showRequestInfo?: boolean; // Include request method/path in error response
 }
 
@@ -62,7 +62,9 @@ export function errorHandler(options: ErrorHandlerOptions = {}): ErrorHandler {
     logger,
     includeStack = false,
     useAppLogger = false,
-    development = process.env.NODE_ENV !== "production",
+    // Opt-in only: Bun doesn't set NODE_ENV, so "not production" would expose
+    // stack traces and internal error messages on most deployed servers.
+    development = process.env.NODE_ENV === "development",
     showRequestInfo = false,
   } = options;
 
@@ -111,7 +113,10 @@ export function errorHandler(options: ErrorHandlerOptions = {}): ErrorHandler {
       return;
     }
 
-    const message = err instanceof Error ? err.message : "Internal Server Error";
+    // Unexpected errors can carry secrets (connection strings, file paths, SQL),
+    // so their message is only exposed in development. HttpErrors are
+    // deliberate client-facing errors and keep their message (handled above).
+    const message = development && err instanceof Error ? err.message : "Internal Server Error";
     const stack = shouldIncludeStack && err instanceof Error ? err.stack : undefined;
 
     const response: Record<string, unknown> = {

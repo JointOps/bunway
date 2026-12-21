@@ -867,7 +867,7 @@ The favicon is read into memory at startup. `If-None-Match` / ETag cache validat
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `development` | `NODE_ENV !== "production"` | Include stack trace and request info |
+| `development` | `NODE_ENV === "development"` | Include error message, stack trace and request info. Otherwise unexpected errors respond with `"Internal Server Error"` |
 | `includeStack` | `false` | Always include stack trace |
 | `showRequestInfo` | `false` | Include `method` and `path` in response |
 | `logger` | — | `(error, req) => void` custom logging function |
@@ -1198,7 +1198,7 @@ app.use((err, req, res, next) => {
 });
 
 // Or use the built-in errorHandler
-app.use(errorHandler({ development: process.env.NODE_ENV !== "production" }));
+app.use(errorHandler({ development: process.env.NODE_ENV === "development" }));
 ```
 
 ---

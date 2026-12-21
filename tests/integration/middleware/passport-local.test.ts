@@ -548,7 +548,7 @@ describe("passport-local Integration (real npm packages)", () => {
       app.use(bunway.json());
       // passportInitialize intentionally omitted
       app.post("/login", passportAuthenticate(pp, "local", { session: false }), (req, res) => res.json({}));
-      app.use(errorHandler());
+      app.use(errorHandler({ development: true }));
 
       const res = await app.handle(json("/login", { username: "alice", password: "secret" }));
       expect(res.status).toBe(500);

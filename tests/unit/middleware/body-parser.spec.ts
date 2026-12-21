@@ -405,22 +405,8 @@ describe("body-parser middleware (Unit)", () => {
       expect(Buffer.isBuffer(req.body)).toBe(true);
     });
 
-    it("falls back to DEFAULT_LIMIT (1MB) for unrecognized limit string", async () => {
-      const payload = new Uint8Array(5);
-      const req = new BunRequest(
-        new Request("http://localhost/test", {
-          method: "POST",
-          headers: { "content-type": "application/octet-stream" },
-          body: payload,
-        }),
-        "/test"
-      );
-      const res = new BunResponse();
-      let called = false;
-
-      await raw({ limit: "not-a-valid-limit" as any })(req, res, () => { called = true; });
-
-      expect(called).toBe(true);
+    it("throws on an unrecognized limit string instead of silently ignoring it", () => {
+      expect(() => raw({ limit: "not-a-valid-limit" as any })).toThrow(TypeError);
     });
   });
 

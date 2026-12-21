@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **`res.sendFile`**: paths containing `..` segments are rejected with `403`, and with `root` set the path is always resolved inside `root` (a leading `/` no longer escapes it). Previously `res.sendFile(userInput, { root })` could read any file on disk.
+- **`cors`**: `credentials: true` with the default (wildcard) origin now sends `Access-Control-Allow-Origin: *` instead of reflecting the request's origin, which let any website read credentialed responses. An origin function returning `"*"` is no longer turned into a reflected origin either. Use an allow list, or `origin: true` to reflect deliberately.
+- **`serveStatic`**: the dotfiles policy now applies to every path segment, so files inside dot-directories (e.g. `/.git/config`) are no longer served by default.
+- **`json` / `urlencoded` / `text`**: string limits such as `"10mb"` are now honoured (they were ignored, so no limit applied). Bodies over the limit are rejected from `Content-Length` before reading, or while streaming, instead of after buffering the whole body. An unparseable limit now throws a `TypeError` at setup instead of silently falling back.
+- **Body parsers**: string `type` matchers are matched against the media type only, not its parameters, so `text/plain; x=application/json` (a CORS "simple" request) is no longer parsed as JSON.
+- **`errorHandler`**: development mode now defaults to `NODE_ENV === "development"` (was `!== "production"`; Bun doesn't set `NODE_ENV`). Outside development, unexpected errors respond with `"Internal Server Error"` instead of `err.message`. `HttpError` messages are unchanged.
+
+### Performance
+- **`compression`**: Brotli now uses quality 4 (as the Express `compression` package does) instead of zlib's default 11, which blocked the event loop for ~200 ms on a ~120 KB response.
+
+### Fixed
+- **Tests**: FileStore session tests use `rm()` and a per-test temp directory; `rmdir({ recursive: true })` is rejected by Bun canary.
+
 ## [1.1.0] - 2026-06-16
 
 ### Breaking

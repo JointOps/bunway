@@ -62,10 +62,10 @@ Options:
 
 | Option    | Type                                             | Default              | Description                            |
 | --------- | ------------------------------------------------ | -------------------- | -------------------------------------- |
-| `limit`   | `number`                                         | 1 MiB                | Max payload size before returning 413  |
+| `limit`   | `number \| string`                               | 1 MiB                | Max payload size before returning 413 (bytes, or `"100kb"`, `"10mb"`) |
 | `type`    | `string \| RegExp \| ((contentType) => boolean)` | `"application/json"` | Match strategy for enabling the parser |
 
-If the payload exceeds the limit or JSON parsing fails, bunway returns a `413` or `400` response automatically.
+If the payload exceeds the limit or JSON parsing fails, bunway returns a `413` or `400` response automatically. Oversized bodies are rejected up front from `Content-Length`, or as soon as a streamed (chunked) body passes the limit, so they are never buffered in full. An unparseable limit string throws a `TypeError` when the middleware is created.
 
 ## urlencoded()
 
@@ -81,7 +81,7 @@ Options:
 
 | Option     | Type                                                | Default                               | Description                           |
 | ---------- | --------------------------------------------------- | ------------------------------------- | ------------------------------------- |
-| `limit`    | `number`                                            | 1 MiB                                 | Max payload size before returning 413 |
+| `limit`    | `number \| string`                                  | 1 MiB                                 | Max payload size before returning 413 (bytes, or `"100kb"`, `"10mb"`) |
 | `extended` | `boolean`                                           | `false`                               | Parse nested objects (qs-style)       |
 | `type`     | `string \| RegExp \| ((contentType) => boolean)`    | `"application/x-www-form-urlencoded"` | Match strategy for enabling the parser |
 

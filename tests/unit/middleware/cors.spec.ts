@@ -171,13 +171,15 @@ describe("cors middleware (Unit)", () => {
       expect(getHeader(res, "Access-Control-Allow-Credentials")).toBe("true");
     });
 
-    it("should reflect request origin instead of * when credentials enabled with default origin", () => {
+    it("should send * (not reflect the origin) when credentials enabled with default origin", () => {
       const req = createRequest({ origin: "http://example.com" });
       const res = new BunResponse();
 
       cors({ credentials: true })(req, res, noop);
 
-      expect(getHeader(res, "Access-Control-Allow-Origin")).toBe("http://example.com");
+      // Reflecting any origin with credentials would let every site read
+      // credentialed responses; "*" fails closed in browsers instead.
+      expect(getHeader(res, "Access-Control-Allow-Origin")).toBe("*");
       expect(getHeader(res, "Access-Control-Allow-Credentials")).toBe("true");
     });
   });

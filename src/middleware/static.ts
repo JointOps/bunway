@@ -2,7 +2,7 @@ import type { Handler } from "../types";
 import type { BunRequest } from "../core/request";
 import type { BunResponse } from "../core/response";
 import { existsSync, statSync, realpathSync, type Stats } from "fs";
-import { join, resolve } from "path";
+import { join, relative, resolve, sep } from "path";
 import { getMimeType, generateETag } from "../utils";
 
 interface StatCache {
@@ -39,6 +39,14 @@ function isPathSafe(filePath: string, rootPath: string): boolean {
   } catch {
     return false;
   }
+}
+
+function containsDotSegment(relativePath: string): boolean {
+  const segments = relativePath.split(sep);
+  for (let i = 0; i < segments.length; i++) {
+    if (segments[i]!.startsWith(".")) return true;
+  }
+  return false;
 }
 
 export interface StaticOptions {
@@ -91,8 +99,9 @@ export function serveStatic(root: string, options: StaticOptions = {}): Handler 
     res: BunResponse,
     next: (err?: unknown) => void,
   ): Promise<void> {
-    const fileName = filePath.split("/").pop() || "";
-    if (fileName.startsWith(".")) {
+    // Check every segment below the root (not just the file name), so files
+    // inside dot-directories such as /.git/config are covered too.
+    if (containsDotSegment(relative(rootPath, filePath))) {
       if (dotfiles === "deny") {
         res.status(403).json({ error: "Forbidden" });
         return;

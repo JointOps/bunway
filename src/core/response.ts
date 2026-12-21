@@ -1,10 +1,10 @@
 import type { CookieOptions, SendFileOptions } from "../types";
 import type { BunRequest } from "./request";
 import { existsSync, statSync } from "fs";
-import { join, extname, basename, resolve } from "path";
+import { join, extname, basename, resolve, sep } from "path";
 import { getBaseMimeType, getMimeType } from "../utils/mime";
 import { generateBodyETag, sign } from "../utils/crypto";
-import { brotliCompressSync } from "zlib";
+import { brotliCompressSync, constants as zlibConstants } from "zlib";
 
 export interface RenderOptions {
   [key: string]: unknown;
@@ -16,6 +16,14 @@ type ResponseBody = string | ArrayBuffer | Uint8Array | Blob | null;
 // past this size the event-loop-blocking time isn't worth brotli's ratio gain,
 // so large bodies fall back to gzip instead.
 const BROTLI_SYNC_MAX_BYTES = 256 * 1024;
+
+// Matches a ".." path segment (same check as Express's `send`).
+const UP_PATH_REGEXP = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
+
+// zlib's brotli default is quality 11, which can block the event loop for
+// hundreds of milliseconds on a ~100 KB body. Quality 4 (the same default the
+// Express `compression` package uses) is ~300x faster for ~7% larger output.
+const BROTLI_OPTIONS = { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 } };
 
 export interface AppContext {
   get(setting: string): unknown;
@@ -493,8 +501,30 @@ export class BunResponse {
     }
 
     try {
-      const root = options.root || process.cwd();
-      const fullPath = filePath.startsWith("/") ? filePath : join(root, filePath);
+      if (filePath.includes("\0")) {
+        this._statusCode = 400;
+        this.json({ error: "Bad Request" });
+        if (callback) callback();
+        return;
+      }
+
+      // Never follow ".." segments, and keep paths given with `root` inside it.
+      let fullPath: string;
+      let escapesRoot = UP_PATH_REGEXP.test(filePath);
+      if (options.root) {
+        const rootPath = resolve(options.root);
+        fullPath = join(rootPath, filePath);
+        escapesRoot ||= fullPath !== rootPath && !fullPath.startsWith(rootPath + sep);
+      } else {
+        fullPath = filePath.startsWith("/") ? filePath : join(process.cwd(), filePath);
+      }
+
+      if (escapesRoot) {
+        this._statusCode = 403;
+        this.json({ error: "Forbidden" });
+        if (callback) callback();
+        return;
+      }
 
       if (options.dotfiles !== "allow" && basename(fullPath).startsWith(".")) {
         if (options.dotfiles === "deny") {
@@ -867,7 +897,7 @@ export class BunResponse {
         }
 
         if (encoding === "br") {
-          compressed = Buffer.from(brotliCompressSync(buf));
+          compressed = Buffer.from(brotliCompressSync(buf, BROTLI_OPTIONS));
         } else if (encoding === "gzip") {
           compressed = Buffer.from(Bun.gzipSync(buf, { level: this._compressionLevel } as Parameters<typeof Bun.gzipSync>[1]));
         } else {

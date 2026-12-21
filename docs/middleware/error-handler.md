@@ -115,7 +115,7 @@ app.use((err, req, res, next) => {
 
 ## Development mode
 
-In development mode (default when `NODE_ENV !== "production"`), errors include:
+Development mode is on only when `NODE_ENV === "development"` (or `development: true` is passed). Bun doesn't set `NODE_ENV` by default, so this keeps stack traces and internal error messages out of production responses. In development mode, errors include:
 
 - Colorized console output
 - Stack traces in response
@@ -174,7 +174,7 @@ In development mode, the response includes additional context:
 | ---------------- | --------------------------------- | --------------------------------- | -------------------------------- |
 | `logger`         | `(error, req) => void`            | –                                 | Custom error logging function    |
 | `useAppLogger`   | `boolean`                         | `false`                           | Use app's built-in logger        |
-| `development`    | `boolean`                         | `NODE_ENV !== "production"`       | Enable verbose error responses   |
+| `development`    | `boolean`                         | `NODE_ENV === "development"`      | Enable verbose error responses   |
 | `includeStack`   | `boolean`                         | `false` (auto in dev)             | Include stack traces             |
 | `showRequestInfo`| `boolean`                         | `false` (auto in dev)             | Include method/path in response  |
 

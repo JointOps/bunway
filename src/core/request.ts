@@ -4,6 +4,10 @@ import type { Session, SessionData, SessionStore } from "../middleware/session";
 import { negotiateAccept, negotiateSimple, languageMatch, typeIs } from "../utils/content-negotiation";
 
 const DEFAULT_BODY_LIMIT = 1024 * 1024;
+
+function payloadTooLarge(): Error {
+  return Object.assign(new Error("Payload Too Large"), { status: 413 });
+}
 const _decoder = new TextDecoder();
 
 /**
@@ -686,11 +690,57 @@ export class BunRequest {
     return this._bodyParsed;
   }
 
-  async rawBody(): Promise<Uint8Array> {
-    if (this._rawBody) return this._rawBody;
-    const buf = await this._original.arrayBuffer();
-    this._rawBody = new Uint8Array(buf);
-    return this._rawBody;
+  /**
+   * Read the raw request body. With a `limit` (bytes), the request is rejected
+   * with a 413 as soon as the limit is known to be exceeded: up front from a
+   * declared Content-Length, or while streaming once enough bytes have arrived,
+   * so an oversized body is never buffered in full.
+   */
+  async rawBody(limit = Infinity): Promise<Uint8Array> {
+    if (this._rawBody) {
+      if (this._rawBody.byteLength > limit) throw payloadTooLarge();
+      return this._rawBody;
+    }
+
+    const declared = this._original.headers.get("content-length");
+    if (declared !== null && Number(declared) > limit) throw payloadTooLarge();
+
+    const stream = this._original.body;
+    if (limit === Infinity || !stream || declared !== null) {
+      const raw = new Uint8Array(await this._original.arrayBuffer());
+      if (raw.byteLength > limit) throw payloadTooLarge();
+      this._rawBody = raw;
+      return raw;
+    }
+
+    // No Content-Length (e.g. chunked): read incrementally and stop at the limit.
+    const reader = stream.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limit) {
+        reader.cancel().catch(() => {});
+        throw payloadTooLarge();
+      }
+      chunks.push(value);
+    }
+
+    let raw: Uint8Array;
+    if (chunks.length === 1) {
+      raw = chunks[0]!;
+    } else {
+      raw = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) {
+        raw.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+    }
+    this._rawBody = raw;
+    return raw;
   }
 
   async rawText(): Promise<string> {
@@ -700,10 +750,7 @@ export class BunRequest {
 
   async parseJson(limit = DEFAULT_BODY_LIMIT): Promise<unknown> {
     if (this._bodyParsed) return this._body;
-    const raw = await this.rawBody();
-    if (raw.byteLength > limit) {
-      throw Object.assign(new Error("Payload Too Large"), { status: 413 });
-    }
+    const raw = await this.rawBody(limit);
     const text = _decoder.decode(raw);
     if (!text) {
       this._body = {};
@@ -740,10 +787,7 @@ export class BunRequest {
 
   async parseUrlencoded(limit = DEFAULT_BODY_LIMIT): Promise<Record<string, string>> {
     if (this._bodyParsed) return this._body as Record<string, string>;
-    const raw = await this.rawBody();
-    if (raw.byteLength > limit) {
-      throw Object.assign(new Error("Payload Too Large"), { status: 413 });
-    }
+    const raw = await this.rawBody(limit);
     const text = _decoder.decode(raw);
     const params = new URLSearchParams(text);
     this._body = Object.fromEntries(params.entries());
@@ -753,10 +797,7 @@ export class BunRequest {
 
   async parseText(limit = DEFAULT_BODY_LIMIT): Promise<string> {
     if (this._bodyParsed) return this._body as string;
-    const raw = await this.rawBody();
-    if (raw.byteLength > limit) {
-      throw Object.assign(new Error("Payload Too Large"), { status: 413 });
-    }
+    const raw = await this.rawBody(limit);
     this._body = _decoder.decode(raw);
     this._bodyParsed = true;
     return this._body as string;
