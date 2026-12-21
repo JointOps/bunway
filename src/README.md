@@ -48,13 +48,13 @@ app.get("/users/:id", (req, res) => {
 app.listen(3000);
 ```
 
-That's CORS, security headers, parameter pollution protection, rate limiting, logging, body parsing, and sessions. **One import. Zero npm packages to install.**
+That's CORS, security headers, parameter pollution protection, rate limiting, logging, body parsing, and sessions. **One import. Nothing else to install.**
 
-In Express, that's 8 separate `npm install` commands, 8 packages to audit, 8 sets of types to maintain.
+In Express, that's `express` plus 6 more packages (`cors`, `helmet`, `hpp`, `express-rate-limit`, `morgan`, `express-session`) to install, audit, and keep typed.
 
 ---
 
-## What Express Takes 8 Packages to Do, bunWay Does With One Import
+## What Takes 15+ Packages in Express, bunWay Does With One Import
 
 | What You Need | Express Ecosystem | bunWay |
 |---|---|---|
@@ -65,7 +65,7 @@ In Express, that's 8 separate `npm install` commands, 8 packages to audit, 8 set
 | Security headers | `helmet` | `helmet()` |
 | Sessions | `express-session` | `session()` |
 | Logging | `morgan` | `logger()` — same format strings |
-| CSRF protection | `csurf` | `csrf()` |
+| CSRF protection | `csurf` | `csrf({ secret })` |
 | Compression | `compression` | `compression()` |
 | Rate limiting | `express-rate-limit` | `rateLimit()` |
 | Static files | `express.static()` | `serveStatic()` |
@@ -75,8 +75,13 @@ In Express, that's 8 separate `npm install` commands, 8 packages to audit, 8 set
 | Request validation | `express-validator` | `validate()` |
 | Error handling | Custom middleware | `errorHandler()` |
 | JWT auth | `express-jwt` | `jwt()` / `jwtSign()` / `jwtDecode()` |
-| Passport auth | `passport` | `passportInitialize()` / `passportSession()` / `passportAuthenticate()` |
+| Passport auth | `passport` glue (`initialize`/`session`/`authenticate`) | `passportInitialize()` / `passportSession()` / `passportAuthenticate()` (bring your own `passport` + strategies) |
 | Token rotation | Custom | `tokenVault()` |
+| Server-Sent Events | `express-sse` | `sse()` |
+| Response time header | `response-time` | `responseTime()` |
+| Request IDs | `express-request-id` | `requestId()` |
+| Method override | `method-override` | `methodOverride()` |
+| Favicon | `serve-favicon` | `favicon()` |
 
 **26 middleware. Zero dependencies. One `import` statement.**
 
@@ -87,6 +92,9 @@ In Express, that's 8 separate `npm install` commands, 8 packages to audit, 8 set
 ### Routing — All of It
 
 ```ts
+import { bunway, Router } from "bunway";
+const app = bunway();
+
 // Parameterized routes
 app.get("/users/:id", getUser);
 
@@ -166,10 +174,10 @@ app.post("/users", validate({
 ### Security — Production-Ready Out of the Box
 
 ```ts
-app.use(helmet());                                         // 11 security headers
+app.use(helmet());                                         // 13 security headers
 app.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 100 })); // per-IP rate limiting
 app.use(hpp());                                             // parameter pollution protection
-app.use(csrf());                                            // CSRF tokens
+app.use(csrf({ secret: process.env.CSRF_SECRET! }));       // CSRF tokens (secret required)
 app.use(timeout(5000));                                     // 408 on slow requests
 ```
 
@@ -197,14 +205,14 @@ process.on("SIGTERM", () => app.close());
 |---|---|
 | Production dependencies | **0** |
 | Built-in middleware | **26** |
-| Test suite | **1,662 tests** · 3,653 assertions |
-| TypeScript | **Strict mode** · no `any` · types included |
+| Test suite | **2,400+ tests** |
+| TypeScript | **Strict mode** · types included |
 
 ---
 
 ## Who Is bunWay For?
 
-- **Express developers** who want Bun's speed without learning a new API
+- **Express developers** who want to run on Bun without learning a new API
 - **Teams migrating to Bun** who refuse to rewrite working code
 - **New projects** that want Express patterns without the dependency tree
 - **Anyone tired** of `npm install`-ing 15 packages before writing a single route

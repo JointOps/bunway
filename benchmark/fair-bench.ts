@@ -107,7 +107,8 @@ interface ToolResult {
 
 interface OhaOutput {
   summary?: { requestsPerSec?: number; average?: number };
-  latencyPercentiles?: { p50?: number; p75?: number; p99?: number; p999?: number };
+  // oha's JSON keys are "p50", "p75", "p99", "p99.9", "p99.99" (seconds), not "p999".
+  latencyPercentiles?: { p50?: number; p75?: number; p99?: number; "p99.9"?: number };
   errorDistribution?: Record<string, number>;
   statusCodeDistribution?: Record<string, number>;
 }
@@ -228,7 +229,7 @@ async function runOha(
       latencyP50: (data.latencyPercentiles?.p50 || 0) * 1000,
       latencyP75: (data.latencyPercentiles?.p75 || 0) * 1000,
       latencyP99: (data.latencyPercentiles?.p99 || 0) * 1000,
-      latencyP999: (data.latencyPercentiles?.p999 || 0) * 1000,
+      latencyP999: (data.latencyPercentiles?.["p99.9"] || 0) * 1000,
       errors: errorCount,
       totalRequests: totalRequests + errorCount,
     };
@@ -281,7 +282,7 @@ async function runWrk(
     latencyP50: p50Match ? parseLatency(p50Match[1]!, p50Match[2]!) : 0,
     latencyP75: p75Match ? parseLatency(p75Match[1]!, p75Match[2]!) : 0,
     latencyP99,
-    latencyP999: latencyP99,
+    latencyP999: 0, // wrk --latency does not report p99.9; shown as n/a in the report
     errors: errorsMatch ? parseInt(errorsMatch[1]!, 10) : 0,
     totalRequests: requestsMatch ? parseInt(requestsMatch[1]!, 10) : 0,
   };
@@ -327,7 +328,7 @@ async function runBombardier(
       latencyP50: (percentiles?.["50"] || 0) / 1e6,
       latencyP75: (percentiles?.["75"] || 0) / 1e6,
       latencyP99: (percentiles?.["99"] || 0) / 1e6,
-      latencyP999: (percentiles?.["99.9"] || percentiles?.["99"] || 0) / 1e6,
+      latencyP999: (percentiles?.["99.9"] || 0) / 1e6, // 0 (n/a) unless bombardier reports p99.9
       errors: data.result?.errors || 0,
       totalRequests:
         (data.result?.req1xx || 0) +
@@ -572,7 +573,7 @@ function generateFairReport(run: FairBenchmarkRun): string {
   let md = `# bunWay Performance Report - ${new Date(timestamp).toLocaleString()}
 
 ## Executive Summary
-bunWay achieves **${formatRps(bunwayJson)} req/s** on JSON - **${honoRatio}% of Hono** and **${expressRatio}x Express**.
+bunWay achieves **${formatRps(bunwayJson)} req/s** on JSON - **${honoRatio}% of Hono** (both on Bun) and **${expressRatio}x Express** (bunWay on Bun vs Express on Node.js: a runtime + framework comparison, not framework alone).
 
 ## TechEmpower-Style Results (Bun runtime, c=${config.connections}, ${config.duration}s x ${config.runs} runs)
 
@@ -592,7 +593,7 @@ bunWay achieves **${formatRps(bunwayJson)} req/s** on JSON - **${honoRatio}% of 
   md += `
 ## Bun Framework Ranking
 
-| Rank | Framework | ${config.endpoints.map(endpointLabel).join(" | ")} | bunWay/Hono |
+| Rank | Framework | ${config.endpoints.map(endpointLabel).join(" | ")} | vs Hono (/json) |
 |------|-----------|${config.endpoints.map(() => "--------").join("|")}|-------------|
 `;
 
@@ -612,7 +613,7 @@ bunWay achieves **${formatRps(bunwayJson)} req/s** on JSON - **${honoRatio}% of 
   for (const fw of sortedBun) {
     const ep = fw.endpoints["/json"];
     if (!ep) continue;
-    md += `| ${fw.displayName} | ${ep.latencyP50.mean.toFixed(2)}ms | ${ep.latencyP75.mean.toFixed(2)}ms | ${ep.latencyP99.mean.toFixed(2)}ms | ${ep.latencyP999.mean.toFixed(2)}ms |\n`;
+    md += `| ${fw.displayName} | ${ep.latencyP50.mean.toFixed(2)}ms | ${ep.latencyP75.mean.toFixed(2)}ms | ${ep.latencyP99.mean.toFixed(2)}ms | ${ep.latencyP999.mean > 0 ? `${ep.latencyP999.mean.toFixed(2)}ms` : "n/a"} |\n`;
   }
 
   md += `
@@ -629,8 +630,10 @@ bunWay achieves **${formatRps(bunwayJson)} req/s** on JSON - **${honoRatio}% of 
   md += `
 ## Node.js Frameworks (Node.js ${environment.nodeVersion}, c=${config.connections}, ${config.duration}s x ${config.runs} runs)
 
-| Endpoint | Express | Fastify | bunWay/Fastify |
-|----------|---------|---------|----------------|
+The last column compares bunWay **on Bun** with Fastify **on Node.js**, so it measures runtime + framework together.
+
+| Endpoint | Express | Fastify | bunWay (Bun) / Fastify (Node.js) |
+|----------|---------|---------|----------------------------------|
 `;
 
   for (const endpoint of config.endpoints) {

@@ -57,6 +57,10 @@ app.post("/users",
 | `toLowerCase` | `boolean` | Convert to lowercase before validation |
 | `toNumber` | `boolean` | Convert string to number before validation |
 
+Unknown keys (for example `minLength`) are silently ignored, so stick to the rules above. Rules other than `required` only run when the field is present and non-empty.
+
+Sanitized values (`trim`, `toLowerCase`, `toNumber`) are written back to `req.body` and `req.params`. For `query`, the converted value is written back as a string through `req.query.set()`, so read it with `Number(req.query.get('page'))` rather than expecting a number.
+
 ## Examples
 
 ### Route parameter validation
@@ -147,13 +151,14 @@ const UserSchema = z.object({
   email: z.string().email(),
 });
 
-// Option A: wrap Zod inside bunWay's custom validator
+// Option A: use Zod for a single field inside bunWay's custom validator
 app.post("/users",
   validate({
     body: {
-      _schema: {
-        custom: (_, req) => {
-          const result = UserSchema.safeParse(req.body);
+      email: {
+        required: true,
+        custom: (value) => {
+          const result = z.string().email().safeParse(value);
           return result.success ? true : result.error.issues[0].message;
         },
       },
@@ -162,7 +167,8 @@ app.post("/users",
   handler
 );
 
-// Option B: standalone Zod middleware
+// Option B: validate the whole body with a standalone Zod middleware.
+// (A `custom` rule only runs when its field is present, so it can't check the body as a whole.)
 app.post("/users", (req, res, next) => {
   const result = UserSchema.safeParse(req.body);
   if (!result.success) {

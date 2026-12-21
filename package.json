@@ -1,7 +1,7 @@
 {
   "name": "bunway",
   "version": "1.1.0",
-  "description": "The Express-compatible web framework for Bun. Same API, zero dependencies, 26 built-in middleware, 97%+ Express parity.",
+  "description": "The Express-compatible web framework for Bun. Same (req, res, next) API, zero dependencies, 26 built-in middleware.",
   "private": true,
   "type": "module",
   "module": "./src/index.ts",

@@ -1,5 +1,7 @@
 # Benchmark Comparison Report
 
+> **Superseded.** This is an early, short run (3,000 requests per test, May 2026, Bun 1.3.10 on macOS) from the older `benchmark/run.ts` harness. It predates v1.1.0 and is far too short to be reliable. See [FAIR_COMPARISON.md](./FAIR_COMPARISON.md) and the methodology in [benchmark/README.md](../README.md) instead.
+
 > Generated: May 21, 2026 at 04:55 AM
 > Machine: darwin (arm64)
 > Bun: 1.3.10 | Node.js: v24.3.0

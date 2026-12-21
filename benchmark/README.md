@@ -2,7 +2,7 @@
 
 Professional, fair, and reproducible benchmarks for comparing web framework performance.
 
-> **Why benchmark?** bunWay gives you Express-compatible APIs on Bun. These benchmarks show how much faster your familiar Express-style code runs on Bun compared to Node.js.
+> **Why benchmark?** bunWay gives you Express-compatible APIs on Bun. These benchmarks compare bunWay with other Bun frameworks (Hono, Elysia) on the same runtime, and with Node.js frameworks (Express, Fastify). Bun-vs-Node.js comparisons measure **runtime + framework together**, not the framework alone.
 
 ## Quick Start
 
@@ -11,8 +11,8 @@ Professional, fair, and reproducible benchmarks for comparing web framework perf
 brew install oha
 
 # Run benchmarks
-bun run benchmark:quick    # ~3 minutes
-bun run benchmark          # ~20 minutes (full suite)
+bun run benchmark:quick    # ~9 minutes (4 endpoints)
+bun run benchmark          # ~85 minutes (10 endpoints, full suite)
 ```
 
 Results are saved to `benchmark/results/FAIR_COMPARISON.md`.
@@ -25,12 +25,12 @@ This benchmark suite follows **TechEmpower-style methodology** for fair and accu
 
 | Aspect | Configuration | Why It Matters |
 |--------|---------------|----------------|
-| **No Global Middleware** | `/json` and `/plaintext` have zero middleware | Global middleware unfairly handicaps frameworks |
+| **No Global Middleware** | No server registers global middleware; middleware is only attached per route (`/mw5`, `/mw10`, and the JSON parser on `POST /body`) | Global middleware unfairly handicaps frameworks |
 | **External Tool** | Uses `oha` (Rust) | Avoids client-side bottlenecks at high RPS |
 | **Warmup Period** | 3-5 seconds, discarded | Cold code performs differently than warm code |
 | **Multiple Runs** | 2-3 independent runs | Single runs are statistically invalid |
 | **CV% Validation** | Coefficient of Variation < 10% | Identifies noisy/unreliable results |
-| **Runtime Separation** | Bun vs Node.js shown separately | Runtime differences dominate framework differences |
+| **Runtime Separation** | Bun and Node.js frameworks are ranked in separate tables; any cross-runtime ratio (e.g. bunWay vs Express) is labelled as such | Runtime differences dominate framework differences |
 
 ---
 
@@ -73,25 +73,24 @@ If no external tool is installed, the benchmark falls back to an internal implem
 
 ## Running Benchmarks
 
-### Quick Benchmark (~3 minutes)
+### Quick Benchmark (~9 minutes)
 
 ```bash
 bun run benchmark:quick
 ```
 
-- 10 seconds per endpoint
-- 2 independent runs
-- 3 second warmup
+- Endpoints: `/json`, `/plaintext`, `/params/:id`, `/route50/:id`
+- 10 seconds per run, 2 independent runs, 3 second warmup (per endpoint, per framework)
 
-### Full Benchmark (~20 minutes)
+### Full Benchmark (~85 minutes)
 
 ```bash
 bun run benchmark
 ```
 
-- 30 seconds per endpoint
-- 3 independent runs
-- 5 second warmup
+- All 10 endpoints below
+- 30 seconds per run, 3 independent runs, 5 second warmup (per endpoint, per framework)
+- Plus a concurrency ladder (c=10/50/100/500, 10s each) on `/json` for the Bun frameworks
 
 ### Options
 
@@ -108,18 +107,19 @@ bun benchmark/fair-bench.ts --install
 
 ## Understanding Results
 
-### Sample Output
+### Sample Results
 
-```
-BUN FRAMEWORKS (darwin arm64, Bun 1.3.10, oha, c=100, 30s×3):
-  🥇 Elysia         80,607 req/s (CV: 0.3%)
-  🥈 Hono           72,263 req/s (CV: 0.3%)
-  🥉 bunWay         66,515 req/s (CV: 0.2%)
+`/json` throughput from the May 2026 run in `results/FAIR_COMPARISON.md` (macOS arm64, Bun 1.3.10, Node.js v24.3.0, oha, c=100, 30s x 3 runs, before v1.1.0). Your numbers will differ; re-run before quoting them.
 
-NODE.JS FRAMEWORKS (Node.js v24.3.0, oha, c=100, 30s×3):
-  🥇 Fastify        58,360 req/s (CV: 0.4%)
-  🥈 Express        41,157 req/s (CV: 0.1%)
-```
+| Runtime | Framework | /json req/s | CV% |
+|---------|-----------|-------------|-----|
+| Bun | Elysia | 80,607 | 0.3% |
+| Bun | Hono | 72,263 | 0.5% |
+| Bun | bunWay | 66,515 | 0.4% |
+| Node.js | Fastify | 58,360 | 0.3% |
+| Node.js | Express | 41,157 | 0.1% |
+
+Compare frameworks within a runtime. Comparing across runtimes (for example bunWay vs Express) measures runtime + framework together.
 
 ### What the Metrics Mean
 
@@ -164,15 +164,18 @@ benchmark/results/
 
 Each framework implements identical endpoints:
 
-| Endpoint | Description | Middleware |
-|----------|-------------|------------|
-| `GET /json` | JSON serialization | **None** |
-| `GET /plaintext` | Plain text response | **None** |
-| `GET /route50/:id` | Dynamic routing | **None** |
-| `GET /middleware` | Middleware chain (10 layers) | Yes |
-| `POST /body` | JSON body parsing | Body parser only |
-| `GET /db/:delay` | Simulated DB latency | None |
-| `GET /health` | Health check | None |
+| Endpoint (as requested) | Description | Middleware | Suite |
+|----------|-------------|------------|-------|
+| `GET /json` | JSON serialization | **None** | quick, full |
+| `GET /plaintext` | Plain text response | **None** | quick, full |
+| `GET /params/42` | One route param (`/params/:id`) | **None** | quick, full |
+| `GET /params/a/b/c` | Three route params (`/params/:a/:b/:c`) | **None** | full |
+| `GET /db` | Simulated DB call (5 ms `setTimeout`, then JSON) | **None** | full |
+| `POST /body` | JSON body parsing (`{"key":"value","n":42}`) | JSON parser on this route only | full |
+| `GET /mw5` | 5 route-level middleware, then JSON | 5 no-op middleware | full |
+| `GET /mw10` | 10 route-level middleware, then JSON | 10 no-op middleware | full |
+| `GET /route50/123` | Dynamic routing among 100 `/routeN/:id` routes | **None** | quick, full |
+| `GET /nonexistent` | Unmatched route (404 handling) | **None** | full |
 
 ---
 
@@ -233,7 +236,7 @@ To add a new framework to the benchmark:
 
 1. Create `benchmark/servers/your-framework.ts` (or `.cjs` for Node.js)
 2. Implement all required endpoints
-3. **Important**: No global middleware on `/json` and `/plaintext`
+3. **Important**: No global middleware; attach middleware per route only
 4. Add framework config to `benchmark/fair-bench.ts`:
 
 ```typescript
@@ -263,20 +266,32 @@ app.get("/json", () => ({ message: "Hello, World!" }));
 // Plaintext benchmark (NO middleware)
 app.get("/plaintext", () => "Hello, World!");
 
-// Route with params (NO middleware)
+// Route params (NO middleware)
+app.get("/params/:id", ({ params }) => ({ id: params.id }));
+app.get("/params/:a/:b/:c", ({ params }) => params);
+
+// Simulated DB latency (NO middleware)
+app.get("/db", async () => {
+  await new Promise((r) => setTimeout(r, 5));
+  return [{ id: 1, name: "Alice" }, { id: 2, name: "Bob" }];
+});
+
+// Body parsing - parser ONLY on this route
+app.post("/body", bodyParser, (req) => ({
+  received: true,
+  bytes: JSON.stringify(req.body).length,
+}));
+
+// Middleware chains - route-level only, never global
+app.get("/mw5", ...fiveNoopMiddleware, () => ({ ok: true }));
+app.get("/mw10", ...tenNoopMiddleware, () => ({ ok: true }));
+
+// 100 dynamic routes; the suite requests /route50/123
 for (let i = 0; i < 100; i++) {
   app.get(`/route${i}/:id`, ({ params }) => ({ route: i, id: params.id }));
 }
 
-// Middleware benchmark - ONLY here
-app.use("/middleware", middlewareChain);
-app.get("/middleware", () => ({ processed: true }));
-
-// Body parsing - middleware ONLY on this route
-app.post("/body", bodyParser, (req) => ({
-  received: true,
-  size: JSON.stringify(req.body).length,
-}));
+// /nonexistent must fall through to the framework's default 404
 
 const PORT = parseInt(process.env.PORT || "3000");
 app.listen(PORT);
@@ -315,9 +330,6 @@ cargo install oha       # Linux/Windows with Rust
 
 ---
 
-
----
-
 ## Contributing
 
 When submitting benchmark changes:
@@ -326,7 +338,7 @@ When submitting benchmark changes:
 2. Include CV% in your results
 3. Document any methodology changes
 4. Ensure all frameworks have identical test conditions
-5. No global middleware on `/json` and `/plaintext` endpoints
+5. No global middleware; middleware only on `/mw5`, `/mw10` and `POST /body`
 
 ---
 

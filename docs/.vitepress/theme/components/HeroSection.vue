@@ -38,8 +38,8 @@ const copyInstall = async () => {
 
       <!-- Subheadline -->
       <p class="sub">
-        Drop-in replacement. One import replaces 15+ npm packages.<br>
-        Same <code>(req, res, next)</code>. Zero rewrites.
+        Express-style routing and middleware. One import replaces 15+ npm packages.<br>
+        Same <code>(req, res, next)</code>. Minimal rewrites.
       </p>
 
       <!-- Stats -->
@@ -49,12 +49,12 @@ const copyInstall = async () => {
           <span class="stat-label">dependencies</span>
         </div>
         <div class="stat">
-          <span class="stat-value">23</span>
+          <span class="stat-value">26</span>
           <span class="stat-label">built-in middleware</span>
         </div>
         <div class="stat">
-          <span class="stat-value">97%+</span>
-          <span class="stat-label">Express compat</span>
+          <span class="stat-value">4.x</span>
+          <span class="stat-label">Express-compatible API</span>
         </div>
       </div>
 
@@ -111,7 +111,7 @@ const copyInstall = async () => {
         </div>
 
         <pre class="code-body"><code
-><span class="kw">import</span> { bunway, cors, helmet, json, session } <span class="kw">from</span> <span class="str">'bunway'</span>
+><span class="kw">import</span> { bunway, cors, helmet, json, session, validate } <span class="kw">from</span> <span class="str">'bunway'</span>
 
 <span class="kw">const</span> app = <span class="fn">bunway</span>()
 

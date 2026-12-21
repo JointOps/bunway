@@ -8,16 +8,16 @@ description: Protect bunWay apps against Cross-Site Request Forgery attacks usin
 `csrf()` protects against Cross-Site Request Forgery attacks using the double-submit cookie pattern. Every state-changing request must include a valid token — no external packages required.
 
 ::: tip Coming from Express?
-Replaces `csurf`. Same concept, same token flow — `req.csrfToken()` works identically.
+Replaces `csurf`. Same concept and the same `req.csrfToken()` call. Unlike `csurf`, the `secret` option is required: `csrf()` with no secret throws.
 :::
 
 ## Quick Start
 
 ```ts
-import { bunway, csrf, cookieParser } from 'bunway';
+import { bunway, csrf, urlencoded } from 'bunway';
 
 const app = bunway();
-app.use(cookieParser());
+app.use(urlencoded()); // parse the form so csrf() can read the _csrf field
 app.use(csrf({ secret: process.env.CSRF_SECRET! }));
 
 app.get('/form', (req, res) => {
@@ -36,10 +36,12 @@ app.post('/submit', (req, res) => {
 
 ## How It Works
 
-1. On the first request, CSRF middleware generates a random token and stores it in a cookie
-2. Your app embeds the token in each form as a hidden `_csrf` field, or passes it in the `x-csrf-token` header for API requests
-3. On POST/PUT/DELETE, the middleware reads both the cookie and the submitted token and rejects the request if they don't match
-4. Since cross-origin pages cannot read your cookies, an attacker cannot forge a valid token pair
+1. On the first request, CSRF middleware generates a random value and stores it in a cookie (`_csrf` by default)
+2. `req.csrfToken()` returns that value signed with your `secret`. Your app embeds it in each form as a hidden `_csrf` field, or sends it in the `x-csrf-token` header for API requests
+3. On any method not in `ignoreMethods` (POST, PUT, PATCH, DELETE, …), the middleware checks the submitted token's signature and that it matches the cookie value. A missing token gets `403 CSRF token missing`; a bad one gets `403 Invalid CSRF token`
+4. Since cross-origin pages cannot read your cookies or forge the signature, an attacker cannot produce a valid token
+
+The token is read from the header first, then from `req.body[bodyField]`. To use the form field, mount [`urlencoded()`](./body-parsing) (or `json()`) before `csrf()`.
 
 ## API Usage
 
@@ -133,4 +135,4 @@ await fetch('/api/users', {
 
 - [Security (Helmet)](./security) — security headers for your app
 - [Session](./session) — store session state alongside CSRF tokens
-- [Cookie Parser](./cookies) — required dependency for `csrf()`
+- [Cookie Parser](./cookies) — not required (`req.cookies` is parsed on demand), but add it if you also need signed cookies

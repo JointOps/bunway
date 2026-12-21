@@ -1,11 +1,11 @@
 ---
 layout: home
 title: "bunWay — Express-Compatible Web Framework for Bun"
-description: "bunWay is an Express-compatible web framework built natively for Bun. Drop-in replacement with zero rewrites, zero dependencies, and 26 built-in middleware. Same (req, res, next) API you know, ~1.6× faster than Express."
+description: "bunWay is an Express-compatible web framework built natively for Bun: the same (req, res, next) API you know, zero dependencies, and 26 built-in middleware."
 hero:
   name: "The fastest way"
   text: "to Express"
-  tagline: "Express-compatible framework built natively for Bun. Same patterns, ~1.6× faster than Express, zero rewrites."
+  tagline: "Express-compatible framework built natively for Bun. Same patterns, zero dependencies, 26 built-in middleware."
   actions:
     - theme: brand
       text: Get Started
@@ -17,7 +17,7 @@ hero:
 
 ## Popular Guides
 
-- [Express Migration Guide](./guide/express-migration) — Migrate from Express in under 5 minutes, same API, zero rewrites
+- [Express Migration Guide](./guide/express-migration) — Move an Express app to bunWay: what stays the same and what changes
 - [Getting Started](./guide/getting-started) — Install bunWay and build your first Bun server
 - [Middleware Overview](./middleware/index) — All 26 built-in middleware at a glance
 - [CORS](./middleware/cors) — Configure cross-origin requests for APIs and SPAs

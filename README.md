@@ -253,6 +253,10 @@ if (app.enabled("strict routing")) { /* ... */ }
 |---------|--------|-----|
 | `app.listen()` returns `http.Server` | Returns `Bun.Server` | Different runtime |
 | `https.createServer(opts, app)` | `app.listen({ tls })` | Bun-native TLS |
+| `require('express')` (CommonJS) | `import { bunway } from "bunway"` | ES modules only |
+| `express.Router()` | `new Router()` | `Router` is a class |
+| `urlencoded({ extended: true })` nests `a[b]=1` | Bodies parsed flat, last value wins | No `qs` dependency |
+| `express.static` `maxAge` in milliseconds | `serveStatic` `maxAge` in seconds | Sent as-is in `Cache-Control` |
 | Install 15+ middleware packages | `import { ... } from "bunway"` | All built-in |
 
 [Full migration guide →](https://bunway.jointops.dev/guide/express-migration.html)
@@ -306,7 +310,7 @@ import {
 
   // DX Utilities
   sse,            // Server-Sent Events (res.sendEvent, heartbeat, abort cleanup)
-  methodOverride, // PUT/DELETE/PATCH from HTML forms via header/query/body
+  methodOverride, // PUT/DELETE/PATCH via X-HTTP-Method-Override (or a _method getter)
   favicon,        // Serve favicon.ico with ETag and Cache-Control
 } from "bunway";
 ```

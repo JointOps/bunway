@@ -5,7 +5,7 @@ description: All built-in middleware in bunWay—sessions, security, logging, ra
 
 # Middleware Overview
 
-bunWay ships with a complete set of Express-compatible middleware—no npm hunting required. Same APIs you know, just faster.
+bunWay ships with 26 built-in, Express-compatible middleware—no npm hunting required. Same APIs you know, with the differences noted on each page.
 
 ::: tip Authentication
 Choosing between JWT, Passport, and Token Vault? See the [Authentication overview](./auth) for how they compare and compose.
@@ -50,7 +50,7 @@ Choosing between JWT, Passport, and Token Vault? See the [Authentication overvie
 import { json, urlencoded, text } from 'bunway';
 
 app.use(json({ limit: '10mb' }));
-app.use(urlencoded({ extended: true }));
+app.use(urlencoded()); // `extended` is accepted but ignored: parsing is always flat
 app.use(text());
 ```
 
@@ -122,7 +122,7 @@ app.use(cookieParser({ secret: 'my-secret' }));
 app.get('/preferences', (req, res) => {
   console.log(req.cookies);        // Unsigned cookies
   console.log(req.signedCookies);  // Signed cookies
-  res.cookie('theme', 'dark', { maxAge: 86400 });
+  res.cookie('theme', 'dark', { maxAge: 86_400_000 }); // ms (1 day), as in Express
   res.json({ ok: true });
 });
 ```
@@ -199,9 +199,11 @@ const asyncMiddleware: Handler = async (req, res, next) => {
 ### Error Handling Middleware
 
 ```ts
-const errorMiddleware = (err: Error, req: Request, res: Response, next: NextFunction) => {
+import type { ErrorHandler } from 'bunway';
+
+const errorMiddleware: ErrorHandler = (err, req, res, next) => {
   console.error(err);
-  res.status(500).json({ error: err.message });
+  res.status(500).json({ error: 'Internal Server Error' });
 };
 
 app.use(errorMiddleware);

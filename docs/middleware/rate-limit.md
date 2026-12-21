@@ -217,12 +217,13 @@ app.use('/auth', rateLimit({
   message: { error: 'Too many attempts. Try again in 15 minutes.' }
 }));
 
-// Higher limit for authenticated users
+// Higher limit for authenticated users.
+// Create the limiters once: each one keeps its own counters.
+const memberLimit = rateLimit({ max: 500 });
+const guestLimit = rateLimit({ max: 100 });
 app.use('/api', (req, res, next) => {
-  const limit = req.session?.userId
-    ? rateLimit({ max: 500 })
-    : rateLimit({ max: 100 });
-  limit(req, res, next);
+  const limit = req.session?.userId ? memberLimit : guestLimit;
+  return limit(req, res, next);
 });
 ```
 

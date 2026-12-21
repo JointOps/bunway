@@ -1,7 +1,15 @@
-but # bunWay Performance Report - 5/27/2026, 8:16:57 AM
+# bunWay Performance Report - 5/27/2026, 8:16:57 AM
+
+> **Historical results.** This run predates the v1.1.0 router and performance changes. It was run on macOS (darwin arm64) with Bun 1.3.10 and Node.js v24.3.0 using oha (c=100, 30s x 3 runs). Re-run `bun run benchmark` before quoting these numbers for a current release.
+>
+> Notes on this report (edited by hand after generation; the generator in `benchmark/fair-bench.ts` now emits the corrected labels):
+> - The "vs Hono (/json)" column in the ranking table is each framework's /json throughput divided by Hono's.
+> - Comparisons with Express and Fastify are **cross-runtime** (bunWay on Bun vs Express/Fastify on Node.js), so they measure runtime + framework together, not the framework alone.
+> - p999 was not recorded for this run: the parser read oha's `p999` key, but oha emits `p99.9`. Fixed in `fair-bench.ts`.
+> - The Errors column (~300 per endpoint) roughly equals connections x runs; it most likely counts in-flight requests cut off when oha's `-z` deadline expires, not server errors.
 
 ## Executive Summary
-bunWay achieves **66,515 req/s** on JSON - **92.0% of Hono** and **1.6x Express**.
+bunWay achieves **66,515 req/s** on JSON - **92.0% of Hono** (both on Bun) and **1.6x Express** (bunWay on Bun vs Express on Node.js: runtime + framework, not framework alone).
 
 ## TechEmpower-Style Results (Bun runtime, c=100, 30s x 3 runs)
 
@@ -20,7 +28,7 @@ bunWay achieves **66,515 req/s** on JSON - **92.0% of Hono** and **1.6x Express*
 
 ## Bun Framework Ranking
 
-| Rank | Framework | /json | /plaintext | /params/:id | /params/:a/:b/:c | /db | POST /body | /mw5 | /mw10 | /route50/:id | /nonexistent (404) | bunWay/Hono |
+| Rank | Framework | /json | /plaintext | /params/:id | /params/:a/:b/:c | /db | POST /body | /mw5 | /mw10 | /route50/:id | /nonexistent (404) | vs Hono (/json) |
 |------|-----------|--------|--------|--------|--------|--------|--------|--------|--------|--------|--------|-------------|
 | 1 | Elysia | 80,607 | 81,045 | 79,853 | 77,441 | 18,340 | 65,320 | 81,790 | 86,301 | 82,384 | 85,524 | 111.5% |
 | 2 | Hono | 72,263 | 78,527 | 68,408 | 68,517 | 17,285 | 62,466 | 62,752 | 58,819 | 67,451 | 68,632 | 100.0% |
@@ -30,9 +38,9 @@ bunWay achieves **66,515 req/s** on JSON - **92.0% of Hono** and **1.6x Express*
 
 | Framework | p50 | p75 | p99 | p999 |
 |-----------|-----|-----|-----|------|
-| Elysia | 1.21ms | 1.24ms | 2.37ms | 0.00ms |
-| Hono | 1.35ms | 1.38ms | 2.61ms | 0.00ms |
-| bunWay | 1.45ms | 1.50ms | 2.80ms | 0.00ms |
+| Elysia | 1.21ms | 1.24ms | 2.37ms | n/a |
+| Hono | 1.35ms | 1.38ms | 2.61ms | n/a |
+| bunWay | 1.45ms | 1.50ms | 2.80ms | n/a |
 
 ## Concurrency Saturation - bunWay /json
 
@@ -45,8 +53,10 @@ bunWay achieves **66,515 req/s** on JSON - **92.0% of Hono** and **1.6x Express*
 
 ## Node.js Frameworks (Node.js v24.3.0, c=100, 30s x 3 runs)
 
-| Endpoint | Express | Fastify | bunWay/Fastify |
-|----------|---------|---------|----------------|
+The last column compares bunWay **on Bun** with Fastify **on Node.js**, so it measures runtime + framework together.
+
+| Endpoint | Express | Fastify | bunWay (Bun) / Fastify (Node.js) |
+|----------|---------|---------|----------------------------------|
 | /json | 41,157 | 58,360 | 114.0% |
 | /plaintext | 41,623 | 57,196 | 118.2% |
 | /params/:id | 36,789 | 56,966 | 113.8% |
