@@ -4,7 +4,9 @@ import { cookieParser } from "../../../src/middleware/cookie-parser";
 import { sign, signSessionId } from "../../../src/utils/crypto";
 import type { SessionStore } from "../../../src/middleware/session";
 import { SpyStore } from "../../utils/test-helpers";
-import { rmdir, mkdir } from "fs/promises";
+import { rm, mkdtemp } from "fs/promises";
+import { tmpdir } from "os";
+import { join } from "path";
 
 function buildRequest(
   path: string,
@@ -272,14 +274,14 @@ describe("Session Middleware", () => {
   });
 
   describe("FileStore", () => {
-    const testPath = "./test-sessions";
+    let testPath = "";
 
     beforeEach(async () => {
-      await mkdir(testPath, { recursive: true });
+      testPath = await mkdtemp(join(tmpdir(), "bunway-sessions-"));
     });
 
     afterEach(async () => {
-      await rmdir(testPath, { recursive: true });
+      await rm(testPath, { recursive: true, force: true });
     });
 
     it("stores and retrieves sessions", async () => {
