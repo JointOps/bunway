@@ -80,6 +80,14 @@ export interface TlsOptions {
 }
 
 export interface ListenOptions {
+  /** Seconds before an idle connection is closed. Bun's default: 10. 0 turns it off. */
+  idleTimeout?: number;
+  /** Let several processes listen on the same port (Linux). */
+  reusePort?: boolean;
+  /** Largest request body in bytes, for every route. Bun's default: 128 MB. */
+  maxRequestBodySize?: number;
+  /** Bun's development mode. Default: on unless NODE_ENV is "production". */
+  development?: boolean;
   port?: number;
   hostname?: string;
   tls?: TlsOptions;

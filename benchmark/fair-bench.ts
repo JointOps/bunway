@@ -88,8 +88,9 @@ const FRAMEWORKS: FrameworkConfig[] = [
   { name: "bunway", displayName: "bunWay", runtime: "bun", serverFile: "bunway.ts", port: 3001 },
   { name: "hono", displayName: "Hono", runtime: "bun", serverFile: "hono.ts", port: 3002 },
   { name: "elysia", displayName: "Elysia", runtime: "bun", serverFile: "elysia.ts", port: 3003 },
-  { name: "express", displayName: "Express", runtime: "node", serverFile: "express.cjs", port: 3004 },
-  { name: "fastify", displayName: "Fastify", runtime: "node", serverFile: "fastify.cjs", port: 3005 },
+  { name: "express-bun", displayName: "Express on Bun", runtime: "bun", serverFile: "express.cjs", port: 3006 },
+  { name: "express", displayName: "Express on Node", runtime: "node", serverFile: "express.cjs", port: 3004 },
+  { name: "fastify", displayName: "Fastify on Node", runtime: "node", serverFile: "fastify.cjs", port: 3005 },
 ];
 
 type BenchmarkTool = "oha" | "wrk" | "bombardier" | "internal";

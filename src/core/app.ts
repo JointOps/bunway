@@ -167,14 +167,13 @@ export class BunWayApp extends Router {
         ? { port: portOrOptions }
         : portOrOptions ?? {};
 
-    const port = options.port ?? BUNWAY_DEFAULT_PORT;
-    const hostname = options.hostname;
+    const { port = BUNWAY_DEFAULT_PORT, ...serveOptions } = options;
 
     const self = this;
 
     const server = Bun.serve<WebSocketData>({
+      ...serveOptions,
       port,
-      hostname,
       fetch: (req: Request, server: BunServer<WebSocketData>) => {
         if (req.headers.get("upgrade")?.toLowerCase() === "websocket") {
           return self.handleWebSocketUpgrade(req, server);
@@ -195,7 +194,6 @@ export class BunWayApp extends Router {
           ws.data.handlers.drain?.(ws);
         },
       },
-      ...(options.tls ? { tls: options.tls } : {}),
     } as Parameters<typeof Bun.serve<WebSocketData>>[0]);
 
     this._server = server;
