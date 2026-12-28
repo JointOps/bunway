@@ -74,7 +74,7 @@
     "test:compat": "bun test tests/express-compat/",
     "test:coverage": "bun test --coverage",
     "test:watch": "bun test --watch",
-    "compat:score": "bun scripts/express-compat-score.ts",
+    "compat:score": "bun run compat",
     "benchmark": "bun benchmark/fair-bench.ts",
     "benchmark:quick": "bun benchmark/fair-bench.ts --quick",
     "benchmark:baseline": "bun benchmark/fair-bench.ts --baseline",
@@ -88,7 +88,8 @@
     "sync:version": "bun scripts/sync-version.mjs",
     "prepare:dist": "rm -rf dist && bun run build && bun scripts/prepare-dist.mjs",
     "check:dist": "bun scripts/verify-dist.mjs",
-    "release": "bun run typecheck && bun run test && bun run docs:build && bun run prepare:dist && bun run check:dist && npm publish dist --access public"
+    "release": "bun run typecheck && bun run test && bun run docs:build && bun run prepare:dist && bun run check:dist && npm publish dist --access public",
+    "compat": "bun install --cwd tests/ecosystem --frozen-lockfile && bun tests/ecosystem/run.ts"
   },
   "devDependencies": {
     "@types/bun": "latest",

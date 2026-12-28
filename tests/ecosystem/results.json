@@ -1,0 +1,362 @@
+{
+  "core": {
+    "HEAD on GET route": {
+      "same": true,
+      "express": "200 3",
+      "bunway": "200 3"
+    },
+    "OPTIONS auto Allow": {
+      "same": false,
+      "express": "200 GET, HEAD, POST",
+      "bunway": "405 GET, POST"
+    },
+    "wrong method on known path": {
+      "same": false,
+      "express": 404,
+      "bunway": 405
+    },
+    "case-insensitive route": {
+      "same": false,
+      "express": 200,
+      "bunway": 404
+    },
+    "trailing slash": {
+      "same": true,
+      "express": 200,
+      "bunway": 200
+    },
+    "encoded param": {
+      "same": false,
+      "express": "200 application/json; charset=utf-8 \"a/b c\"",
+      "bunway": "200 application/json \"a%2Fb%20c\""
+    },
+    "bad encoded param": {
+      "same": false,
+      "express": 400,
+      "bunway": 200
+    },
+    "req.url in mounted mw": {
+      "same": false,
+      "express": "200 application/json; charset=utf-8 [\"/x?y=1\",\"/api/x?y=1\",\"/api\",\"/x\"]",
+      "bunway": "200 application/json [\"/x?y=1\",\"/api/x?y=1\",\"\",\"/x\"]"
+    },
+    "req.url in handler": {
+      "same": true,
+      "express": "200 application/json; charset=utf-8 \"/x?y=1\"",
+      "bunway": "200 application/json \"/x?y=1\""
+    },
+    "route order, same path": {
+      "same": false,
+      "express": "200 text/html; charset=utf-8 param",
+      "bunway": "200 text/html; charset=utf-8 static"
+    },
+    "mw after route order": {
+      "same": true,
+      "express": "200 application/json; charset=utf-8 [1,1]",
+      "bunway": "200 application/json [1,1]"
+    },
+    "two routers same prefix": {
+      "same": false,
+      "express": "200 text/html; charset=utf-8 a|200 text/html; charset=utf-8 b",
+      "bunway": "200 text/html; charset=utf-8 a|404 application/json {\"error\":\"Not Found\",\"message\":\"Cannot GET /b\"}"
+    },
+    "router falls through to app route": {
+      "same": false,
+      "express": "200 text/html; charset=utf-8 app",
+      "bunway": "404 application/json {\"error\":\"Not Found\",\"message\":\"Cannot GET /b\"}"
+    },
+    "use(path array)": {
+      "same": true,
+      "express": "200 text/html; charset=utf-8 hit",
+      "bunway": "200 text/html; charset=utf-8 hit"
+    },
+    "handler array": {
+      "same": false,
+      "express": "200 text/html; charset=utf-8 ok",
+      "bunway": "500 application/json {\"error\":\"Internal Server Error\"}"
+    },
+    "route path array": {
+      "same": false,
+      "express": "200 text/html; charset=utf-8 ok",
+      "bunway": "THROW path.replace is not a function. (In 'path.replace(/\\/(\\*(\\w*)|:(\\w+)(\\"
+    },
+    "router error mw": {
+      "same": true,
+      "express": "499 text/html; charset=utf-8 r",
+      "bunway": "499 text/html; charset=utf-8 r"
+    },
+    "default error prod": {
+      "same": false,
+      "express": "500 text/html; charset=utf-8 <!DOCTYPE html> <html lang=\"en\"> <head> <meta charset=\"utf-8\"> <title>",
+      "bunway": "500 application/json {\"error\":\"Internal Server Error\"}"
+    },
+    "err.status honoured": {
+      "same": true,
+      "express": 403,
+      "bunway": 403
+    },
+    "bad json": {
+      "same": true,
+      "express": 400,
+      "bunway": 400
+    },
+    "json default limit 100kb": {
+      "same": false,
+      "express": 413,
+      "bunway": 200
+    },
+    "urlencoded extended nested": {
+      "same": false,
+      "express": "200 application/json; charset=utf-8 {\"a\":{\"b\":\"1\"},\"c\":[\"2\",\"3\"]}",
+      "bunway": "200 application/json {\"a[b]\":\"1\",\"c[]\":\"3\"}"
+    },
+    "body w/o parser": {
+      "same": true,
+      "express": "200 application/json; charset=utf-8 {\"t\":\"undefined\"}",
+      "bunway": "200 application/json {\"t\":\"undefined\"}"
+    },
+    "send(object)": {
+      "same": true,
+      "express": "200 application/json; charset=utf-8 {\"a\":1}",
+      "bunway": "200 application/json {\"a\":1}"
+    },
+    "send(Buffer)": {
+      "same": true,
+      "express": "200 application/octet-stream x",
+      "bunway": "200 application/octet-stream x"
+    },
+    "send(null)": {
+      "same": true,
+      "express": "200 - ",
+      "bunway": "200 - "
+    },
+    "sendStatus": {
+      "same": true,
+      "express": "404 text/plain; charset=utf-8 Not Found",
+      "bunway": "404 text/plain; charset=utf-8 Not Found"
+    },
+    "res.write + end": {
+      "same": true,
+      "express": "200 - abc",
+      "bunway": "200 - abc"
+    },
+    "delayed write stream": {
+      "same": false,
+      "express": "200 - ab",
+      "bunway": "200 - "
+    },
+    "redirect": {
+      "same": true,
+      "express": "302 /x",
+      "bunway": "302 /x"
+    },
+    "double send": {
+      "same": false,
+      "express": "200 text/html; charset=utf-8 a",
+      "bunway": "200 text/html; charset=utf-8 b"
+    },
+    "clearCookie": {
+      "same": true,
+      "express": "200 a=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+      "bunway": "200 a=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/"
+    },
+    "304 fresh etag": {
+      "same": false,
+      "express": 304,
+      "bunway": 200
+    },
+    "static index+range": {
+      "same": true,
+      "express": "206 bytes 0-3/926",
+      "bunway": "206 bytes 0-3/926"
+    },
+    "static dir redirect": {
+      "same": false,
+      "express": "301 /lib/",
+      "bunway": "404 null"
+    },
+    "static POST falls through": {
+      "same": true,
+      "express": "200 text/html; charset=utf-8 post",
+      "bunway": "200 text/html; charset=utf-8 post"
+    },
+    "client abort event": {
+      "same": false,
+      "express": 1,
+      "bunway": 0
+    },
+    "req.hostname/subdomains": {
+      "same": true,
+      "express": "200 application/json; charset=utf-8 [\"a.b.example.com\",[\"b\",\"a\"],false,\"1\"]",
+      "bunway": "200 application/json [\"a.b.example.com\",[\"b\",\"a\"],false,\"1\"]"
+    },
+    "x-powered-by": {
+      "same": false,
+      "express": "200 Express",
+      "bunway": "200 null"
+    },
+    "port in use": {
+      "same": false,
+      "express": "event EADDRINUSE",
+      "bunway": "throw EADDRINUSE"
+    }
+  },
+  "packages": {
+    "cors": {
+      "express": "PASS",
+      "bunway": "FAIL assert: acao"
+    },
+    "helmet": {
+      "express": "PASS",
+      "bunway": "FAIL assert: csp"
+    },
+    "morgan": {
+      "express": "PASS",
+      "bunway": "PASS"
+    },
+    "compression": {
+      "express": "PASS",
+      "bunway": "FAIL assert: not compressed"
+    },
+    "express-session": {
+      "express": "PASS",
+      "bunway": "FAIL assert: no cookie"
+    },
+    "cookie-parser": {
+      "express": "PASS",
+      "bunway": "PASS"
+    },
+    "express-rate-limit": {
+      "express": "PASS",
+      "bunway": "FAIL assert: no 429"
+    },
+    "body-parser": {
+      "express": "PASS",
+      "bunway": "FAIL null is not an object (evaluating '(await (await f(\"/\", { method: \"POST\", headers: { \"content-type\": \"application/json\" }, body: '{\"a\":1}' }"
+    },
+    "multer": {
+      "express": "PASS",
+      "bunway": "FAIL assert: file"
+    },
+    "express-fileupload": {
+      "express": "PASS",
+      "bunway": "FAIL assert: file"
+    },
+    "express-validator": {
+      "express": "PASS",
+      "bunway": "PASS"
+    },
+    "http-proxy-middleware": {
+      "express": "PASS",
+      "bunway": "FAIL assert: proxy"
+    },
+    "swagger-ui-express": {
+      "express": "PASS",
+      "bunway": "FAIL assert: html"
+    },
+    "serve-static": {
+      "express": "PASS",
+      "bunway": "FAIL uncaught res.setHeader is not a function. (In 'res.setHeader(\"Accept-Ranges\", \"bytes\")', 'res.setHeader' is undefined)"
+    },
+    "passport": {
+      "express": "PASS",
+      "bunway": "FAIL assert: reject"
+    },
+    "connect-timeout": {
+      "express": "PASS",
+      "bunway": "PASS"
+    },
+    "response-time": {
+      "express": "PASS",
+      "bunway": "FAIL assert: hdr"
+    },
+    "method-override": {
+      "express": "PASS",
+      "bunway": "FAIL assert: put"
+    },
+    "socket.io": {
+      "express": "PASS",
+      "bunway": "FAIL assert: handshake"
+    },
+    "supertest": {
+      "express": "PASS",
+      "bunway": "FAIL app.address is not a function. (In 'app.address()', 'app.address' is undefined)"
+    },
+    "http.createServer(app)": {
+      "express": "PASS",
+      "bunway": "FAIL hang"
+    },
+    "ejs": {
+      "express": "PASS",
+      "bunway": "FAIL assert: render"
+    },
+    "express-winston": {
+      "express": "PASS",
+      "bunway": "FAIL assert: logged 0"
+    },
+    "pino-http": {
+      "express": "PASS",
+      "bunway": "FAIL assert: log"
+    },
+    "express-prom-bundle": {
+      "express": "PASS",
+      "bunway": "FAIL assert: metric"
+    },
+    "@trpc/server": {
+      "express": "PASS",
+      "bunway": "FAIL unhandled Attempted to assign to readonly property."
+    },
+    "@apollo/server": {
+      "express": "PASS",
+      "bunway": "FAIL assert: q"
+    },
+    "graphql-http": {
+      "express": "PASS",
+      "bunway": "FAIL assert: q"
+    },
+    "express-openapi-validator": {
+      "express": "PASS",
+      "bunway": "FAIL assert: invalid"
+    },
+    "better-auth": {
+      "express": "PASS",
+      "bunway": "FAIL assert: ok"
+    },
+    "express-basic-auth": {
+      "express": "PASS",
+      "bunway": "FAIL assert: 200"
+    },
+    "csrf-csrf": {
+      "express": "PASS",
+      "bunway": "FAIL assert: 200"
+    },
+    "req.pipe / stream": {
+      "express": "PASS",
+      "bunway": "FAIL assert: bytes"
+    },
+    "stream.pipe(res)": {
+      "express": "PASS",
+      "bunway": "FAIL assert: file"
+    },
+    "res.on('finish')": {
+      "express": "PASS",
+      "bunway": "FAIL assert: finish 0"
+    },
+    "async throw to error mw": {
+      "express": "PASS",
+      "bunway": "PASS"
+    },
+    "express5 /{*splat}": {
+      "express": "PASS",
+      "bunway": "FAIL assert: params"
+    },
+    "express5 optional {/:id}": {
+      "express": "PASS",
+      "bunway": "FAIL assert: no id"
+    },
+    "req.query.foo (plain object)": {
+      "express": "PASS",
+      "bunway": "FAIL assert: keys"
+    }
+  }
+}

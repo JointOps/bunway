@@ -1,0 +1,30 @@
+{
+  "core": [
+    "HEAD on GET route",
+    "bad json",
+    "body w/o parser",
+    "clearCookie",
+    "err.status honoured",
+    "mw after route order",
+    "redirect",
+    "req.hostname/subdomains",
+    "req.url in handler",
+    "res.write + end",
+    "router error mw",
+    "send(Buffer)",
+    "send(null)",
+    "send(object)",
+    "sendStatus",
+    "static POST falls through",
+    "static index+range",
+    "trailing slash",
+    "use(path array)"
+  ],
+  "packages": [
+    "async throw to error mw",
+    "connect-timeout",
+    "cookie-parser",
+    "express-validator",
+    "morgan"
+  ]
+}

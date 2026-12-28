@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -21,10 +21,10 @@ import bunway, {
   sse,
   upload,
 } from "../../../src";
+import { serve } from "../../utils/serve";
 
 let dir: string;
 let root: string;
-const servers: { stop(force?: boolean): unknown }[] = [];
 
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), "bunway-sec-"));
@@ -41,17 +41,7 @@ beforeAll(async () => {
   await symlink(join(dir, "outside.txt"), join(root, "link.html"));
 });
 afterAll(() => rm(dir, { recursive: true, force: true }));
-afterEach(() => {
-  for (const server of servers.splice(0)) server.stop(true);
-});
 
-function serve(setup: (app: any) => void) {
-  const app: any = bunway();
-  setup(app);
-  const server: any = app.listen({ port: 0 });
-  servers.push(server);
-  return { url: `http://127.0.0.1:${server.port}`, port: server.port as number };
-}
 const deny = (_req: any, res: any) => res.status(401).send("denied");
 
 /** Raw request, because fetch() normalises paths and cannot send a bare upgrade. */

@@ -55,4 +55,4 @@ marketing/
 graphify-out
 
 # Transient test artifacts (e.g. session FileStore test fixtures)
-test-sessions/
+test-sessions/tests/ecosystem/results.json
