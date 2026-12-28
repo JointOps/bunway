@@ -56,7 +56,14 @@ export function csrf(options: CsrfOptions): Handler {
 
     (req as unknown as Record<string, unknown>).csrfToken = () => sign(capturedRaw, secret);
 
-    if (ignoreMethods.includes(req.method.toUpperCase())) {
+    // methodOverride() keeps the real method here. A POST that claims to be a GET is
+    // still a POST from the browser's point of view and needs a token.
+    const realMethod = (req as unknown as { _originalMethod?: string })._originalMethod ?? req.method;
+
+    if (
+      ignoreMethods.includes(req.method.toUpperCase()) &&
+      ignoreMethods.includes(realMethod.toUpperCase())
+    ) {
       next();
       return;
     }

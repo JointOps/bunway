@@ -1160,8 +1160,8 @@ describe("req.ip with trust proxy", () => {
     expect(req.ip).toBe("1.2.3.4");
   });
 
-  it("trust=1 (number) trusts 1 hop — returns second-to-last IP as client", () => {
-    const req = makeReqWithProxy(1, "1.2.3.4, 10.0.0.1", "10.0.0.1");
+  it("trust=1 (number) trusts only the socket peer — returns the address it reported", () => {
+    const req = makeReqWithProxy(1, "6.6.6.6, 1.2.3.4", "10.0.0.1");
     expect(req.ip).toBe("1.2.3.4");
   });
 

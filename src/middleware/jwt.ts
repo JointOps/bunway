@@ -103,12 +103,17 @@ function base64urlDecode(input: string): Buffer {
   return Buffer.from(input, "base64url");
 }
 
+function isObject(value: unknown): boolean {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export function decodeUnsafe(token: string): { header: JwtHeader; payload: JwtPayload; raw: [string, string, string] } | null {
   const parts = token.split(".");
   if (parts.length !== 3) return null;
   try {
     const header = JSON.parse(base64urlDecode(parts[0]!).toString("utf8")) as JwtHeader;
     const payload = JSON.parse(base64urlDecode(parts[1]!).toString("utf8")) as JwtPayload;
+    if (!isObject(header) || !isObject(payload)) return null;
     return { header, payload, raw: [parts[0]!, parts[1]!, parts[2]!] };
   } catch {
     return null;
@@ -139,7 +144,7 @@ async function verifyAsymmetric(
   const signingInput = Buffer.from(`${headerB64}.${payloadB64}`);
   const signature = base64urlDecode(signatureB64);
   const subtleAlg = jwkAlgToSubtle(alg);
-  return crypto.subtle.verify(subtleAlg, key, signature, signingInput);
+  return crypto.subtle.verify(subtleAlg, key, new Uint8Array(signature), new Uint8Array(signingInput));
 }
 
 function validateClaims(
@@ -147,6 +152,10 @@ function validateClaims(
   options: Pick<JwtOptions, "audience" | "issuer">
 ): string | null {
   const now = Math.floor(Date.now() / 1000);
+
+  // Any comparison with a non-number is false, which would read as "never expires"
+  if (payload.exp !== undefined && !Number.isFinite(payload.exp)) return "Invalid exp claim";
+  if (payload.nbf !== undefined && !Number.isFinite(payload.nbf)) return "Invalid nbf claim";
 
   if (payload.exp !== undefined && payload.exp < now) {
     return "Token expired";
@@ -255,6 +264,10 @@ export function jwt(options: JwtOptions): Handler {
           : options.secret;
 
         if (alg.startsWith("HS")) {
+          // Algorithm confusion: a public key is not a secret, so anyone could sign with it
+          if (/-----BEGIN [A-Z ]*(PUBLIC KEY|CERTIFICATE)-----/.test(secret.toString())) {
+            return next(new HttpError(401, `Algorithm ${alg} not accepted`));
+          }
           verified = await verifyHmac(raw[0], raw[1], raw[2], secret, alg as "HS256" | "HS384" | "HS512");
         } else {
           const pemStr = typeof secret === "string" ? secret : secret.toString("utf8");

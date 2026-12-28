@@ -157,12 +157,7 @@ export function raw(options: RawOptions = {}): Handler {
     }
 
     try {
-      const rawBody = await req.rawBody();
-
-      if (rawBody.length > limit) {
-        next(new HttpError(413, "Payload too large"));
-        return;
-      }
+      const rawBody = await req.rawBody(limit);
 
       const buffer = Buffer.from(rawBody);
 
@@ -179,6 +174,10 @@ export function raw(options: RawOptions = {}): Handler {
       req.body = buffer;
       next();
     } catch (err) {
+      if ((err as { status?: number }).status === 413) {
+        next(new HttpError(413, "Payload too large"));
+        return;
+      }
       const message = err instanceof Error ? err.message : "Failed to parse raw body";
       next(new HttpError(400, message));
     }

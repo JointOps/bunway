@@ -93,6 +93,9 @@ const DEFAULT_LIMITS: Required<UploadLimits> = {
   parts: Infinity,
 };
 
+// Same ceiling as Node's HTTP header limit; real part headers are a few hundred bytes.
+const MAX_PART_HEADER_SIZE = 16 * 1024;
+
 const CRLF = new Uint8Array([13, 10]);
 const DOUBLE_CRLF = new Uint8Array([13, 10, 13, 10]);
 const DASH_DASH = new Uint8Array([45, 45]);
@@ -181,6 +184,7 @@ async function parseMultipartStream(
 
   const fields: Record<string, string> = {};
   const files: UploadedFile[] = [];
+  // Finished writers stay listed so that a later failure also removes their files
   const activeWriters: WriteHandle[] = [];
   let fileCount = 0;
   let fieldCount = 0;
@@ -259,10 +263,12 @@ async function parseMultipartStream(
     }
 
     while (true) {
-      while (findSequence(buf, DOUBLE_CRLF) === -1 && !done) {
+      let headerEnd = findSequence(buf, DOUBLE_CRLF);
+      while (headerEnd === -1 && !done) {
+        if (buf.length > MAX_PART_HEADER_SIZE) throw makeUploadError("Part headers too large", 413);
         await read();
+        headerEnd = findSequence(buf, DOUBLE_CRLF);
       }
-      const headerEnd = findSequence(buf, DOUBLE_CRLF);
       if (headerEnd === -1) throw makeUploadError("Malformed multipart data", 400);
 
       const headerBytes = buf.subarray(0, headerEnd);
@@ -342,7 +348,6 @@ async function parseMultipartStream(
               writer.write(chunk);
             }
             const info = await writer.end();
-            activeWriters.pop();
             files.push({
               fieldname: fileInfo.fieldname,
               originalname: fileInfo.originalname,

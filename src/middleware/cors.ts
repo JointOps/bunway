@@ -81,7 +81,6 @@ export function cors(options: CorsOptions = {}): Handler {
     ["Access-Control-Allow-Methods", methodsStr],
     ...(allowedHeadersStr ? [["Access-Control-Allow-Headers", allowedHeadersStr] as [string, string]] : []),
     ["Access-Control-Max-Age", maxAgeStr],
-    ["Vary", "Origin"],
   ] : [];
 
   return (req, res, next) => {
@@ -100,6 +99,7 @@ export function cors(options: CorsOptions = {}): Handler {
           const entry = staticPreflightEntries[i]!;
           res.set(entry[0], entry[1]);
         }
+        res.vary("Origin");
         // Mirror request headers when allowedHeaders not statically configured
         if (!allowedHeadersStr) {
           const requested = req.get("access-control-request-headers");
@@ -111,7 +111,7 @@ export function cors(options: CorsOptions = {}): Handler {
         }
       } else {
         res.set("Access-Control-Allow-Origin", "*");
-        res.set("Vary", "Origin");
+        res.vary("Origin");
         if (exposedHeadersStr) res.set("Access-Control-Expose-Headers", exposedHeadersStr);
       }
       next();
@@ -125,7 +125,7 @@ export function cors(options: CorsOptions = {}): Handler {
       return;
     }
 
-    res.set("Vary", "Origin");
+    res.vary("Origin");
     res.set("Access-Control-Allow-Origin", resolved);
 
     if (credentials) {

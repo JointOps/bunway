@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **`router`**: `app.use()` middleware, with or without a path, now runs before sub-routers and groups mounted after it; previously an auth check on the parent was skipped for their routes
+- **`router`**: callback-style middleware is waited for, and a `Response` returned from middleware ends the request; previously the handler ran anyway
+- **`router`**: middleware with a path runs in registration order, before static files registered after it, and also matches encoded or doubled-slash forms of its path
+- **WebSocket**: upgrades run the path, router and group middleware that guards their route
+- **`static`**, **`res.sendFile`**: the `dotfiles` option covers files inside dot directories such as `/.git/config`
+- **`res.sendFile`**: `root` is a boundary; `../` and absolute paths can no longer leave it
+- **`static`**: symlinks leading out of the root are also refused when found through `index` or `extensions`
+- **`trust proxy`**: the hop count starts at the socket peer, as in Express, and forwarded headers from an untrusted peer are ignored; previously clients could choose their own `req.ip`
+- **`body-parser`**: bodies are rejected once they pass the limit instead of being buffered first
+- **`upload`**: part headers are capped at 16 KB; files already written are removed when a later part fails
+- **`session`**: a failing store no longer ends the process
+- **`passport`**: the session id changes on login and logout
+- **`jwt`**: rejects malformed headers, non-numeric `exp`/`nbf`, and HMAC tokens checked against a PEM public key
+- **`csrf`**: also checks the original method when `methodOverride` changed it
+- **`sse`**, **`res.cookie`**, **`res.attachment`**: values can no longer inject fields, attributes or parameters
+
+### Changed
+- `/.well-known` is a dot directory and is no longer served by default; mount it separately (see the static docs)
+- `trust proxy: 1` behind a single proxy now gives the last `X-Forwarded-For` address. If the number had been raised to compensate, set it to the real number of proxies
+- `app.use("/api", …)` matches whole segments, so it no longer applies to `/apikeys`
+
+### Fixed
+- **`cors`**, **`compression`**: `Vary` values are combined instead of overwritten
+- `app.use("/users/:id", middleware)` matches
+
 ## [1.1.0] - 2026-06-16
 
 ### Breaking

@@ -1256,14 +1256,14 @@ app.use((req, res, next) => {
 Configure `trust proxy` to correctly resolve `req.ip`, `req.protocol`, and `req.hostname` behind a reverse proxy:
 
 ```ts
-app.set("trust proxy", 1);                  // trust first hop
+app.set("trust proxy", 1);                  // one proxy in front of the app; req.ip is the address it reported
 app.set("trust proxy", true);               // trust all (development only)
 app.set("trust proxy", "loopback");         // 127.x.x.x, ::1
 app.set("trust proxy", "linklocal");        // 169.254.x.x, fe80:
 app.set("trust proxy", "uniquelocal");      // 10.x, 172.16–31.x, 192.168.x, fc00::/7
 app.set("trust proxy", "192.168.1.0/24");  // CIDR notation
 app.set("trust proxy", ["10.0.0.1", "192.168.1.0/24"]); // array
-app.set("trust proxy", (ip, i) => i < 2);  // function: i = hop distance from client
+app.set("trust proxy", (ip, i) => i < 2);  // function: i = hop distance from the app (0 = socket peer)
 ```
 
 > **Note**: CIDR notation (`"192.168.1.0/24"`) only matches IPv4 ranges. An IPv6 CIDR (e.g. `"2001:db8::/32"`) will never match, so a proxy reachable only over IPv6 won't be trusted via a CIDR entry — use an exact IPv6 address, or the `"loopback"`/`"linklocal"`/`"uniquelocal"` keywords (which do handle their respective IPv6 ranges), or a custom function instead. An untrusted proxy fails closed: `req.ip` falls back to the direct socket address rather than honoring `X-Forwarded-*`, so this affects correctness (e.g. `req.ip` behind an IPv6-only load balancer) rather than security.

@@ -142,6 +142,13 @@ app.use(serveStatic('public', { dotfiles: 'deny' }));
 app.use(serveStatic('public', { dotfiles: 'allow' }));
 ```
 
+The setting applies to every segment of the path, so files inside a dot directory (`/.git/config`) are covered too. That includes `/.well-known`. To publish it, mount it on its own:
+
+```ts
+app.use('/.well-known', serveStatic('public/.well-known'));
+app.use(serveStatic('public'));
+```
+
 ## Fallthrough
 
 When a file isn't found:

@@ -1,3 +1,4 @@
+import { canonicalPath } from "../utils/path";
 import type { Server as BunServer } from "bun";
 import { BunRequest } from "./request";
 import { BunResponse } from "./response";
@@ -19,7 +20,30 @@ interface SubRouter {
   router: Router;
   prefixRegex?: RegExp;
   prefixKeys?: string[];
+  /** Number of parent middleware entries registered before this router was mounted. */
+  stackIndex: number;
 }
+
+/** One `use()` registration. `match` is null for middleware that runs on every path. */
+interface StackEntry {
+  match: ((pathname: string) => { length: number; params: Record<string, string> } | null) | null;
+  handlers: Handler[];
+}
+
+/** Middleware that must pass before a WebSocket upgrade, with the path each group sees. */
+export interface WebSocketGuard {
+  handlers: Handler[];
+  pathname: string;
+  params: Record<string, string>;
+}
+
+type ErrorBubble = (err: unknown, req: BunRequest, res: BunResponse) => Promise<Response>;
+
+/**
+ * "done": every handler called next(). "stopped": a handler ended the pipeline.
+ * A Response means a handler returned one to short-circuit the request.
+ */
+type PipelineResult = "done" | "stopped" | Response;
 
 interface GroupOptions {
   middleware?: Handler[];
@@ -39,10 +63,14 @@ const ROUTE_SIGNAL = "__bunway_route_skip__";
 const ROUTER_SIGNAL = "__bunway_router_skip__";
 
 function make404Body(method: string, pathname: string): string {
-  return `{"error":"Not Found","message":"Cannot ${method} ${pathname}"}`;
+  return JSON.stringify({ error: "Not Found", message: `Cannot ${method} ${pathname}` });
 }
 function make405Body(method: string, pathname: string, allow: string): string {
-  return `{"error":"Method Not Allowed","message":"${method} is not allowed for ${pathname}","allowedMethods":"${allow}"}`;
+  return JSON.stringify({
+    error: "Method Not Allowed",
+    message: `${method} is not allowed for ${pathname}`,
+    allowedMethods: allow,
+  });
 }
 const JSON_HEADERS = { "Content-Type": "application/json" };
 const JSON_ALLOW_HEADER = (allow: string): Record<string, string> => ({
@@ -56,6 +84,8 @@ export class Router {
   protected prefixMiddlewares: Array<{ prefix: string; handlers: Handler[] }> = [];
   protected errorHandlers: ErrorHandler[] = [];
   protected children: SubRouter[] = [];
+  // Global and prefix middleware together, in registration order.
+  protected stack: StackEntry[] = [];
   protected routerOptions: RouterOptions;
   protected paramHandlers: Map<string, ParamHandler[]> = new Map();
   protected wsRoutes: WebSocketRouteDefinition[] = [];
@@ -170,7 +200,8 @@ export class Router {
       }
 
       try {
-        await this.runPipeline([...paramMiddleware, ...route.handlers], req, res);
+        const result = await this.runPipeline([...paramMiddleware, ...route.handlers], req, res);
+        if (result instanceof Response) return this.withResponseHeaders(result, res);
       } catch (err) {
         if (err === ROUTE_SIGNAL) continue;
         if (err === ROUTER_SIGNAL) break;
@@ -224,7 +255,8 @@ export class Router {
     }
 
     try {
-      await this.runPipeline(pipeline, req, res);
+      const result = await this.runPipeline(pipeline, req, res);
+      if (result instanceof Response) return this.withResponseHeaders(result, res);
     } catch (err) {
       if (err === ROUTE_SIGNAL || err === ROUTER_SIGNAL) return null;
       return await this.handleError(err, req, res, errorBubble);
@@ -252,21 +284,57 @@ export class Router {
       const childPathname = pathname.slice(match[0].length) || "/";
       return { childPathname, parentParams: params };
     }
-    if (pathname.startsWith(child.prefix)) {
-      return { childPathname: pathname.slice(child.prefix.length) || "/", parentParams: {} };
+    // Match whole segments only: "/api" must not capture "/apikeys".
+    const prefix = child.prefix.endsWith("/") ? child.prefix.slice(0, -1) : child.prefix;
+    if (pathname === prefix || pathname.startsWith(prefix + "/")) {
+      return { childPathname: pathname.slice(prefix.length) || "/", parentParams: {} };
     }
     return null;
+  }
+
+  private addStackEntry(path: string | null, handlers: Handler[]): void {
+    if (path === null) {
+      this.stack.push({ match: null, handlers });
+      return;
+    }
+
+    // "/admin/*" and "*" cover the same requests as "/admin" and "/" do in use().
+    const prefix = path.replace(/\/?\*\w*$/, "").replace(/\/$/, "");
+
+    if (prefix.includes(":")) {
+      const { regex, keys } = this.prefixToRegex(prefix);
+      this.stack.push({
+        handlers,
+        match: (pathname) => {
+          const m = regex.exec(pathname);
+          if (!m) return null;
+          const params: Record<string, string> = {};
+          keys.forEach((key, i) => { params[key] = m[i + 1] ?? ""; });
+          return { length: m[0].length, params };
+        },
+      });
+      return;
+    }
+
+    this.stack.push({
+      handlers,
+      match: (pathname) =>
+        pathname === prefix || pathname.startsWith(prefix + "/")
+          ? { length: prefix.length, params: {} }
+          : null,
+    });
   }
 
   private prefixToRegex(prefix: string): { regex: RegExp; keys: string[] } {
     const keys: string[] = [];
     const pattern = prefix
+      .replace(/[.+^${}|[\]\\]/g, "\\$&")
       .replace(/\/:(\w+)/g, (_, paramName) => {
         keys.push(paramName);
         return "/([^/]+)";
       })
       .replace(/\//g, "\\/");
-    return { regex: new RegExp(`^${pattern}`), keys };
+    return { regex: new RegExp(`^${pattern}(?=/|$)`), keys };
   }
 
   private pathToRegex(path: string): { regex: RegExp; keys: string[] } {
@@ -436,6 +504,7 @@ export class Router {
         this.errorHandlers.push(pathOrHandler as unknown as ErrorHandler);
       } else {
         this.middlewares.push(pathOrHandler);
+        this.addStackEntry(null, [pathOrHandler]);
       }
       return this;
     }
@@ -448,9 +517,9 @@ export class Router {
       }
       if (pathOrHandler.includes(":")) {
         const { regex, keys } = this.prefixToRegex(pathOrHandler);
-        this.children.push({ prefix: pathOrHandler, router: routerOrHandler, prefixRegex: regex, prefixKeys: keys });
+        this.children.push({ prefix: pathOrHandler, router: routerOrHandler, prefixRegex: regex, prefixKeys: keys, stackIndex: this.stack.length });
       } else {
-        this.children.push({ prefix: pathOrHandler, router: routerOrHandler });
+        this.children.push({ prefix: pathOrHandler, router: routerOrHandler, stackIndex: this.stack.length });
       }
       return this;
     }
@@ -458,6 +527,7 @@ export class Router {
     if (typeof routerOrHandler === "function") {
       const handlers = [routerOrHandler, ...rest];
       this.prefixMiddlewares.push({ prefix: pathOrHandler, handlers });
+      this.addStackEntry(pathOrHandler, handlers);
     }
 
     return this;
@@ -479,9 +549,9 @@ export class Router {
 
     if (prefix.includes(":")) {
       const { regex, keys } = this.prefixToRegex(prefix);
-      this.children.push({ prefix, router: subRouter, prefixRegex: regex, prefixKeys: keys });
+      this.children.push({ prefix, router: subRouter, prefixRegex: regex, prefixKeys: keys, stackIndex: this.stack.length });
     } else {
-      this.children.push({ prefix, router: subRouter });
+      this.children.push({ prefix, router: subRouter, stackIndex: this.stack.length });
     }
     return this;
   }
@@ -511,7 +581,13 @@ export class Router {
     return this.wsRoutes;
   }
 
-  matchWebSocketRoute(pathname: string): { route: WebSocketRouteDefinition; params: Record<string, string> } | null {
+  /**
+   * Find the WebSocket route for a path, plus every middleware group that guards it:
+   * those of this router and of each router on the way down, in order.
+   */
+  matchWebSocketRoute(
+    pathname: string
+  ): { route: WebSocketRouteDefinition; params: Record<string, string>; guards: WebSocketGuard[] } | null {
     for (const route of this.wsRoutes) {
       const match = route.regex.exec(pathname);
       if (match) {
@@ -519,22 +595,38 @@ export class Router {
         route.keys.forEach((key, i) => {
           params[key] = match[i + 1] ?? "";
         });
-        return { route, params };
+        return { route, params, guards: this.collectGuards(pathname, this.stack.length) };
       }
     }
 
     // Check child routers
-    for (const { prefix, router } of this.children) {
-      if (pathname.startsWith(prefix)) {
-        const childPathname = pathname.slice(prefix.length) || "/";
-        const childMatch = router.matchWebSocketRoute(childPathname);
-        if (childMatch) {
-          return childMatch;
-        }
+    for (const child of this.children) {
+      const delegated = this.matchChild(child, pathname);
+      if (!delegated) continue;
+      const childMatch = child.router.matchWebSocketRoute(delegated.childPathname);
+      if (childMatch) {
+        return {
+          route: childMatch.route,
+          params: { ...delegated.parentParams, ...childMatch.params },
+          guards: [...this.collectGuards(pathname, child.stackIndex), ...childMatch.guards],
+        };
       }
     }
 
     return null;
+  }
+
+  private collectGuards(pathname: string, end: number): WebSocketGuard[] {
+    const guards: WebSocketGuard[] = [];
+    for (const entry of this.stack.slice(0, end)) {
+      if (!entry.match) {
+        guards.push({ handlers: entry.handlers, pathname, params: {} });
+        continue;
+      }
+      const m = entry.match(pathname);
+      if (m) guards.push({ handlers: entry.handlers, pathname: pathname.slice(m.length) || "/", params: m.params });
+    }
+    return guards;
   }
 
   /**
@@ -628,325 +720,229 @@ export class Router {
     const pathname = getPathname(original.url);
     const method = original.method;
 
-    // Check child routers first - optimized to avoid creating new Request/URL
-    for (const child of this.children) {
-      const delegated = this.matchChild(child, pathname);
-      if (delegated) {
-        const parentBubble = this.errorHandlers.length > 0
-          ? (e: unknown, rq: BunRequest, rs: BunResponse) => this.handleError(e, rq, rs)
-          : undefined;
-        return child.router.handleInternal(original, delegated.childPathname, method, server, delegated.parentParams, child.prefix, parentBubble);
-      }
+    const hasMiddleware = this.stack.length > 0 || this.errorHandlers.length > 0;
+    const hasChild = this.children.some((child) => this.matchChild(child, pathname) !== null);
+
+    // FAST PATH: no middleware and no route, so answer without creating req/res
+    if (!hasMiddleware && !hasChild && !this.fastMatcher.match(method, pathname)) {
+      return this.notFound(method, pathname);
     }
 
-    // FAST PATH: If no middleware, check route existence before creating objects
-    if (this.middlewares.length === 0 && this.prefixMiddlewares.length === 0 && this.errorHandlers.length === 0) {
-      const matchResult = this.fastMatcher.match(method, pathname);
-
-      if (!matchResult) {
-        // No route match - return 404/405 without creating req/res
-        const matchingMethods = this.fastMatcher.getMatchingMethods(pathname);
-        if (matchingMethods.length > 0) {
-          const allowedMethods = matchingMethods.join(", ");
-          return new Response(make405Body(method, pathname, allowedMethods), {
-            status: 405,
-            headers: JSON_ALLOW_HEADER(allowedMethods),
-          });
-        }
-        return new Response(make404Body(method, pathname), {
-          status: 404,
-          headers: JSON_HEADERS,
-        });
-      }
-
-      // Route found - now create req/res for handlers
-      const req = new BunRequest(original, pathname);
-      const res = new BunResponse();
-      res.setReq(req);
-
-      if (server?.requestIP) {
-        const socketAddr = server.requestIP(original);
-        req.setSocketIp(socketAddr?.address ?? null);
-      }
-
-      // Inject app context directly (avoids middleware overhead)
-      if (this._appContext) {
-        this._appContext.setApp(req, res);
-      }
-
-      const paramsSeen = new Set<string>();
-      const routed = await this.dispatchFromMatch(req, res, method, matchResult, undefined, paramsSeen);
-      if (routed) return routed;
-
-      const fallback = await this.dispatchMatchingRoutes(req, res, method, pathname, undefined, paramsSeen);
-      if (fallback) return fallback;
-
-      return new Response(make404Body(method, pathname), {
-        status: 404,
-        headers: JSON_HEADERS,
-      });
-    }
-
-    // STANDARD PATH: Has middleware, need req/res upfront
-    return this.handleWithMiddleware(original, pathname, server);
-  }
-
-  /**
-   * Internal handle method for child router delegation - avoids creating new Request/URL objects
-   */
-  protected async handleInternal(
-    original: Request,
-    pathname: string,
-    method: string,
-    server?: BunServer<unknown>,
-    parentParams?: Record<string, string>,
-    baseUrl?: string,
-    errorBubble?: (err: unknown, req: BunRequest, res: BunResponse) => Promise<Response>
-  ): Promise<Response> {
-    // Check child routers first
-    for (const child of this.children) {
-      const delegated = this.matchChild(child, pathname);
-      if (delegated) {
-        const accumulated = this._mergeParams && parentParams
-          ? { ...parentParams, ...delegated.parentParams }
-          : delegated.parentParams;
-        const childBaseUrl = (baseUrl ?? "") + child.prefix;
-        // Bubble: child's own handlers first, then this router's handlers, then parent's bubble
-        const childBubble = this.errorHandlers.length > 0
-          ? (e: unknown, rq: BunRequest, rs: BunResponse) => this.handleError(e, rq, rs, errorBubble)
-          : errorBubble;
-        return child.router.handleInternal(original, delegated.childPathname, method, server, accumulated, childBaseUrl, childBubble);
-      }
-    }
-
-    // Determine merged params helper
-    const mergeWith = this._mergeParams && parentParams ? parentParams : undefined;
-
-    // Fast path for no middleware
-    if (this.middlewares.length === 0 && this.prefixMiddlewares.length === 0 && this.errorHandlers.length === 0) {
-      const matchResult = this.fastMatcher.match(method, pathname);
-
-      if (!matchResult) {
-        const matchingMethods = this.fastMatcher.getMatchingMethods(pathname);
-        if (matchingMethods.length > 0) {
-          const allowedMethods = matchingMethods.join(", ");
-          return new Response(make405Body(method, pathname, allowedMethods), {
-            status: 405,
-            headers: JSON_ALLOW_HEADER(allowedMethods),
-          });
-        }
-        return new Response(make404Body(method, pathname), {
-          status: 404,
-          headers: JSON_HEADERS,
-        });
-      }
-
-      const req = new BunRequest(original, pathname);
-      if (baseUrl !== undefined) req.setBaseUrl(baseUrl);
-      const res = new BunResponse();
-      res.setReq(req);
-
-      if (server?.requestIP) {
-        const socketAddr = server.requestIP(original);
-        req.setSocketIp(socketAddr?.address ?? null);
-      }
-
-      // Inject app context directly (avoids middleware overhead)
-      if (this._appContext) {
-        this._appContext.setApp(req, res);
-      }
-
-      const paramsSeen = new Set<string>();
-      try {
-        const routed = await this.dispatchFromMatch(req, res, method, matchResult, mergeWith, paramsSeen, errorBubble);
-        if (routed) return routed;
-
-        const fallback = await this.dispatchMatchingRoutes(req, res, method, pathname, mergeWith, paramsSeen, errorBubble);
-        if (fallback) return fallback;
-      } catch (err) {
-        return await this.handleError(err, req, res, errorBubble);
-      }
-
-      return new Response(make404Body(method, pathname), {
-        status: 404,
-        headers: JSON_HEADERS,
-      });
-    }
-
-    return this.handleWithMiddleware(original, pathname, server, mergeWith, baseUrl, errorBubble);
-  }
-
-  /**
-   * Handle request with middleware pipeline - creates req/res upfront
-   */
-  private async handleWithMiddleware(
-    original: Request,
-    pathname: string,
-    server?: BunServer<unknown>,
-    mergeWith?: Record<string, string>,
-    baseUrl?: string,
-    errorBubble?: (err: unknown, req: BunRequest, res: BunResponse) => Promise<Response>
-  ): Promise<Response> {
     const req = new BunRequest(original, pathname);
-    if (baseUrl !== undefined) req.setBaseUrl(baseUrl);
     const res = new BunResponse();
     res.setReq(req);
-
-    // Inject app context directly (avoids middleware overhead)
-    if (this._appContext) {
-      this._appContext.setApp(req, res);
-    }
 
     if (server?.requestIP) {
       const socketAddr = server.requestIP(original);
       req.setSocketIp(socketAddr?.address ?? null);
     }
 
-    if (mergeWith) {
-      req.params = { ...mergeWith };
+    return this.handleInternal(req, res, pathname);
+  }
+
+  /**
+   * Run this router for a request. Mounted routers receive the same req/res as their
+   * parent, so whatever parent middleware set (user, body, headers, session) carries over.
+   */
+  protected async handleInternal(
+    req: BunRequest,
+    res: BunResponse,
+    pathname: string,
+    parentParams?: Record<string, string>,
+    baseUrl?: string,
+    errorBubble?: ErrorBubble
+  ): Promise<Response> {
+    // Inject app context directly (avoids middleware overhead)
+    if (this._appContext) {
+      this._appContext.setApp(req, res);
     }
 
-    // Run global middleware
+    (req as any)._pathname = pathname;
+    if (baseUrl !== undefined) req.setBaseUrl(baseUrl);
+
+    const mergeWith = this._mergeParams && parentParams ? parentParams : undefined;
+    req.params = mergeWith ? { ...mergeWith } : {};
+
+    for (const child of this.children) {
+      const delegated = this.matchChild(child, pathname);
+      if (!delegated) continue;
+
+      // Middleware registered before the mount guards everything below it
+      const early = await this.runStack(req, res, pathname, child.stackIndex, errorBubble);
+      if (early) return early;
+
+      // Bubble: child's own handlers first, then this router's handlers, then parent's bubble
+      const childBubble: ErrorBubble | undefined = this.errorHandlers.length > 0
+        ? (e, rq, rs) => this.handleError(e, rq, rs, errorBubble)
+        : errorBubble;
+      return child.router.handleInternal(
+        req,
+        res,
+        delegated.childPathname,
+        mergeWith ? { ...mergeWith, ...delegated.parentParams } : delegated.parentParams,
+        (baseUrl ?? "") + child.prefix,
+        childBubble
+      );
+    }
+
+    const early = await this.runStack(req, res, pathname, this.stack.length, errorBubble);
+    if (early) return early;
+
+    // Read method after middleware — e.g. methodOverride may have changed it
+    const method = req.method;
+
+    // Fast route matching - O(1) for static routes, single regex for dynamic
+    const matchResult = this.fastMatcher.match(method, pathname);
+    if (!matchResult) return this.notFound(method, pathname);
+
+    const paramsSeen = new Set<string>();
     try {
-      await this.runPipeline([...this.middlewares], req, res);
+      const routed = await this.dispatchFromMatch(req, res, method, matchResult, mergeWith, paramsSeen, errorBubble);
+      if (routed) return routed;
+
+      const fallback = await this.dispatchMatchingRoutes(req, res, method, pathname, mergeWith, paramsSeen, errorBubble);
+      if (fallback) return fallback;
     } catch (err) {
       return await this.handleError(err, req, res, errorBubble);
     }
 
-    if (res.isSent()) {
-      if (res.isStreaming()) {
-        return res.toStreamingResponse();
-      }
-      return res.toResponse();
-    }
+    return new Response(make404Body(method, pathname), { status: 404, headers: JSON_HEADERS });
+  }
 
-    for (const { prefix, handlers } of this.prefixMiddlewares) {
-      const norm = prefix.endsWith("/") ? prefix.slice(0, -1) : prefix;
-      if (pathname === norm || pathname.startsWith(norm + "/")) {
-        const savedPath = (req as any)._pathname;
-        (req as any)._pathname = pathname.slice(norm.length) || "/";
-        try {
-          await this.runPipeline(handlers, req, res);
-        } catch (err) {
-          return await this.handleError(err, req, res, errorBubble);
-        } finally {
-          (req as any)._pathname = savedPath;
-        }
-        if (res.isSent()) {
-          if (res.isStreaming()) {
-            return res.toStreamingResponse();
-          }
-          return res.toResponse();
-        }
-      }
-    }
-
-    // Re-read method after middleware — e.g. methodOverride may have changed it
-    const effectiveMethod = req.method;
-
-    // Fast route matching - O(1) for static routes, single regex for dynamic
-    const matchResult = this.fastMatcher.match(effectiveMethod, pathname);
-
-    if (matchResult) {
-      const paramsSeen = new Set<string>();
-      try {
-        const routed = await this.dispatchFromMatch(req, res, effectiveMethod, matchResult, mergeWith, paramsSeen, errorBubble);
-        if (routed) return routed;
-
-        const fallback = await this.dispatchMatchingRoutes(req, res, effectiveMethod, pathname, mergeWith, paramsSeen, errorBubble);
-        if (fallback) return fallback;
-      } catch (err) {
-        return await this.handleError(err, req, res, errorBubble);
-      }
-
-      return new Response(make404Body(effectiveMethod, pathname), {
-        status: 404,
-        headers: JSON_HEADERS,
-      });
-    }
-
-    // No match found - check for 405 Method Not Allowed
+  /** 405 when the path exists under another method, 404 otherwise. */
+  private notFound(method: string, pathname: string): Response {
     const matchingMethods = this.fastMatcher.getMatchingMethods(pathname);
     if (matchingMethods.length > 0) {
       const allowedMethods = matchingMethods.join(", ");
-      return new Response(make405Body(effectiveMethod, pathname, allowedMethods), {
+      return new Response(make405Body(method, pathname, allowedMethods), {
         status: 405,
         headers: JSON_ALLOW_HEADER(allowedMethods),
       });
     }
-
-    // True 404 - path doesn't exist
-    return new Response(make404Body(effectiveMethod, pathname), {
-      status: 404,
-      headers: JSON_HEADERS,
-    });
+    return new Response(make404Body(method, pathname), { status: 404, headers: JSON_HEADERS });
   }
 
-  private async runPipeline(pipeline: Handler[], req: BunRequest, res: BunResponse): Promise<void> {
-    const len = pipeline.length;
-    let idx = 0;
+  /**
+   * Run the first `end` middleware entries in registration order.
+   * Returns a Response if one of them ended the request, or null to continue.
+   */
+  private async runStack(
+    req: BunRequest,
+    res: BunResponse,
+    pathname: string,
+    end: number,
+    errorBubble?: ErrorBubble
+  ): Promise<Response | null> {
+    for (let i = 0; i < end; ) {
+      const entry = this.stack[i]!;
+      const savedParams = req.params;
+      let handlers = entry.handlers;
+      i++;
 
-    const next = async (err?: unknown): Promise<void> => {
-      if (err !== undefined) {
-        if (err === "route") throw ROUTE_SIGNAL;
-        if (err === "router") throw ROUTER_SIGNAL;
-        throw err;
+      if (entry.match) {
+        // "/%61dmin" or "//admin" must not slip past a guard on "/admin", because
+        // serveStatic() resolves them to the same file
+        let matched = pathname;
+        let m = entry.match(matched);
+        if (!m) {
+          matched = canonicalPath(pathname);
+          m = matched === pathname ? null : entry.match(matched);
+        }
+        if (!m) continue;
+        (req as any)._pathname = matched.slice(m.length) || "/";
+        req.params = { ...savedParams, ...m.params };
+      } else if (i < end && !this.stack[i]!.match) {
+        // Run neighbouring global middleware as one pipeline
+        handlers = [...handlers];
+        while (i < end && !this.stack[i]!.match) handlers.push(...this.stack[i++]!.handlers);
       }
-      if (idx >= len || res.isSent()) return;
 
-      const handler = pipeline[idx++]!;
+      try {
+        const result = await this.runPipeline(handlers, req, res, true);
+        if (result instanceof Response) return this.withResponseHeaders(result, res);
+      } catch (err) {
+        return await this.handleError(err, req, res, errorBubble);
+      } finally {
+        if (entry.match) {
+          (req as any)._pathname = pathname;
+          req.params = savedParams;
+        }
+      }
 
-      // Track whether next() was called synchronously
-      let nextCalledSync = false;
-      let syncErr: unknown = undefined;
+      if (res.isSent()) {
+        return res.isStreaming() ? res.toStreamingResponse() : res.toResponse();
+      }
+    }
+    return null;
+  }
+
+  /** Add headers set through `res` (CORS, security, cookies) to a Response a handler returned. */
+  private withResponseHeaders(response: Response, res: BunResponse): Response {
+    // Goes through toResponse() so session() and timeout() hooks run as for any other reply
+    const extra = res.toResponse().headers;
+    const headers = new Headers(response.headers);
+    extra.forEach((value, name) => {
+      if (name === "set-cookie") headers.append(name, value);
+      else if (name !== "content-type" && name !== "etag" && !headers.has(name)) headers.set(name, value);
+    });
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  }
+
+  /**
+   * Run handlers in order. A handler that has neither called next() nor responded is
+   * waited for: treating it as finished would let the request past callback-style
+   * middleware, such as an auth check, before it has decided. The last handler is only
+   * waited for when `waitForLast` is set, i.e. when something else runs after it.
+   */
+  protected async runPipeline(
+    pipeline: Handler[],
+    req: BunRequest,
+    res: BunResponse,
+    waitForLast = false
+  ): Promise<PipelineResult> {
+    const len = pipeline.length;
+
+    for (let idx = 0; idx < len; idx++) {
+      if (res.isSent()) return "stopped";
+
+      let nextCalled = false;
+      let nextErr: unknown = undefined;
+      let wake: (() => void) | undefined;
 
       const done = (error?: unknown): void => {
-        nextCalledSync = true;
-        syncErr = error;
+        if (nextCalled) return;
+        nextCalled = true;
+        nextErr = error;
+        wake?.();
       };
 
-      let result: unknown;
-      try {
-        result = handler(req, res, done);
-      } catch (e) {
-        throw e;
+      let result: unknown = pipeline[idx]!(req, res, done);
+
+      if (!nextCalled && typeof (result as Promise<unknown> | undefined)?.then === "function") {
+        result = await result;
       }
 
-      // Fast path: sync handler called next() inline
-      if (nextCalledSync) {
-        if (syncErr !== undefined) {
-          if (syncErr === "route") throw ROUTE_SIGNAL;
-          if (syncErr === "router") throw ROUTER_SIGNAL;
-          throw syncErr;
-        }
-        // Recurse only if response not yet sent
-        if (!res.isSent()) return next();
-        return;
+      if (!nextCalled && !res.isSent()) {
+        if (result instanceof Response) return result;
+        const last = !waitForLast && idx === len - 1;
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+          res._onSent(resolve);
+          // A final handler that never responds gets an empty 200, after one turn of
+          // the event loop so callbacks that are already due can still respond.
+          if (last) setImmediate(resolve);
+        });
       }
 
-      // Slow path: async handler returned a Promise
-      if (
-        result !== null &&
-        result !== undefined &&
-        typeof (result as Promise<void>).then === "function"
-      ) {
-        await (result as Promise<void>);
-        if (nextCalledSync) {
-          if (syncErr !== undefined) {
-            if (syncErr === "route") throw ROUTE_SIGNAL;
-            if (syncErr === "router") throw ROUTER_SIGNAL;
-            throw syncErr;
-          }
-          if (!res.isSent()) return next();
-        }
-        return;
+      if (!nextCalled) return "stopped";
+      if (nextErr !== undefined) {
+        if (nextErr === "route") throw ROUTE_SIGNAL;
+        if (nextErr === "router") throw ROUTER_SIGNAL;
+        throw nextErr;
       }
+    }
 
-      // Handler didn't call next() and didn't return a Promise.
-      // If response was sent, we're done. Otherwise request will hang (matches Express).
-    };
-
-    return next();
+    return res.isSent() ? "stopped" : "done";
   }
 
   private async handleError(

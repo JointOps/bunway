@@ -12,7 +12,23 @@ type PassportLike = {
 type PassportSession = {
   passport?: { user?: unknown };
   save(callback?: (err?: Error) => void): void;
+  regenerate?(callback?: (err?: Error) => void): void;
 };
+
+/**
+ * Give the session a new id and keep its data. Without this, an id planted in the
+ * victim's browser before login is an authenticated session afterwards (fixation).
+ */
+async function renewSessionId(session: PassportSession): Promise<void> {
+  if (typeof session.regenerate !== "function") return;
+  const data = Object.entries(session as Record<string, unknown>).filter(
+    ([key, value]) => key !== "id" && key !== "cookie" && key !== "passport" && typeof value !== "function"
+  );
+  await new Promise<void>((resolve, reject) => {
+    session.regenerate!((err) => (err ? reject(err) : resolve()));
+  });
+  Object.assign(session, Object.fromEntries(data));
+}
 
 function makeHeadersProxy(req: BunRequest, headers: Headers): Record<string, string> {
   return new Proxy(Object.create(null) as Record<string, string>, {
@@ -103,6 +119,7 @@ export function passportInitialize(passportInstance: PassportLike): Handler {
         req.auth = user as typeof req.auth;
         const passportSession = req.session as PassportSession | undefined;
         if (passportSession && typeof passportSession.save === "function" && options.session !== false) {
+          await renewSessionId(passportSession);
           await new Promise<void>((resolve, reject) => {
             pp.serializeUser(user, req, (err, obj) => {
               if (err) return reject(err);
@@ -134,6 +151,7 @@ export function passportInitialize(passportInstance: PassportLike): Handler {
         const passportSession = req.session as PassportSession | undefined;
         if (passportSession?.passport) {
           delete passportSession.passport;
+          await renewSessionId(passportSession);
           await new Promise<void>((resolve, reject) => {
             passportSession.save((err) => (err ? reject(err) : resolve()));
           });

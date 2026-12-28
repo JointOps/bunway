@@ -2,7 +2,8 @@ import type { Handler } from "../types";
 import type { BunRequest } from "../core/request";
 import type { BunResponse } from "../core/response";
 import { existsSync, statSync, realpathSync, type Stats } from "fs";
-import { join, resolve } from "path";
+import { join, relative, resolve } from "path";
+import { hasDotSegment } from "../utils/path";
 import { getMimeType, generateETag } from "../utils";
 
 interface StatCache {
@@ -70,18 +71,20 @@ export function serveStatic(root: string, options: StaticOptions = {}): Handler 
   const rootPath = root.startsWith("/") ? root : join(process.cwd(), root);
   const fileStatCache = statCacheTtl > 0 ? new Map<string, StatCache>() : null;
 
-  function getCachedStat(urlPath: string): { filePath: string; stat: Stats } | null {
+  // Keyed by normalized path: "/a", "//a" and "/%61" share one entry, so request
+  // variations cannot grow the cache beyond the files that exist.
+  function getCachedStat(key: string): { filePath: string; stat: Stats } | null {
     if (!fileStatCache) return null;
-    const cached = fileStatCache.get(urlPath);
+    const cached = fileStatCache.get(key);
     if (cached && cached.expires > Date.now()) {
       return { filePath: cached.filePath, stat: cached.stat };
     }
     return null;
   }
 
-  function setCachedStat(urlPath: string, filePath: string, stat: Stats): void {
+  function setCachedStat(key: string, filePath: string, stat: Stats): void {
     if (!fileStatCache) return;
-    fileStatCache.set(urlPath, { stat, filePath, expires: Date.now() + statCacheTtl });
+    fileStatCache.set(key, { stat, filePath, expires: Date.now() + statCacheTtl });
   }
 
   async function serveFile(
@@ -91,8 +94,8 @@ export function serveStatic(root: string, options: StaticOptions = {}): Handler 
     res: BunResponse,
     next: (err?: unknown) => void,
   ): Promise<void> {
-    const fileName = filePath.split("/").pop() || "";
-    if (fileName.startsWith(".")) {
+    // Every segment below the root counts, so files in .git or .aws are dotfiles too
+    if (hasDotSegment(relative(rootPath, filePath))) {
       if (dotfiles === "deny") {
         res.status(403).json({ error: "Forbidden" });
         return;
@@ -160,17 +163,29 @@ export function serveStatic(root: string, options: StaticOptions = {}): Handler 
       return;
     }
 
-    const urlPath = decodeURIComponent(req.path);
+    let urlPath: string;
+    try {
+      urlPath = decodeURIComponent(req.path);
+    } catch {
+      if (fallthrough) {
+        next();
+        return;
+      }
+      res.status(400).json({ error: "Bad Request" });
+      return;
+    }
+
+    const cacheKey = join(rootPath, urlPath);
 
     // Check stat cache before hitting the filesystem
-    const cached = getCachedStat(urlPath);
+    const cached = getCachedStat(cacheKey);
     if (cached) {
       await serveFile(cached.filePath, cached.stat, req, res, next);
       return;
     }
 
     // Construct initial file path
-    let filePath = join(rootPath, urlPath);
+    let filePath = cacheKey;
 
     // Security: Verify path is within root directory (prevents traversal attacks)
     if (!isPathSafe(filePath, rootPath)) {
@@ -226,8 +241,18 @@ export function serveStatic(root: string, options: StaticOptions = {}): Handler 
       return;
     }
 
+    // The index or extension lookup may have landed on a symlink that leaves the root
+    if (!isPathSafe(filePath, rootPath)) {
+      if (fallthrough) {
+        next();
+        return;
+      }
+      res.status(403).json({ error: "Forbidden" });
+      return;
+    }
+
     // Cache the resolved stat for future requests
-    setCachedStat(urlPath, filePath, stat);
+    setCachedStat(cacheKey, filePath, stat);
     await serveFile(filePath, stat, req, res, next);
   };
 }

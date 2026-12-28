@@ -1,7 +1,8 @@
 import type { CookieOptions, SendFileOptions } from "../types";
 import type { BunRequest } from "./request";
 import { existsSync, statSync } from "fs";
-import { join, extname, basename, resolve } from "path";
+import { join, extname, basename, resolve, relative, isAbsolute } from "path";
+import { hasDotSegment, isInside } from "../utils/path";
 import { getBaseMimeType, getMimeType } from "../utils/mime";
 import { generateBodyETag, sign } from "../utils/crypto";
 import { brotliCompressSync } from "zlib";
@@ -16,6 +17,17 @@ type ResponseBody = string | ArrayBuffer | Uint8Array | Blob | null;
 // past this size the event-loop-blocking time isn't worth brotli's ratio gain,
 // so large bodies fall back to gzip instead.
 const BROTLI_SYNC_MAX_BYTES = 256 * 1024;
+
+/** Escape a filename for a quoted header parameter so it cannot add parameters of its own. */
+function quoteFilename(name: string): string {
+  return name.replace(/[\x00-\x1f\x7f]/g, "").replace(/["\\]/g, "\\$&");
+}
+
+function assertCookieAttribute(name: string, value: string | undefined): void {
+  if (value !== undefined && /[;\x00-\x1f\x7f]/.test(value)) {
+    throw new TypeError(`Invalid cookie ${name}`);
+  }
+}
 
 export interface AppContext {
   get(setting: string): unknown;
@@ -32,7 +44,8 @@ export class BunResponse {
   private _headersMap: Map<string, string> | null = null;
   private _multiHeaders: Map<string, string[]> | null = null;
   private _body: ResponseBody = null;
-  private _sent = false;
+  private _isSent = false;
+  private _sentListener: (() => void) | null = null;
   private _app?: AppContext;
   private _acceptHeader?: string;
   private _req?: BunRequest;
@@ -50,6 +63,24 @@ export class BunResponse {
   private _headersFlushed = false;
 
   locals: Record<string, unknown> = {};
+
+  private get _sent(): boolean {
+    return this._isSent;
+  }
+
+  private set _sent(value: boolean) {
+    this._isSent = value;
+    if (value && this._sentListener) {
+      const listener = this._sentListener;
+      this._sentListener = null;
+      listener();
+    }
+  }
+
+  /** Internal: call `listener` once, when the response is sent. */
+  _onSent(listener: () => void): void {
+    this._sentListener = listener;
+  }
 
   private headersMap(): Map<string, string> {
     if (this._headersMap === null) this._headersMap = new Map();
@@ -208,7 +239,7 @@ export class BunResponse {
 
   attachment(filename?: string): this {
     if (filename) {
-      this.headersMap().set("content-disposition", `attachment; filename="${filename}"`);
+      this.headersMap().set("content-disposition", `attachment; filename="${quoteFilename(filename)}"`);
       // Set Content-Type based on extension (Express behavior)
       const mimeType = getBaseMimeType(filename);
       if (mimeType && mimeType !== "application/octet-stream") {
@@ -446,6 +477,8 @@ export class BunResponse {
     if (options.expires) {
       cookie += `; Expires=${options.expires.toUTCString()}`;
     }
+    assertCookieAttribute("path", options.path);
+    assertCookieAttribute("domain", options.domain);
     cookie += `; Path=${options.path ?? "/"}`;
     if (options.domain) {
       cookie += `; Domain=${options.domain}`;
@@ -493,10 +526,24 @@ export class BunResponse {
     }
 
     try {
-      const root = options.root || process.cwd();
-      const fullPath = filePath.startsWith("/") ? filePath : join(root, filePath);
+      let fullPath: string;
+      let checked: string; // the part of the path the dotfiles option applies to
 
-      if (options.dotfiles !== "allow" && basename(fullPath).startsWith(".")) {
+      if (options.root) {
+        // `root` is a boundary: nothing outside it may be served, whatever filePath holds
+        const root = resolve(options.root);
+        const absolute = resolve(filePath);
+        fullPath = isAbsolute(filePath) && isInside(root, absolute) ? absolute : resolve(join(root, filePath));
+        if (filePath.includes("\0") || !isInside(root, fullPath)) {
+          throw Object.assign(new Error("Forbidden"), { status: 403 });
+        }
+        checked = relative(root, fullPath);
+      } else {
+        fullPath = isAbsolute(filePath) ? filePath : join(process.cwd(), filePath);
+        checked = isAbsolute(filePath) ? basename(filePath) : relative(process.cwd(), fullPath);
+      }
+
+      if (options.dotfiles !== "allow" && hasDotSegment(checked)) {
         if (options.dotfiles === "deny") {
           this._statusCode = 403;
           this.json({ error: "Forbidden" });
@@ -643,7 +690,7 @@ export class BunResponse {
       }
     }
 
-    this.headersMap().set("content-disposition", `attachment; filename="${downloadName}"`);
+    this.headersMap().set("content-disposition", `attachment; filename="${quoteFilename(downloadName)}"`);
 
     if (cb) {
       await this.sendFile(filePath, opts, cb);
@@ -877,7 +924,7 @@ export class BunResponse {
         body = compressed;
         this.headersMap().set("content-encoding", encoding);
         this.headersMap().set("content-length", String(compressed.byteLength));
-        this.headersMap().set("vary", "Accept-Encoding");
+        this.vary("Accept-Encoding");
       }
     }
 

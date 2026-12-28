@@ -16,8 +16,9 @@ function parseIPv4(ip: string): number | null {
 
   let result = 0;
   for (const part of parts) {
-    const num = parseInt(part, 10);
-    if (isNaN(num) || num < 0 || num > 255) return null;
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const num = Number(part);
+    if (num > 255) return null;
     result = (result << 8) | num;
   }
   return result >>> 0; // Convert to unsigned 32-bit
@@ -46,6 +47,12 @@ function isIPv4InCIDR(ip: string, cidr: string): boolean {
   return (ipNum & mask) === (subnetNum & mask);
 }
 
+const PROXY_RANGES: Record<string, { v4: string[]; v6: RegExp }> = {
+  loopback: { v4: ["127.0.0.0/8"], v6: /^::1$/ },
+  linklocal: { v4: ["169.254.0.0/16"], v6: /^fe[89ab][0-9a-f]:/ },
+  uniquelocal: { v4: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"], v6: /^f[cd][0-9a-f]{2}:/ },
+};
+
 export type TrustProxyValue = boolean | number | string | string[] | ((ip: string, i: number) => boolean);
 
 export interface BunWayLogger {
@@ -66,6 +73,10 @@ export interface RangeSpec {
 }
 
 export type RangeResult = RangeSpec[] & { type: string } | -1 | -2;
+
+function payloadTooLarge(): Error {
+  return Object.assign(new Error("Payload Too Large"), { status: 413 });
+}
 
 export class BunRequest {
   private _original: Request;
@@ -219,18 +230,17 @@ export class BunRequest {
     return false;
   }
 
-  private matchesProxyIp(ip: string, trusted: string[]): boolean {
+  private matchesProxyIp(rawIp: string, trusted: string[]): boolean {
+    // Dual-stack sockets report IPv4 peers as "::ffff:127.0.0.1"
+    const ip = rawIp.replace(/^::ffff:(?=\d+\.)/i, "").toLowerCase();
+
     for (const pattern of trusted) {
-      if (pattern === "loopback" && (ip === "127.0.0.1" || ip === "::1" || ip.startsWith("127."))) {
-        return true;
+      const ranges = PROXY_RANGES[pattern];
+      if (ranges) {
+        if (ranges.v4.some((cidr) => isIPv4InCIDR(ip, cidr)) || ranges.v6.test(ip)) return true;
+        continue;
       }
-      if (pattern === "linklocal" && (ip.startsWith("169.254.") || ip.startsWith("fe80:"))) {
-        return true;
-      }
-      if (pattern === "uniquelocal" && (ip.startsWith("10.") || ip.startsWith("172.16.") || ip.startsWith("192.168.") || ip.startsWith("fc") || ip.startsWith("fd"))) {
-        return true;
-      }
-      if (pattern === ip) {
+      if (pattern.toLowerCase() === ip) {
         return true;
       }
       // Proper CIDR matching for IPv4 only — an IPv6 CIDR (e.g. "2001:db8::/32")
@@ -241,6 +251,34 @@ export class BunRequest {
       }
     }
     return false;
+  }
+
+  /**
+   * Whether the peer that opened the connection is a trusted proxy (hop 0). Its
+   * X-Forwarded-* headers mean nothing otherwise. With no known peer address (unix
+   * socket, or app.handle() called directly) any enabled "trust proxy" accepts it.
+   */
+  private trustsPeer(): boolean {
+    if (this.getTrustProxy() === false) return false;
+    return this._socketIp === null || this.shouldTrustProxy(this._socketIp, 0);
+  }
+
+  /**
+   * X-Forwarded-For from the nearest hop outwards, ending at the first untrusted
+   * address: that one is the client, and anything beyond it is the client's own claim.
+   */
+  private forwardedChain(): string[] {
+    if (!this.trustsPeer()) return [];
+    const forwarded = this.get("x-forwarded-for");
+    if (!forwarded) return [];
+
+    const chain: string[] = [];
+    const hops = forwarded.split(",").map((ip) => ip.trim()).filter(Boolean).reverse();
+    for (const [i, ip] of hops.entries()) {
+      chain.push(ip);
+      if (!this.shouldTrustProxy(ip, i + 1)) break; // hop 0 is the socket peer
+    }
+    return chain;
   }
 
   get method(): string {
@@ -347,8 +385,7 @@ export class BunRequest {
   }
 
   get protocol(): string {
-    const trust = this.getTrustProxy();
-    if (trust !== false) {
+    if (this.trustsPeer()) {
       const proto = this.get("x-forwarded-proto");
       if (proto) {
         return proto.split(",")[0]!.trim();
@@ -410,57 +447,11 @@ export class BunRequest {
   }
 
   get ip(): string {
-    const trust = this.getTrustProxy();
-    // Use socket IP as the default fallback (set by server via setSocketIp)
-    const fallbackIp = this._socketIp || "127.0.0.1";
-
-    // If trust proxy is disabled, return the direct socket IP
-    if (trust === false) {
-      return fallbackIp;
-    }
-
-    const forwarded = this.get("x-forwarded-for");
-    if (!forwarded) {
-      return fallbackIp;
-    }
-
-    const ips = forwarded.split(",").map((ip) => ip.trim());
-
-    // Find the first untrusted IP (working backwards)
-    for (let i = ips.length - 1; i >= 0; i--) {
-      const ip = ips[i];
-      if (ip && !this.shouldTrustProxy(ip, ips.length - 1 - i)) {
-        return ip;
-      }
-    }
-
-    // If all are trusted, return the leftmost (client)
-    return ips[0] || fallbackIp;
+    return this.forwardedChain().at(-1) ?? this._socketIp ?? "127.0.0.1";
   }
 
   get ips(): string[] {
-    const trust = this.getTrustProxy();
-
-    // If trust proxy is disabled, return empty array
-    if (trust === false) {
-      return [];
-    }
-
-    const forwarded = this.get("x-forwarded-for");
-    if (!forwarded) return [];
-
-    const allIps = forwarded.split(",").map((ip) => ip.trim());
-
-    // Filter to only trusted IPs
-    const trustedIps: string[] = [];
-    for (let i = 0; i < allIps.length; i++) {
-      const ip = allIps[i];
-      if (ip && this.shouldTrustProxy(ip, allIps.length - 1 - i)) {
-        trustedIps.push(ip);
-      }
-    }
-
-    return trustedIps.length > 0 ? allIps : [];
+    return this.forwardedChain().reverse();
   }
 
   get xhr(): boolean {
@@ -686,10 +677,37 @@ export class BunRequest {
     return this._bodyParsed;
   }
 
-  async rawBody(): Promise<Uint8Array> {
-    if (this._rawBody) return this._rawBody;
-    const buf = await this._original.arrayBuffer();
-    this._rawBody = new Uint8Array(buf);
+  /**
+   * Read the request body. With `limit`, a larger body is rejected with a 413 as soon
+   * as that is known, rather than after all of it has been buffered.
+   */
+  async rawBody(limit = Infinity): Promise<Uint8Array> {
+    if (!this._rawBody) {
+      const length = this.get("content-length");
+      if (length !== undefined && Number(length) > limit) throw payloadTooLarge();
+
+      const stream = this._original.body;
+      if (limit === Infinity || length !== undefined || !stream) {
+        this._rawBody = new Uint8Array(await this._original.arrayBuffer());
+      } else {
+        // No declared length (chunked): count while reading
+        const chunks: Uint8Array[] = [];
+        let size = 0;
+        const reader = stream.getReader();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          if (size > limit) {
+            await reader.cancel().catch(() => {});
+            throw payloadTooLarge();
+          }
+          chunks.push(value);
+        }
+        this._rawBody = new Uint8Array(Buffer.concat(chunks));
+      }
+    }
+    if (this._rawBody.byteLength > limit) throw payloadTooLarge();
     return this._rawBody;
   }
 
@@ -700,10 +718,7 @@ export class BunRequest {
 
   async parseJson(limit = DEFAULT_BODY_LIMIT): Promise<unknown> {
     if (this._bodyParsed) return this._body;
-    const raw = await this.rawBody();
-    if (raw.byteLength > limit) {
-      throw Object.assign(new Error("Payload Too Large"), { status: 413 });
-    }
+    const raw = await this.rawBody(limit);
     const text = _decoder.decode(raw);
     if (!text) {
       this._body = {};
@@ -740,10 +755,7 @@ export class BunRequest {
 
   async parseUrlencoded(limit = DEFAULT_BODY_LIMIT): Promise<Record<string, string>> {
     if (this._bodyParsed) return this._body as Record<string, string>;
-    const raw = await this.rawBody();
-    if (raw.byteLength > limit) {
-      throw Object.assign(new Error("Payload Too Large"), { status: 413 });
-    }
+    const raw = await this.rawBody(limit);
     const text = _decoder.decode(raw);
     const params = new URLSearchParams(text);
     this._body = Object.fromEntries(params.entries());
@@ -753,10 +765,7 @@ export class BunRequest {
 
   async parseText(limit = DEFAULT_BODY_LIMIT): Promise<string> {
     if (this._bodyParsed) return this._body as string;
-    const raw = await this.rawBody();
-    if (raw.byteLength > limit) {
-      throw Object.assign(new Error("Payload Too Large"), { status: 413 });
-    }
+    const raw = await this.rawBody(limit);
     this._body = _decoder.decode(raw);
     this._bodyParsed = true;
     return this._body as string;

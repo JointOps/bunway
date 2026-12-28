@@ -299,6 +299,12 @@ export class FileStore implements SessionStore {
   }
 }
 
+function reportStoreError(req: BunRequest, err: unknown): void {
+  const message = `session store error: ${err instanceof Error ? err.message : String(err)}`;
+  if (req.app) req.app.getLogger().error(message);
+  else console.error(message);
+}
+
 export function session(options: SessionOptions): Handler {
   const {
     secret: secretOrSecrets,
@@ -389,8 +395,12 @@ export function session(options: SessionOptions): Handler {
       if (Object.keys(flashData).length > 0) {
         data._flash = flashData;
       }
-      // Chain writes to ensure they complete in order
-      pendingWrite = pendingWrite.then(() => store.set(sessionId!, data, cookieMaxAge));
+      // Chain writes to ensure they complete in order. The rejection must be handled:
+      // an unhandled one ends the process, so a store outage would take the app down.
+      const sid = sessionId!;
+      pendingWrite = pendingWrite
+        .then(() => (destroyed ? undefined : store.set(sid, data, cookieMaxAge)))
+        .catch((err) => reportStoreError(req, err));
     };
 
     const sess: Session = {
@@ -405,7 +415,8 @@ export function session(options: SessionOptions): Handler {
       },
 
       regenerate(callback?: (err?: Error) => void) {
-        store.destroy(sessionId!).then(() => {
+        // Let queued writes land first, or they would recreate the session just destroyed
+        pendingWrite.then(() => store.destroy(sessionId!)).then(() => {
           sessionId = genid(req);
           sess.id = sessionId;
           (req as any).sessionID = sessionId;
@@ -426,6 +437,7 @@ export function session(options: SessionOptions): Handler {
         if (!callback) {
           return promise;
         }
+        promise.catch((err: Error) => callback(err));
       },
 
       reload(callback?: (err?: Error) => void) {
@@ -435,7 +447,7 @@ export function session(options: SessionOptions): Handler {
             Object.assign(internalData, data);
           }
           callback?.();
-        });
+        }).catch((err: Error) => callback ? callback(err) : reportStoreError(req, err));
       },
 
       save(callback?: (err?: Error) => void) {
@@ -443,13 +455,15 @@ export function session(options: SessionOptions): Handler {
         if (Object.keys(flashData).length > 0) {
           data._flash = flashData;
         }
-        store.set(sessionId!, data, cookieMaxAge).then(() => callback?.());
+        store.set(sessionId!, data, cookieMaxAge)
+          .then(() => callback?.())
+          .catch((err: Error) => callback ? callback(err) : reportStoreError(req, err));
       },
 
       touch() {
         sess.cookie.expires = new Date(Date.now() + cookieMaxAge);
         if (store.touch) {
-          store.touch(sessionId!, { ...internalData });
+          store.touch(sessionId!, { ...internalData }).catch((err) => reportStoreError(req, err));
         }
       },
 

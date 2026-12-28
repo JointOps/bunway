@@ -4,6 +4,11 @@ export interface SseOptions {
   heartbeatInterval?: number;
 }
 
+/** An id or event name is one line: a line break would start a new, injected field. */
+function singleLine(value: string): string {
+  return String(value).replace(/[\r\n\0]/g, "");
+}
+
 export function sse(options: SseOptions = {}): Handler {
   return (req, res, next) => {
     res.set("Content-Type", "text/event-stream");
@@ -39,8 +44,8 @@ export function sse(options: SseOptions = {}): Handler {
       data,
       id
     ) => {
-      if (id) res.write(`id: ${id}\n`);
-      res.write(`event: ${event}\n`);
+      if (id) res.write(`id: ${singleLine(id)}\n`);
+      res.write(`event: ${singleLine(event)}\n`);
       res.write(`data: ${JSON.stringify(data)}\n\n`);
     };
 

@@ -72,8 +72,8 @@ describe("Trust Proxy", () => {
       );
 
       const data = await response.json();
-      // With 1 trusted hop, the second-to-last IP should be returned
-      expect(data.ip).toBe("70.41.3.18");
+      // The socket peer is the one trusted hop, so the address it reported (the last one) is the client
+      expect(data.ip).toBe("150.172.238.178");
     });
 
     it("trusts two hops", async () => {
@@ -91,7 +91,7 @@ describe("Trust Proxy", () => {
       );
 
       const data = await response.json();
-      expect(data.ip).toBe("203.0.113.50");
+      expect(data.ip).toBe("70.41.3.18");
     });
   });
 

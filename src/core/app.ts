@@ -224,7 +224,7 @@ export class BunWayApp extends Router {
       return new Response("WebSocket route not found", { status: 404 });
     }
 
-    const { route, params } = matched;
+    const { route, params, guards } = matched;
     const bunReq = new BunRequest(req);
     bunReq.params = params;
     bunReq.setApp(this);
@@ -239,14 +239,23 @@ export class BunWayApp extends Router {
     const res = new BunResponse();
     res.setApp(this);
 
-    const pipeline = [...this.getMiddlewares(), ...route.middlewares];
+    res.setReq(bunReq);
+    bunReq.setRes(res);
 
     try {
-      await this.runUpgradePipeline(pipeline, bunReq, res);
+      for (const guard of [...guards, { handlers: route.middlewares, pathname, params: {} }]) {
+        (bunReq as any)._pathname = guard.pathname;
+        bunReq.params = { ...params, ...guard.params };
+        const rejected = await this.runUpgradePipeline(guard.handlers, bunReq, res);
+        if (rejected) return rejected;
+        if (res.isSent()) break;
+      }
     } catch {
       // Middleware rejected the upgrade
       return new Response("Upgrade rejected", { status: 403 });
     }
+    (bunReq as any)._pathname = pathname;
+    bunReq.params = params;
 
     if (res.isSent()) {
       // Middleware already sent a response (rejected upgrade)
@@ -270,65 +279,9 @@ export class BunWayApp extends Router {
     return undefined; // Signals successful upgrade to Bun
   }
 
-  private async runUpgradePipeline(pipeline: Handler[], req: BunRequest, res: BunResponse): Promise<void> {
-    const len = pipeline.length;
-    let idx = 0;
-
-    const next = async (err?: unknown): Promise<void> => {
-      if (err !== undefined) {
-        throw err;
-      }
-      if (idx >= len || res.isSent()) return;
-
-      const handler = pipeline[idx++]!;
-
-      // Track whether next() was called synchronously
-      let nextCalledSync = false;
-      let syncErr: unknown = undefined;
-
-      const done = (error?: unknown): void => {
-        nextCalledSync = true;
-        syncErr = error;
-      };
-
-      let result: unknown;
-      try {
-        result = handler(req, res, done);
-      } catch (e) {
-        throw e;
-      }
-
-      // Fast path: sync handler called next() inline
-      if (nextCalledSync) {
-        if (syncErr !== undefined) {
-          throw syncErr;
-        }
-        // Recurse only if response not yet sent
-        if (!res.isSent()) return next();
-        return;
-      }
-
-      // Slow path: async handler returned a Promise
-      if (
-        result !== null &&
-        result !== undefined &&
-        typeof (result as Promise<void>).then === "function"
-      ) {
-        await (result as Promise<void>);
-        if (nextCalledSync) {
-          if (syncErr !== undefined) {
-            throw syncErr;
-          }
-          if (!res.isSent()) return next();
-        }
-        return;
-      }
-
-      // Handler didn't call next() and didn't return a Promise.
-      // If response was sent, we're done. Otherwise request will hang (matches Express).
-    };
-
-    return next();
+  private async runUpgradePipeline(pipeline: Handler[], req: BunRequest, res: BunResponse): Promise<Response | null> {
+    const result = await this.runPipeline(pipeline, req, res, true);
+    return result instanceof Response ? result : null;
   }
 }
 
