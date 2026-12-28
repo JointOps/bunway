@@ -134,12 +134,11 @@ describe("BunRequest (Unit)", () => {
       expect(q.width).toBe("10");
     });
 
-    it("should preserve URLSearchParams.size as param count (not shadowed)", () => {
-      // 'size' is a URLSearchParams property (param count)
-      // It is NOT shadowed by a query param named 'size' — use .get("size") instead
+    it("gives a parameter named like a URLSearchParams member its value", () => {
       const req = createRequest("http://localhost/?size=large&other=1");
-      expect(req.query.size).toBe(2); // count of params
-      expect(req.query.get("size")).toBe("large"); // .get() works correctly
+      expect(req.query.size as unknown).toBe("large");
+      expect(createRequest("http://localhost/?a=1&b=2").query.size).toBe(2);
+      expect(req.query.get("size")).toBe("large");
     });
 
     it("should handle encoded values via property access", () => {

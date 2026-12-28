@@ -180,13 +180,8 @@ function getSourceData(req: BunRequest, source: ValidationSource): Record<string
   switch (source) {
     case "body":
       return (req.body as Record<string, unknown>) ?? {};
-    case "query": {
-      const obj: Record<string, unknown> = {};
-      for (const [key, value] of req.query.entries()) {
-        obj[key] = value;
-      }
-      return obj;
-    }
+    case "query":
+      return req.query;
     case "params":
       return req.params ?? {};
   }
@@ -214,11 +209,7 @@ export function validate(schema: ValidationSchema, options: ValidationOptions = 
         const { error, sanitized } = await validateField(field, data[field], rule, source, req);
 
         if (sanitized !== data[field]) {
-          if (source === "body" || source === "params") {
-            data[field] = sanitized;
-          } else if (source === "query") {
-            (req.query as URLSearchParams).set(field, String(sanitized));
-          }
+          data[field] = sanitized;
         }
 
         if (error) {

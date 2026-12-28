@@ -20,8 +20,7 @@ describe("Integration: hpp middleware", () => {
     const body = await response.json();
     expect(body.polluted).toBeDefined();
     expect(body.polluted.q).toEqual(["first", "second"]);
-    // req.query.get() returns first value (URLSearchParams default)
-    expect(body.query).toBe("first");
+    expect(body.query).toBe("second");
   });
 
   it("sanitizes body arrays with hpp middleware", async () => {

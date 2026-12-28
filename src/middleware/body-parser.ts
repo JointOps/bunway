@@ -10,7 +10,12 @@ export interface JsonOptions {
 
 export interface UrlencodedOptions {
   limit?: number;
+  /** Turn `a[b]=1` into nested objects. Default: false, as in Express 5. */
   extended?: boolean;
+  /** Most levels of brackets, for extended forms. Default: 32. */
+  depth?: number;
+  /** Most fields in a form. Default: 1000. */
+  parameterLimit?: number;
   type?: string | RegExp | ((contentType: string) => boolean);
 }
 
@@ -97,7 +102,7 @@ export function urlencoded(options: UrlencodedOptions = {}): Handler {
       return;
     }
 
-    return req.parseUrlencoded(limit).then(
+    return req.parseUrlencoded(limit, options).then(
       () => next(),
       (err) => next(new HttpError(err?.status || 400, err instanceof Error ? err.message : "Invalid form data"))
     );

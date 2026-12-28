@@ -1,4 +1,5 @@
 import { getPathname, getQueryString } from "../utils/url";
+import { parseFlat, parseNested, Query, type NestedOptions } from "../utils/qs";
 import type { UploadedFile, AuthUser } from "../types";
 import type { BunResponse } from "./response";
 import type { Session, SessionData, SessionStore } from "../middleware/session";
@@ -97,7 +98,7 @@ export class BunRequest {
   private _file: UploadedFile | null = null;
   private _files: UploadedFile[] | Record<string, UploadedFile[]> | null = null;
   private _res?: BunResponse;
-  private _queryObj: (URLSearchParams & Record<string, string | string[]>) | null = null;
+  private _queryObj: Query | null = null;
   private _acceptCache: Map<string, string | false> | null = null;
   private _acceptCharsetCache: Map<string, string | false> | null = null;
   private _acceptEncodingCache: Map<string, string | false> | null = null;
@@ -314,30 +315,20 @@ export class BunRequest {
     return this._baseUrl;
   }
 
-  get query(): URLSearchParams & Record<string, string | string[]> {
+  /** The query parameters. Repeated ones are arrays, and get(), getAll() and has() work too. */
+  get query(): URLSearchParams & Record<string, any> {
     if (this._queryObj === null) {
-      const params = new URLSearchParams(this.search);
-      const obj: Record<string, string | string[]> = {};
-      // Express-style property access
-      for (const key of new Set<string>(params.keys())) {
-        const all = params.getAll(key);
-        obj[key] = all.length === 1 ? all[0]! : all;
-      }
-      // Bind URLSearchParams methods so .get(), .has(), .toString(), iteration all work
-      const methodNames = [
-        "get", "getAll", "has", "set", "append", "delete", "keys", "values",
-        "entries", "forEach", "toString", "sort",
-      ] as const;
-      for (const name of methodNames) {
-        (obj as Record<string, unknown>)[name] = (params[name] as Function).bind(params);
-      }
-      // Enable for...of iteration
-      (obj as Record<string | symbol, unknown>)[Symbol.iterator] = params[Symbol.iterator].bind(params);
-      // Expose size if available
-      Object.defineProperty(obj, "size", { get: () => params.size, enumerable: false });
-      this._queryObj = obj as URLSearchParams & Record<string, string | string[]>;
+      const parser = this._app?.get("query parser");
+      const search = this.search.slice(1);
+      this._queryObj = new Query(
+        typeof parser === "function" ? parser(search) : parser === "extended" ? parseNested(search) : parseFlat(search)
+      );
     }
-    return this._queryObj;
+    return this._queryObj as unknown as URLSearchParams & Record<string, any>;
+  }
+
+  set query(value: Record<string, unknown>) {
+    this._queryObj = value instanceof Query ? value : new Query(value);
   }
 
   get headers(): Headers {
@@ -541,7 +532,7 @@ export class BunRequest {
       const bodyVal = (this._body as Record<string, unknown>)[name];
       if (bodyVal !== undefined && bodyVal !== null) return String(bodyVal);
     }
-    return new URLSearchParams(this.search).get(name) ?? undefined;
+    return this.query.get(name) ?? undefined;
   }
 
   get(header: string): string | undefined {
@@ -761,14 +752,15 @@ export class BunRequest {
     return this._body;
   }
 
-  async parseUrlencoded(limit = DEFAULT_BODY_LIMIT): Promise<Record<string, string>> {
-    if (this._bodyParsed) return this._body as Record<string, string>;
-    const raw = await this.rawBody(limit);
-    const text = _decoder.decode(raw);
-    const params = new URLSearchParams(text);
-    this._body = Object.fromEntries(params.entries());
+  async parseUrlencoded(
+    limit = DEFAULT_BODY_LIMIT,
+    options: NestedOptions & { extended?: boolean } = {}
+  ): Promise<Record<string, unknown>> {
+    if (this._bodyParsed) return this._body as Record<string, unknown>;
+    const text = _decoder.decode(await this.rawBody(limit));
+    this._body = options.extended ? parseNested(text, options) : parseFlat(text, options.parameterLimit ?? 1000);
     this._bodyParsed = true;
-    return this._body as Record<string, string>;
+    return this._body as Record<string, unknown>;
   }
 
   async parseText(limit = DEFAULT_BODY_LIMIT): Promise<string> {

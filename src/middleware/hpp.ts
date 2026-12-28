@@ -11,7 +11,7 @@ export interface HppOptions {
   whitelist?: string[];
 
   /**
-   * If true, store the original polluted query values in req.locals.queryPolluted.
+   * If true, reduce repeated query parameters and keep the originals in req.queryPolluted.
    * Default: true
    */
   checkQuery?: boolean;
@@ -42,60 +42,26 @@ export function hpp(options: HppOptions = {}): Handler {
 }
 
 function sanitizeQuery(req: BunRequest, whitelist: Set<string>): void {
-  const polluted: Record<string, string[]> = {};
-  let hasPollution = false;
-
-  // Detect duplicate query parameters
-  const seen = new Map<string, string[]>();
-  const url = req.url;
-  const qIndex = url.indexOf("?");
-  if (qIndex === -1) return;
-
-  const searchStr = url.slice(qIndex + 1);
-  const pairs = searchStr.split("&");
-
-  for (const pair of pairs) {
-    const eqIndex = pair.indexOf("=");
-    const key = eqIndex === -1 ? decodeURIComponent(pair) : decodeURIComponent(pair.slice(0, eqIndex));
-    const value = eqIndex === -1 ? "" : decodeURIComponent(pair.slice(eqIndex + 1));
-
-    if (!seen.has(key)) {
-      seen.set(key, [value]);
-    } else {
-      seen.get(key)!.push(value);
-    }
-  }
-
-  // For each parameter with multiple values, store polluted and keep last
-  for (const [key, values] of seen) {
-    if (values.length > 1 && !whitelist.has(key)) {
-      polluted[key] = values;
-      hasPollution = true;
-      // URLSearchParams.get() already returns the last value, so the default
-      // behavior is safe. We store the full array in queryPolluted for inspection.
-    }
-  }
-
-  if (hasPollution) {
-    req.locals.queryPolluted = polluted;
-  }
+  const polluted = keepLast(req.query, whitelist);
+  if (!polluted) return;
+  req.locals.queryPolluted = polluted;
+  (req as { queryPolluted?: unknown }).queryPolluted = polluted; // where the "hpp" package puts it
 }
 
 function sanitizeBody(req: BunRequest, whitelist: Set<string>): void {
-  const body = req.body as Record<string, unknown>;
-  const polluted: Record<string, unknown[]> = {};
-  let hasPollution = false;
+  const polluted = keepLast(req.body as Record<string, unknown>, whitelist);
+  if (!polluted) return;
+  req.locals.bodyPolluted = polluted;
+  (req as { bodyPolluted?: unknown }).bodyPolluted = polluted;
+}
 
-  for (const [key, value] of Object.entries(body)) {
-    if (Array.isArray(value) && !whitelist.has(key)) {
-      polluted[key] = value;
-      hasPollution = true;
-      // Take last value (Express hpp behavior)
-      body[key] = value[value.length - 1];
-    }
+/** Replace arrays by their last value. Returns the original arrays, or null if there were none. */
+function keepLast(values: Record<string, unknown>, whitelist: Set<string>): Record<string, unknown[]> | null {
+  let polluted: Record<string, unknown[]> | null = null;
+  for (const [name, value] of Object.entries(values)) {
+    if (!Array.isArray(value) || whitelist.has(name)) continue;
+    (polluted ??= {})[name] = value;
+    values[name] = value.at(-1);
   }
-
-  if (hasPollution) {
-    req.locals.bodyPolluted = polluted;
-  }
+  return polluted;
 }
