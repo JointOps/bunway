@@ -1,4 +1,5 @@
-import type { Handler, NextFunction } from "../types";
+import type { NextFunction, Validated, ValidatingHandler } from "../types";
+import { isStandardSchema, issueField, runSchema, type SchemaOutput, type StandardSchema } from "../utils/standard-schema";
 import type { BunRequest } from "../core/request";
 import type { BunResponse } from "../core/response";
 
@@ -31,11 +32,17 @@ export interface FieldRule {
   toNumber?: boolean;
 }
 
+/** Rules per field, or a schema from Zod, Valibot, ArkType or any other Standard Schema library. */
 export interface ValidationSchema {
-  body?: Record<string, FieldRule>;
-  query?: Record<string, FieldRule>;
-  params?: Record<string, FieldRule>;
+  body?: Record<string, FieldRule> | StandardSchema;
+  query?: Record<string, FieldRule> | StandardSchema;
+  params?: Record<string, FieldRule> | StandardSchema;
 }
+
+/** The request types a schema guarantees. Rule objects check values but add no types. */
+export type ValidatedBy<S extends ValidationSchema> = {
+  [Source in keyof S as S[Source] extends StandardSchema<any, any> ? Source : never]: SchemaOutput<S[Source]>;
+} & Validated;
 
 export interface ValidationError {
   field: string;
@@ -189,19 +196,45 @@ function getSourceData(req: BunRequest, source: ValidationSource): Record<string
 
 // --- Middleware Factory ---
 
-export function validate(schema: ValidationSchema, options: ValidationOptions = {}): Handler {
+/**
+ * Check `req.params`, `req.query` and `req.body`. With a schema library, later handlers get
+ * the parsed values, typed when validate() directly follows the path:
+ *
+ * app.post("/users/:id", validate({ body: z.object({ age: z.coerce.number() }) }), (req, res) => {
+ *   req.body.age; // number
+ * });
+ */
+export function validate<const S extends ValidationSchema>(
+  schema: S,
+  options: ValidationOptions = {}
+): ValidatingHandler<ValidatedBy<S>> {
   const statusCode = options.statusCode ?? 422;
   const abortEarly = options.abortEarly ?? false;
   const errorFormatter = options.errorFormatter ?? ((errors: ValidationError[]) => ({ errors }));
 
-  return async (req: BunRequest, res: BunResponse, next: NextFunction) => {
+  const handler = async (req: BunRequest, res: BunResponse, next: NextFunction) => {
     const errors: ValidationError[] = [];
+    const parsed: Partial<Record<ValidationSource, unknown>> = {};
 
     const sources: ValidationSource[] = ["params", "query", "body"];
 
     for (const source of sources) {
       const rules = schema[source];
       if (!rules) continue;
+
+      if (isStandardSchema(rules)) {
+        // A plain copy: some libraries reject objects with a prototype of their own
+        const input = source === "query" ? { ...req.query } : req[source];
+        const result = await runSchema(rules, input);
+        if (result.issues) {
+          errors.push(...result.issues.map((issue) => ({ field: issueField(issue), source, message: issue.message })));
+          if (abortEarly) errors.length = 1;
+        } else {
+          parsed[source] = result.value;
+        }
+        if (abortEarly && errors.length > 0) break;
+        continue;
+      }
 
       const data = getSourceData(req, source);
 
@@ -231,6 +264,8 @@ export function validate(schema: ValidationSchema, options: ValidationOptions = 
       return;
     }
 
+    Object.assign(req, parsed);
     next();
   };
+  return handler as unknown as ValidatingHandler<ValidatedBy<S>>;
 }

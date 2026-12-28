@@ -1,6 +1,6 @@
 import { getPathname, getQueryString } from "../utils/url";
 import { parseFlat, parseNested, Query, type NestedOptions } from "../utils/qs";
-import type { UploadedFile, AuthUser } from "../types";
+import type { UploadedFile, AuthUser, QueryValues } from "../types";
 import type { BunResponse } from "./response";
 import type { Session, SessionData, SessionStore } from "../middleware/session";
 import { negotiateAccept, negotiateSimple, languageMatch, typeIs } from "../utils/content-negotiation";
@@ -80,7 +80,7 @@ function payloadTooLarge(): Error {
   return Object.assign(new Error("Payload Too Large"), { status: 413 });
 }
 
-export class BunRequest {
+export class BunRequest<P = Record<string, string>, B = unknown, Q = QueryValues> {
   private _original: Request;
   private _url: URL | null = null; // Lazy - only parsed when needed
   private _pathname: string; // Pre-computed or extracted
@@ -316,7 +316,7 @@ export class BunRequest {
   }
 
   /** The query parameters. Repeated ones are arrays, and get(), getAll() and has() work too. */
-  get query(): URLSearchParams & Record<string, any> {
+  get query(): Q {
     if (this._queryObj === null) {
       const parser = this._app?.get("query parser");
       const search = this.search.slice(1);
@@ -324,10 +324,10 @@ export class BunRequest {
         typeof parser === "function" ? parser(search) : parser === "extended" ? parseNested(search) : parseFlat(search)
       );
     }
-    return this._queryObj as unknown as URLSearchParams & Record<string, any>;
+    return this._queryObj as Q;
   }
 
-  set query(value: Record<string, unknown>) {
+  set query(value: any) {
     this._queryObj = value instanceof Query ? value : new Query(value);
   }
 
@@ -336,19 +336,19 @@ export class BunRequest {
   }
 
   /** Decoded values. A `*name` wildcard gives an array of segments. */
-  get params(): Record<string, string> {
-    return this._params;
+  get params(): P {
+    return this._params as P;
   }
 
-  set params(value: Record<string, string | string[]>) {
-    this._params = value as Record<string, string>;
+  set params(value: any) {
+    this._params = value;
   }
 
-  get body(): unknown {
-    return this._body;
+  get body(): B {
+    return this._body as B;
   }
 
-  set body(value: unknown) {
+  set body(value: any) {
     this._body = value;
     this._bodyParsed = true;
   }
@@ -532,7 +532,7 @@ export class BunRequest {
       const bodyVal = (this._body as Record<string, unknown>)[name];
       if (bodyVal !== undefined && bodyVal !== null) return String(bodyVal);
     }
-    return this.query.get(name) ?? undefined;
+    return (this.query as QueryValues).get(name) ?? undefined;
   }
 
   get(header: string): string | undefined {

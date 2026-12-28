@@ -6,7 +6,9 @@ import type {
   Handler,
   HandlerArgument,
   ErrorHandler,
+  QueryValues,
   RouteDefinition,
+  RouteMethod,
   RoutePath,
   RouterOptions,
   WebSocketHandlers,
@@ -17,6 +19,7 @@ import { FastMatcher, type MatchResult } from "./fast-matcher";
 import { getPathname } from "../utils/url";
 import { compilePath, compilePrefix, decodeParams, readParams, regexKeys, type Params, type PrefixMatch } from "./path-pattern";
 import { Route } from "./route";
+import type { RouteParams } from "./route-params";
 
 /** Middleware or a mounted router, as registered with use(). */
 interface Layer {
@@ -119,7 +122,8 @@ export class Router {
     return this;
   }
 
-  private addRoutes(methods: string[], path: RoutePath, args: HandlerArgument[]): this {
+  /** Internal: register one or more paths for the given methods. */
+  _addRoutes(methods: string[], path: RoutePath, args: HandlerArgument[]): this {
     const { handlers, errorHandlers } = sortHandlers("A route", args);
     for (const one of (Array.isArray(path) ? path : [path])) {
       const order = this.order++;
@@ -142,45 +146,25 @@ export class Router {
     return this;
   }
 
-  get(path: RoutePath, ...handlers: HandlerArgument[]): this {
-    return this.addRoutes(["GET"], path, handlers);
-  }
+  // Assigned to the prototype below the class
+  declare get: RouteMethod<this>;
+  declare post: RouteMethod<this>;
+  declare put: RouteMethod<this>;
+  declare delete: RouteMethod<this>;
+  declare patch: RouteMethod<this>;
+  declare options: RouteMethod<this>;
+  declare head: RouteMethod<this>;
+  declare all: RouteMethod<this>;
 
-  post(path: RoutePath, ...handlers: HandlerArgument[]): this {
-    return this.addRoutes(["POST"], path, handlers);
-  }
-
-  put(path: RoutePath, ...handlers: HandlerArgument[]): this {
-    return this.addRoutes(["PUT"], path, handlers);
-  }
-
-  delete(path: RoutePath, ...handlers: HandlerArgument[]): this {
-    return this.addRoutes(["DELETE"], path, handlers);
-  }
-
-  patch(path: RoutePath, ...handlers: HandlerArgument[]): this {
-    return this.addRoutes(["PATCH"], path, handlers);
-  }
-
-  options(path: RoutePath, ...handlers: HandlerArgument[]): this {
-    return this.addRoutes(["OPTIONS"], path, handlers);
-  }
-
-  head(path: RoutePath, ...handlers: HandlerArgument[]): this {
-    return this.addRoutes(["HEAD"], path, handlers);
-  }
-
-  all(path: RoutePath, ...handlers: HandlerArgument[]): this {
-    return this.addRoutes(METHODS, path, handlers);
-  }
-
-  route(path: RoutePath): Route {
+  route<const P extends RoutePath>(path: P): Route<RouteParams<P>> {
     return new Route(path, this);
   }
 
-  use(...handlers: Array<HandlerArgument | Router>): this;
-  use(path: RoutePath, ...handlers: Array<HandlerArgument | Router>): this;
-  use(...args: unknown[]): this {
+  use(...handlers: Array<HandlerArgument<Record<string, string>, unknown, QueryValues> | Router>): this;
+  use(...handlers: ErrorHandler[]): this;
+  use(path: RoutePath, ...handlers: Array<HandlerArgument<Record<string, string>, unknown, QueryValues> | Router>): this;
+  use(path: RoutePath, ...handlers: ErrorHandler[]): this;
+  use(...args: any[]): this {
     const first = args[0];
     const hasPath = isPath(first) || (Array.isArray(first) && first.every(isPath));
     const paths = (hasPath ? [first].flat() : [null]) as Array<string | RegExp | null>;
@@ -802,6 +786,13 @@ export class Router {
     }
     return this.answer(res, status, JSON.stringify({ error: publicMessage(err, status) }));
   }
+}
+
+for (const method of ["get", "post", "put", "delete", "patch", "options", "head", "all"] as const) {
+  const methods = method === "all" ? METHODS : [method.toUpperCase()];
+  Router.prototype[method] = function (this: Router, path: RoutePath, ...handlers: HandlerArgument[]) {
+    return this._addRoutes(methods, path, handlers);
+  } as RouteMethod<Router>;
 }
 
 interface MergedLayer extends Layer {

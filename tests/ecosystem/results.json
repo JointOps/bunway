@@ -106,9 +106,9 @@
       "bunway": 200
     },
     "urlencoded extended nested": {
-      "same": false,
+      "same": true,
       "express": "200 application/json; charset=utf-8 {\"a\":{\"b\":\"1\"},\"c\":[\"2\",\"3\"]}",
-      "bunway": "200 application/json; charset=utf-8 {\"a[b]\":\"1\",\"c[]\":\"3\"}"
+      "bunway": "200 application/json; charset=utf-8 {\"a\":{\"b\":\"1\"},\"c\":[\"2\",\"3\"]}"
     },
     "body w/o parser": {
       "same": true,
@@ -304,7 +304,7 @@
     },
     "@trpc/server": {
       "express": "PASS",
-      "bunway": "FAIL uncaught req.off is not a function. (In 'req.off(\"aborted\", onAbort)', 'req.off' is undefined)"
+      "bunway": "FAIL assert: q"
     },
     "@apollo/server": {
       "express": "PASS",
@@ -316,7 +316,7 @@
     },
     "express-openapi-validator": {
       "express": "PASS",
-      "bunway": "FAIL assert: valid"
+      "bunway": "PASS"
     },
     "better-auth": {
       "express": "PASS",
@@ -356,7 +356,7 @@
     },
     "req.query.foo (plain object)": {
       "express": "PASS",
-      "bunway": "FAIL assert: keys"
+      "bunway": "PASS"
     }
   }
 }

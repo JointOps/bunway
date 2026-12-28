@@ -1,13 +1,53 @@
 import type { ServerWebSocket } from "bun";
+import type { RouteParams } from "./core/route-params";
 import type { BunRequest } from "./core/request";
 import type { BunResponse } from "./core/response";
 
 export type NextFunction = (err?: unknown) => void;
 
-export type Handler = (req: BunRequest, res: BunResponse, next: NextFunction) => void;
+/** A route or middleware function. The type arguments describe `req.params`, `req.body` and `req.query`. */
+export type Handler<P = Record<string, string>, B = unknown, Q = QueryValues> = (
+  req: BunRequest<P, B, Q>,
+  res: BunResponse,
+  next: NextFunction
+) => void;
+
+/** What `req.query` holds: the parameters, plus the URLSearchParams methods. */
+export type QueryValues = URLSearchParams & Record<string, any>;
 
 /** A handler, or a list of them nested to any depth. */
-export type HandlerArgument = Handler | HandlerArgument[];
+export type HandlerArgument<P = any, B = any, Q = any> = Handler<P, B, Q> | HandlerArgument<P, B, Q>[];
+
+declare const VALIDATED: unique symbol;
+
+/** What a validating middleware guarantees about the request. */
+export interface Validated {
+  params?: unknown;
+  query?: unknown;
+  body?: unknown;
+}
+
+/** Middleware from validate(): handlers after it on the same route see the validated types. */
+export type ValidatingHandler<V extends Validated = Validated> = Handler<any, any, any> & { readonly [VALIDATED]: V };
+
+type Get<V, Key extends string, Fallback> = V extends { readonly [K in Key]: infer Type } ? Type : Fallback;
+
+/** `app.get()`, `router.post()` and so on. The path gives `req.params` its type. */
+export interface RouteMethod<Self> {
+  <const P extends RoutePath, V extends Validated>(
+    path: P,
+    validator: ValidatingHandler<V>,
+    ...handlers: HandlerArgument<Get<V, "params", RouteParams<P>>, Get<V, "body", unknown>, Get<V, "query", QueryValues>>[]
+  ): Self;
+  <const P extends RoutePath>(path: P, ...handlers: HandlerArgument<RouteParams<P>, unknown, QueryValues>[]): Self;
+  (path: RoutePath, ...handlers: HandlerArgument[]): Self;
+}
+
+/** The same for `app.route(path).get()`, where the path is already given. */
+export interface RouteHandlers<P, Self> {
+  (...handlers: HandlerArgument<P, unknown, QueryValues>[]): Self;
+  (...handlers: HandlerArgument[]): Self;
+}
 
 export type RoutePath = string | RegExp | Array<string | RegExp>;
 

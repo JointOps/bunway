@@ -120,7 +120,9 @@ export { passport, passportInitialize, passportSession, passportAuthenticate } f
 export { tokenVault, VaultMemoryStore } from "./middleware/token-vault";
 export type { VaultStore, VaultEntry, TokenVaultOptions, TokenPair, TokenVault } from "./middleware/token-vault";
 
-export type { Handler, ErrorHandler, NextFunction, RouterOptions, ListenOptions, TlsOptions, CookieOptions, SendFileOptions } from "./types";
+export type { RouteParams } from "./core/route-params";
+export type { StandardSchema } from "./utils/standard-schema";
+export type { HandlerArgument, RoutePath, Validated, ValidatingHandler, QueryValues, Handler, ErrorHandler, NextFunction, RouterOptions, ListenOptions, TlsOptions, CookieOptions, SendFileOptions } from "./types";
 export type { RangeResult, RangeSpec } from "./core/request";
 export type { BunWayOptions } from "./core/app";
 export type { HttpErrorOptions } from "./core/errors";

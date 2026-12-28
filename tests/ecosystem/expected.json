@@ -33,6 +33,7 @@
     "static index+range",
     "trailing slash",
     "two routers same prefix",
+    "urlencoded extended nested",
     "use(path array)"
   ],
   "packages": [
@@ -40,6 +41,7 @@
     "connect-timeout",
     "cookie-parser",
     "cors",
+    "express-openapi-validator",
     "express-prom-bundle",
     "express-rate-limit",
     "express-session",
@@ -51,6 +53,7 @@
     "morgan",
     "passport",
     "pino-http",
+    "req.query.foo (plain object)",
     "res.on('finish')",
     "response-time",
     "serve-static",

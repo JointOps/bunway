@@ -2,7 +2,7 @@ import type { Server as BunServer } from "bun";
 import { Router } from "./router";
 import { BunRequest } from "./request";
 import { BunResponse } from "./response";
-import type { Handler, HandlerArgument, RoutePath, ListenOptions, RouterOptions, WebSocketData, BunWayLogger } from "../types";
+import type { Handler, HandlerArgument, RouteMethod, RoutePath, ListenOptions, RouterOptions, WebSocketData, BunWayLogger } from "../types";
 import { BUNWAY_DEFAULT_PORT } from "../types";
 
 export interface BunWayOptions extends RouterOptions {
@@ -104,14 +104,8 @@ export class BunWayApp extends Router {
     return this;
   }
 
-  override get(setting: string): unknown;
-  override get(path: RoutePath, ...handlers: HandlerArgument[]): this;
-  override get(pathOrSetting: RoutePath, ...handlers: HandlerArgument[]): this | unknown {
-    if (handlers.length === 0 && typeof pathOrSetting === "string") {
-      return this.settings[pathOrSetting];
-    }
-    return super.get(pathOrSetting, ...handlers);
-  }
+  /** `app.get(name)` reads a setting, `app.get(path, ...handlers)` adds a route. */
+  declare get: ((setting: string) => any) & RouteMethod<this>;
 
   enable(setting: string): this {
     return this.set(setting, true);
@@ -284,6 +278,12 @@ export class BunWayApp extends Router {
     return result instanceof Response ? result : null;
   }
 }
+
+const addRoute = Router.prototype.get;
+BunWayApp.prototype.get = function (this: BunWayApp, path: RoutePath, ...handlers: HandlerArgument[]) {
+  if (handlers.length === 0 && typeof path === "string") return this.getSettings()[path];
+  return addRoute.call(this, path, ...handlers);
+} as BunWayApp["get"];
 
 export function bunway(options?: BunWayOptions): BunWayApp {
   return new BunWayApp(options);
