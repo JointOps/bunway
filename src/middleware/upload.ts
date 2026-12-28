@@ -5,8 +5,11 @@ import { join } from "path";
 import { unlink, mkdir } from "fs/promises";
 
 export interface UploadLimits {
+  /** Bytes per file. Default: 10 MB. */
   fileSize?: number;
+  /** Default: 10, or the `maxCount` given to array() or fields(). */
   files?: number;
+  /** Default: 100. */
   fields?: number;
   fieldSize?: number;
   fieldNameSize?: number;
@@ -85,9 +88,9 @@ type UploadStrategy =
   | { type: "any" };
 
 const DEFAULT_LIMITS: Required<UploadLimits> = {
-  fileSize: Infinity,
-  files: Infinity,
-  fields: Infinity,
+  fileSize: 10 * 1024 * 1024,
+  files: 10,
+  fields: 100,
   fieldSize: 1024 * 1024,
   fieldNameSize: 100,
   parts: Infinity,
@@ -520,11 +523,16 @@ export function diskStorage(options: DiskStorageOptions = {}): StorageEngine {
 
 function createUploadInstance(opts: UploadOptions = {}): UploadInstance {
   const storage = opts.storage || memoryStorage();
-  const limits = { ...DEFAULT_LIMITS, ...opts.limits };
   const fileFilter = opts.fileFilter;
   const preservePath = opts.preservePath ?? false;
 
   function makeHandler(strategy: UploadStrategy): Handler {
+    const limits = { ...DEFAULT_LIMITS, ...opts.limits };
+    if (opts.limits?.files === undefined) {
+      if (strategy.type === "array") limits.files = strategy.maxCount ?? limits.files;
+      if (strategy.type === "fields") limits.files = strategy.specs.reduce((sum, spec) => sum + spec.maxCount, 0);
+    }
+
     return async (req, res, next) => {
       if (req.isBodyParsed()) {
         next();

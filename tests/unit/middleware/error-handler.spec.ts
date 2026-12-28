@@ -67,9 +67,9 @@ describe("Error Handler Middleware (Unit)", () => {
       expect(res.toResponse().status).toBe(500);
     });
 
-    it("includes error message", async () => {
+    it("includes error message in development", async () => {
       const { req, res } = createReqRes();
-      const handler = errorHandler({ development: false });
+      const handler = errorHandler({ development: true });
       handler(new Error("Something broke"), req, res, () => {});
       const body = await getBody(res);
       expect(body.error).toBe("Something broke");

@@ -8,6 +8,7 @@ type OriginFn = (origin: string | null, req: BunRequest) => string | false;
 type OriginOption = "*" | true | string | RegExp | (string | RegExp)[] | OriginFn;
 
 export interface CorsOptions {
+  /** Allowed origins. Required with `credentials: true`; `true` allows every origin. Default: "*". */
   origin?: OriginOption;
   methods?: string[];
   allowedHeaders?: string[];
@@ -24,7 +25,7 @@ function matchPattern(origin: string, pattern: string | RegExp): boolean {
 
 function resolveOrigin(requestOrigin: string, option: OriginOption, credentials: boolean, req: BunRequest): string | null {
   if (option === "*" || option === undefined) {
-    return credentials ? requestOrigin : "*";
+    return "*";
   }
 
   if (option === true) return requestOrigin;
@@ -63,6 +64,11 @@ export function cors(options: CorsOptions = {}): Handler {
     maxAge = DEFAULT_MAX_AGE,
     preflightContinue = false,
   } = options;
+
+  if (credentials && originOption === "*") {
+    // Any site could then read responses made with the visitor's cookies
+    throw new Error("cors: credentials requires an explicit origin");
+  }
 
   // Pre-compute static header strings
   const methodsStr = methods.join(", ");

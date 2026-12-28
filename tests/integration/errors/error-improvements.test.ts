@@ -102,7 +102,7 @@ describe("error improvements", () => {
       const response = await app.handle(new Request("http://localhost/error"));
       const body = await response.json();
 
-      expect(body.error).toBe("Test error");
+      expect(body.error).toBe("Internal Server Error");
       expect(body.stack).toBeUndefined();
       expect(body.type).toBeUndefined();
     });

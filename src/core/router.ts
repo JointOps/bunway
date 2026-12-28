@@ -12,7 +12,7 @@ import type {
   WebSocketHandlers,
   WebSocketRouteDefinition,
 } from "../types";
-import { isHttpError } from "./errors";
+import { errorStatus, explicitBody, isHttpError, publicMessage } from "./errors";
 import { FastMatcher, type MatchResult } from "./fast-matcher";
 import { getPathname } from "../utils/url";
 import { compilePath, compilePrefix, decodeParams, readParams, regexKeys, type Params, type PrefixMatch } from "./path-pattern";
@@ -789,21 +789,18 @@ export class Router {
       return this.finish(res);
     }
 
+    const env = req.app?.get("env") ?? process.env.NODE_ENV;
+    const status = errorStatus(err) ?? (res.statusCode >= 400 ? res.statusCode : 500);
+    if (status >= 500 && env !== "test") logOf(req).error(describe(err));
+
     if (isHttpError(err)) {
       new Headers(err.headers).forEach((value, name) => res.set(name, value));
       const type = res.get("content-type");
-      return err.body !== undefined
-        ? this.answer(res, err.status, JSON.stringify(err.body))
-        : this.answer(res, err.status, err.message, type ?? "text/plain; charset=utf-8");
+      const body = status >= 500 && env === "production" ? explicitBody(err) : err.body;
+      if (body !== undefined) return this.answer(res, status, JSON.stringify(body));
+      if (err.body === undefined) return this.answer(res, status, err.message, type ?? "text/plain; charset=utf-8");
     }
-
-    const { status, statusCode, expose } = (err ?? {}) as { status?: unknown; statusCode?: unknown; expose?: unknown };
-    const code = [status, statusCode, res.statusCode].find((s): s is number => typeof s === "number" && s >= 400 && s < 600) ?? 500;
-    const env = req.app?.get("env") ?? process.env.NODE_ENV;
-    if (code >= 500 && env !== "test") logOf(req).error(describe(err));
-
-    const message = (expose === true || code < 500) && err instanceof Error ? err.message : "Internal Server Error";
-    return this.answer(res, code, JSON.stringify({ error: message }));
+    return this.answer(res, status, JSON.stringify({ error: publicMessage(err, status) }));
   }
 }
 

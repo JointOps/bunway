@@ -102,7 +102,7 @@ export { serveStatic } from "./middleware/static";
 export { cookieParser, signCookie, unsignCookie } from "./middleware/cookie-parser";
 export { compression } from "./middleware/compression";
 export { helmet } from "./middleware/helmet";
-export { rateLimit } from "./middleware/rate-limit";
+export { rateLimit, type RateLimitStore } from "./middleware/rate-limit";
 export { csrf } from "./middleware/csrf";
 export { session, MemoryStore, FileStore, fromExpressStore } from "./middleware/session";
 export { logger } from "./middleware/logger";

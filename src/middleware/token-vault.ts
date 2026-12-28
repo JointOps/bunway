@@ -45,6 +45,8 @@ export interface TokenVaultOptions {
   refreshExpiresIn: number;  // seconds (e.g. 604800 = 7 days)
   store?: VaultStore;        // defaults to new VaultMemoryStore()
   cookie?: CookieConfig;     // if absent, cookie mode is disabled
+  /** Revoke every token of the login when a used refresh token comes back. Default: true. */
+  revokeOnReuse?: boolean;
   onReuse?: (familyId: string, req?: BunRequest) => Promise<void> | void;
 }
 
@@ -172,6 +174,9 @@ export function tokenVault(options: TokenVaultOptions): TokenVault {
   if (!options.refreshSecret || options.refreshSecret.length < 32) {
     throw new Error("tokenVault: refreshSecret must be at least 32 characters");
   }
+  if (options.accessSecret === options.refreshSecret) {
+    throw new Error("tokenVault: refreshSecret must differ from accessSecret");
+  }
   if (options.cookie !== undefined && !options.cookie.name) {
     throw new Error("tokenVault: cookie.name is required when cookie mode is enabled");
   }
@@ -271,7 +276,9 @@ export function tokenVault(options: TokenVaultOptions): TokenVault {
     const entry = await store.consume(jti);
 
     if (entry === false) {
-      // Token was already consumed — reuse attack
+      // Either the owner or a thief is replaying a used token, and there is no telling
+      // which, so end the login for both
+      if (options.revokeOnReuse !== false) await store.revokeFamily(fid);
       try {
         await onReuse(fid, req);
       } catch {

@@ -1,6 +1,6 @@
 import type { ErrorHandler } from "../types";
 import type { BunRequest } from "../core/request";
-import { isHttpError } from "../core/errors";
+import { errorStatus, explicitBody, isHttpError, publicMessage } from "../core/errors";
 
 export interface ErrorHandlerOptions {
   logger?: (error: unknown, req: BunRequest) => void;
@@ -93,15 +93,24 @@ export function errorHandler(options: ErrorHandlerOptions = {}): ErrorHandler {
       } catch {}
     }
 
+    const status = errorStatus(err) ?? 500;
+    const hidden = !development && status >= 500 && publicMessage(err, status) !== (err as Error)?.message;
+    if (hidden && !logger && !useAppLogger && process.env.NODE_ENV !== "test") {
+      // The client no longer sees the message, so it has to be somewhere
+      (req.app?.getLogger() ?? console).error(err instanceof Error ? err.stack ?? err.message : String(err));
+    }
+    const message = development && err instanceof Error ? err.message : publicMessage(err, status);
+
     if (isHttpError(err)) {
       for (const [key, value] of Object.entries(err.headers)) {
         res.set(key, value);
       }
-      res.status(err.status);
-      if (err.body !== undefined) {
-        res.json(err.body);
+      res.status(status);
+      const body = hidden ? explicitBody(err) : err.body;
+      if (body !== undefined) {
+        res.json(body);
       } else {
-        const response: Record<string, unknown> = { error: err.message };
+        const response: Record<string, unknown> = { error: message };
         if (showRequestInfo || development) {
           response.method = req.method;
           response.path = req.path;
@@ -111,7 +120,6 @@ export function errorHandler(options: ErrorHandlerOptions = {}): ErrorHandler {
       return;
     }
 
-    const message = err instanceof Error ? err.message : "Internal Server Error";
     const stack = shouldIncludeStack && err instanceof Error ? err.stack : undefined;
 
     const response: Record<string, unknown> = {
@@ -133,6 +141,6 @@ export function errorHandler(options: ErrorHandlerOptions = {}): ErrorHandler {
       response.type = err.constructor.name;
     }
 
-    res.status(500).json(response);
+    res.status(status).json(response);
   };
 }

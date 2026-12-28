@@ -1,6 +1,15 @@
 import type { Handler } from "../types";
 
+/** Where hits are counted. Share one between several servers to share the limit. */
+export interface RateLimitStore {
+  /** Add one hit and return the total in the current window, and when that window ends (ms since 1970). */
+  increment(key: string, windowMs: number): Promise<{ count: number; resetAt: number }>;
+  reset?(key: string): Promise<void>;
+}
+
 export interface RateLimitOptions {
+  /** Default: the memory of this process. If the store fails, requests are let through and the error is logged. */
+  store?: RateLimitStore;
   windowMs?: number;
   max?: number;
   message?: string | object;
@@ -53,6 +62,42 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitHandler {
     cleanupInterval.unref();
   }
 
+  const apply = (
+    req: Parameters<Handler>[0],
+    res: Parameters<Handler>[1],
+    next: Parameters<Handler>[2],
+    entry: RateLimitEntry
+  ): void => {
+    const remaining = Math.max(0, max - entry.count);
+    const resetSeconds = Math.ceil((entry.resetTime - Date.now()) / 1000);
+
+    if (headers) {
+      res.set("X-RateLimit-Limit", String(max));
+      res.set("X-RateLimit-Remaining", String(remaining));
+      res.set("X-RateLimit-Reset", String(resetSeconds));
+    }
+
+    if (entry.count > max) {
+      if (onLimitReached) {
+        onLimitReached(req);
+      }
+
+      if (headers) {
+        res.set("Retry-After", String(resetSeconds));
+      }
+
+      res.status(statusCode);
+      if (typeof message === "string") {
+        res.json({ error: message });
+      } else {
+        res.json(message);
+      }
+      return;
+    }
+
+    next();
+  };
+
   const handler: RateLimitHandler = Object.assign(
     (req: Parameters<Handler>[0], res: Parameters<Handler>[1], next: Parameters<Handler>[2]) => {
       // Use req directly — BunRequest structurally satisfies { ip, path, method }
@@ -62,48 +107,25 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitHandler {
       }
 
       const key = defaultKeyGen(req);
+
+      if (options.store) {
+        return options.store.increment(key, windowMs).then(
+          ({ count, resetAt }) => apply(req, res, next, { count, resetTime: resetAt }),
+          (err) => {
+            (req.app?.getLogger() ?? console).error(`rateLimit: store failed, request let through: ${err instanceof Error ? err.message : err}`);
+            next();
+          }
+        );
+      }
+
       const now = Date.now();
-
       let entry = store.get(key);
-
       if (!entry || entry.resetTime <= now) {
-        entry = {
-          count: 0,
-          resetTime: now + windowMs,
-        };
+        entry = { count: 0, resetTime: now + windowMs };
         store.set(key, entry);
       }
-
       entry.count++;
-
-      const remaining = Math.max(0, max - entry.count);
-      const resetSeconds = Math.ceil((entry.resetTime - now) / 1000);
-
-      if (headers) {
-        res.set("X-RateLimit-Limit", String(max));
-        res.set("X-RateLimit-Remaining", String(remaining));
-        res.set("X-RateLimit-Reset", String(resetSeconds));
-      }
-
-      if (entry.count > max) {
-        if (onLimitReached) {
-          onLimitReached(req);
-        }
-
-        if (headers) {
-          res.set("Retry-After", String(resetSeconds));
-        }
-
-        res.status(statusCode);
-        if (typeof message === "string") {
-          res.json({ error: message });
-        } else {
-          res.json(message);
-        }
-        return;
-      }
-
-      next();
+      apply(req, res, next, entry);
     },
     {
       reset: () => {

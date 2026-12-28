@@ -136,6 +136,25 @@ function hashSession(data: SessionData): string {
 export class MemoryStore implements SessionStore {
   private sessions = new Map<string, { data: SessionData; expires?: number; ttl?: number }>();
 
+  constructor() {
+    // Visitors who never return would otherwise stay in memory for good. The timer holds
+    // the store weakly and stops once the store is gone.
+    const store = new WeakRef(this);
+    const timer = setInterval(() => {
+      const live = store.deref();
+      if (live) live.sweep();
+      else clearInterval(timer);
+    }, 60_000);
+    timer.unref();
+  }
+
+  private sweep(): void {
+    const now = Date.now();
+    for (const [sid, entry] of this.sessions) {
+      if (entry.expires && now > entry.expires) this.sessions.delete(sid);
+    }
+  }
+
   async get(sid: string): Promise<SessionData | null> {
     const entry = this.sessions.get(sid);
     if (!entry) return null;

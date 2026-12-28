@@ -149,7 +149,7 @@ describe("cors middleware", () => {
 
   it("sets credentials header when enabled", async () => {
     const app = bunway();
-    app.use(cors({ credentials: true }));
+    app.use(cors({ origin: true, credentials: true }));
     app.get("/test", (req, res) => res.json({ ok: true }));
 
     const response = await app.handle(
