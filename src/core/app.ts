@@ -2,7 +2,7 @@ import type { Server as BunServer } from "bun";
 import { Router } from "./router";
 import { BunRequest } from "./request";
 import { BunResponse } from "./response";
-import type { Handler, ListenOptions, RouterOptions, WebSocketData, BunWayLogger } from "../types";
+import type { Handler, HandlerArgument, RoutePath, ListenOptions, RouterOptions, WebSocketData, BunWayLogger } from "../types";
 import { BUNWAY_DEFAULT_PORT } from "../types";
 
 export interface BunWayOptions extends RouterOptions {
@@ -57,7 +57,7 @@ export class BunWayApp extends Router {
   constructor(options?: BunWayOptions) {
     super(options);
     if (options?.settings) {
-      Object.assign(this.settings, options.settings);
+      for (const [name, value] of Object.entries(options.settings)) this.set(name, value);
     }
 
     // Set up direct app context injection (avoids middleware overhead)
@@ -69,7 +69,6 @@ export class BunWayApp extends Router {
         req.setRes(res);
         res.setApp(self);
         res.setReq(req);
-        res.setAcceptHeader(req.get("accept"));
       },
     });
   }
@@ -100,30 +99,26 @@ export class BunWayApp extends Router {
 
   set(setting: string, value: unknown): this {
     this.settings[setting] = value;
-    if (setting === "strict routing") {
-      this.routerOptions.strict = value === true;
-      this.fastMatcher.setStrict(value === true);
-    }
+    if (setting === "strict routing") this.setPathOptions({ strict: value === true });
+    if (setting === "case sensitive routing") this.setPathOptions({ caseSensitive: value === true });
     return this;
   }
 
   override get(setting: string): unknown;
-  override get(path: string | RegExp, ...handlers: Handler[]): this;
-  override get(pathOrSetting: string | RegExp, ...handlers: Handler[]): this | unknown {
+  override get(path: RoutePath, ...handlers: HandlerArgument[]): this;
+  override get(pathOrSetting: RoutePath, ...handlers: HandlerArgument[]): this | unknown {
     if (handlers.length === 0 && typeof pathOrSetting === "string") {
       return this.settings[pathOrSetting];
     }
-    return super.get(pathOrSetting as string | RegExp, ...handlers);
+    return super.get(pathOrSetting, ...handlers);
   }
 
   enable(setting: string): this {
-    this.settings[setting] = true;
-    return this;
+    return this.set(setting, true);
   }
 
   disable(setting: string): this {
-    this.settings[setting] = false;
-    return this;
+    return this.set(setting, false);
   }
 
   enabled(setting: string): boolean {
@@ -186,7 +181,7 @@ export class BunWayApp extends Router {
     const server = Bun.serve<WebSocketData>({
       port,
       hostname,
-      fetch: async (req: Request, server: BunServer<WebSocketData>) => {
+      fetch: (req: Request, server: BunServer<WebSocketData>) => {
         if (req.headers.get("upgrade")?.toLowerCase() === "websocket") {
           return self.handleWebSocketUpgrade(req, server);
         }
@@ -218,7 +213,12 @@ export class BunWayApp extends Router {
 
   private async handleWebSocketUpgrade(req: Request, server: BunServer<WebSocketData>): Promise<Response | undefined> {
     const pathname = new URL(req.url).pathname;
-    const matched = this.matchWebSocketRoute(pathname);
+    let matched: ReturnType<typeof this.matchWebSocketRoute>;
+    try {
+      matched = this.matchWebSocketRoute(pathname);
+    } catch {
+      return new Response("Bad Request", { status: 400 }); // malformed escape in a parameter
+    }
 
     if (!matched) {
       return new Response("WebSocket route not found", { status: 404 });
@@ -244,7 +244,7 @@ export class BunWayApp extends Router {
 
     try {
       for (const guard of [...guards, { handlers: route.middlewares, pathname, params: {} }]) {
-        (bunReq as any)._pathname = guard.pathname;
+        bunReq.pathname = guard.pathname;
         bunReq.params = { ...params, ...guard.params };
         const rejected = await this.runUpgradePipeline(guard.handlers, bunReq, res);
         if (rejected) return rejected;
@@ -254,7 +254,7 @@ export class BunWayApp extends Router {
       // Middleware rejected the upgrade
       return new Response("Upgrade rejected", { status: 403 });
     }
-    (bunReq as any)._pathname = pathname;
+    bunReq.pathname = pathname;
     bunReq.params = params;
 
     if (res.isSent()) {
@@ -266,7 +266,7 @@ export class BunWayApp extends Router {
     const upgraded = server.upgrade(req, {
       data: {
         routePath: route.path,
-        params,
+        params: bunReq.params,
         handlers: route.handlers,
         req: bunReq,
       },
@@ -280,7 +280,7 @@ export class BunWayApp extends Router {
   }
 
   private async runUpgradePipeline(pipeline: Handler[], req: BunRequest, res: BunResponse): Promise<Response | null> {
-    const result = await this.runPipeline(pipeline, req, res, true);
+    const result = await this.runPipeline(pipeline, req, res);
     return result instanceof Response ? result : null;
   }
 }

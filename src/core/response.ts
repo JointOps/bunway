@@ -1,5 +1,7 @@
-import type { CookieOptions, SendFileOptions } from "../types";
+import type { BunWayLogger, CookieOptions, SendFileOptions } from "../types";
 import type { BunRequest } from "./request";
+import { NodeResponse, type HeaderValue } from "./node-compat";
+import { STATUS_CODES } from "node:http";
 import { existsSync, statSync } from "fs";
 import { join, extname, basename, resolve, relative, isAbsolute } from "path";
 import { hasDotSegment, isInside } from "../utils/path";
@@ -31,6 +33,7 @@ function assertCookieAttribute(name: string, value: string | undefined): void {
 
 export interface AppContext {
   get(setting: string): unknown;
+  getLogger?(): BunWayLogger;
   getEngine(ext: string): ((path: string, options: Record<string, unknown>, callback: (err: Error | null, html?: string) => void) => void) | undefined;
   locals: Record<string, unknown>;
 }
@@ -39,7 +42,7 @@ export type FormatHandlers = {
   [contentType: string]: (() => void) | undefined;
 };
 
-export class BunResponse {
+export class BunResponse extends NodeResponse {
   private _statusCode = 200;
   private _headersMap: Map<string, string> | null = null;
   private _multiHeaders: Map<string, string[]> | null = null;
@@ -60,7 +63,6 @@ export class BunResponse {
   private _streaming = false;
   private _streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
   private _streamPromise: Promise<ReadableStream<Uint8Array>> | null = null;
-  private _headersFlushed = false;
 
   locals: Record<string, unknown> = {};
 
@@ -70,16 +72,64 @@ export class BunResponse {
 
   private set _sent(value: boolean) {
     this._isSent = value;
-    if (value && this._sentListener) {
-      const listener = this._sentListener;
-      this._sentListener = null;
-      listener();
-    }
+    if (!value) return;
+    this.wakeRouter();
+    this.announceEnd();
   }
 
-  /** Internal: call `listener` once, when the response is sent. */
+  /** Internal: call `listener` once, when the response is sent or its stream starts. */
   _onSent(listener: () => void): void {
     this._sentListener = listener;
+  }
+
+  private wakeRouter(): void {
+    const listener = this._sentListener;
+    this._sentListener = null;
+    listener?.();
+  }
+
+  protected isEnded(): boolean {
+    return this._isSent;
+  }
+
+  protected closeSignal(): AbortSignal | undefined {
+    return this._req?.signal;
+  }
+
+  /**
+   * True once a response has been sent, in which case the caller must do nothing: the
+   * first response wins. Express throws here, which takes the process down when it
+   * happens in a callback.
+   */
+  private alreadySent(): boolean {
+    if (!this._isSent) return false;
+    const env = this._app?.get("env");
+    if (this._app && env !== "production" && env !== "test") {
+      const path = this._req?.originalUrl.split("?")[0];
+      (this._app.getLogger?.() ?? console).warn(`Response already sent for ${this._req?.method} ${path}`);
+    }
+    return true;
+  }
+
+  /** Complete the response. Goes through end(), which middleware such as express-session wraps. */
+  private complete(body: ResponseBody): void {
+    if (body instanceof Blob) {
+      this.beforeHeaders();
+      this._body = body;
+      this._sent = true;
+      return;
+    }
+    this.end(body ?? undefined);
+  }
+
+  /** The "on-headers" package replaces writeHead() to add headers at the last moment. */
+  private beforeHeaders(): void {
+    if (Object.hasOwn(this, "writeHead")) this.writeHead(this._statusCode);
+  }
+
+  /** Node compat: called by middleware that needs the headers to be final. */
+  _implicitHeader(): void {
+    this.writeHead(this._statusCode);
   }
 
   private headersMap(): Map<string, string> {
@@ -96,7 +146,7 @@ export class BunResponse {
     return name.toLowerCase();
   }
 
-  private hasHeader(name: string): boolean {
+  hasHeader(name: string): boolean {
     const key = this.headerKey(name);
     return (this._headersMap?.has(key) ?? false) || (this._multiHeaders?.has(key) ?? false);
   }
@@ -145,52 +195,91 @@ export class BunResponse {
     return this._statusCode;
   }
 
+  set statusCode(code: number) {
+    if (!this.headersSent) this._statusCode = code;
+  }
+
   get headersSent(): boolean {
-    return this._sent || this._headersFlushed;
+    return this._sent || this._streaming;
+  }
+
+  /** Node compat: true once the response is complete. */
+  get finished(): boolean {
+    return this._sent;
+  }
+
+  get writableEnded(): boolean {
+    return this._sent;
   }
 
   status(code: number): this {
-    this._statusCode = code;
+    this.statusCode = code;
     return this;
   }
 
-  set(name: string | Record<string, string>, value?: string): this {
+  set(name: string | Record<string, HeaderValue>, value?: HeaderValue): this {
     if (typeof name === "object") {
-      for (const [k, v] of Object.entries(name)) {
-        this.headersMap().set(this.headerKey(k), v);
-      }
+      for (const [k, v] of Object.entries(name)) this.setHeader(k, v);
     } else {
-      this.headersMap().set(this.headerKey(name), value!);
+      this.setHeader(name, value!);
     }
     return this;
   }
 
-  header(name: string | Record<string, string>, value?: string): this {
+  header(name: string | Record<string, HeaderValue>, value?: HeaderValue): this {
     return this.set(name as string, value!);
   }
 
   get(name: string): string | undefined {
+    const value = this.getHeader(name);
+    return Array.isArray(value) ? value.join(", ") : value;
+  }
+
+  /** Node compat: several Set-Cookie headers come back as an array. */
+  getHeader(name: string): string | string[] | undefined {
     const key = this.headerKey(name);
-    const multi = this._multiHeaders?.get(key);
     const single = this._headersMap?.get(key);
-    if (single !== undefined && multi !== undefined) return [single, ...multi].join(", ");
-    if (multi !== undefined) return multi.join(", ");
+    const multi = this._multiHeaders?.get(key);
+    if (multi) {
+      const all = single === undefined ? [...multi] : [single, ...multi];
+      return key === "set-cookie" ? all : all.join(", ");
+    }
+    if (single === undefined && key === "content-length" && this._sent && typeof this._body === "string") {
+      return String(Buffer.byteLength(this._body)); // access logs read it on "finish"
+    }
     return single;
   }
 
-  getHeader(name: string): string | undefined {
-    return this.get(name);
+  setHeader(name: string, value: HeaderValue): this {
+    const key = this.headerKey(name);
+    this._multiHeaders?.delete(key);
+    if (Array.isArray(value)) {
+      this._headersMap?.delete(key);
+      this.multiHeaders().set(key, value.map(String));
+    } else {
+      this.headersMap().set(key, String(value));
+    }
+    return this;
   }
 
-  append(name: string, value: string): this {
-    const lower = this.headerKey(name);
+  removeHeader(name: string): void {
+    const key = this.headerKey(name);
+    this._headersMap?.delete(key);
+    this._multiHeaders?.delete(key);
+  }
+
+  getHeaderNames(): string[] {
+    return [...new Set([...(this._headersMap?.keys() ?? []), ...(this._multiHeaders?.keys() ?? [])])];
+  }
+
+  appendHeader(name: string, value: string | readonly string[]): this {
+    return this.append(name, value);
+  }
+
+  append(name: string, value: string | readonly string[]): this {
+    const key = this.headerKey(name);
     const map = this.multiHeaders();
-    const existing = map.get(lower);
-    if (existing) {
-      existing.push(value);
-    } else {
-      map.set(lower, [value]);
-    }
+    map.set(key, (map.get(key) ?? []).concat(value));
     return this;
   }
 
@@ -252,14 +341,19 @@ export class BunResponse {
   }
 
   json(data: unknown): this {
+    if (this.alreadySent()) return this;
     const spaces = this._app?.get("json spaces") as number | undefined;
-    this.headersMap().set("content-type", "application/json");
-    this._body = spaces ? JSON.stringify(data, null, spaces) : JSON.stringify(data);
-    this._sent = true;
+    // Keep a type the handler chose, such as "application/problem+json"
+    const type = this._headersMap?.get("content-type");
+    if (!type?.includes("json") || type === "application/json") {
+      this.headersMap().set("content-type", "application/json; charset=utf-8");
+    }
+    this.complete(spaces ? JSON.stringify(data, null, spaces) : JSON.stringify(data));
     return this;
   }
 
   jsonp(data: unknown): void {
+    if (this.alreadySent()) return;
     const callbackName = (this._app?.get("jsonp callback name") as string) ?? "callback";
 
     const spaces = this._app?.get("json spaces") as number | undefined;
@@ -277,7 +371,7 @@ export class BunResponse {
 
     if (!this.hasHeader("Content-Type")) {
       this.headersMap().set("x-content-type-options", "nosniff");
-      this.headersMap().set("content-type", "application/json");
+      this.headersMap().set("content-type", "application/json; charset=utf-8");
     }
 
     if (typeof callback === "string" && callback.length !== 0) {
@@ -299,15 +393,14 @@ export class BunResponse {
       }
     }
 
-    this._body = body ?? "";
-    this._sent = true;
+    this.complete(body ?? "");
   }
 
   send(body?: unknown): this {
+    if (this.alreadySent()) return this;
     // Express auto-detection: object → json(), string → text/html, Buffer/Uint8Array → octet-stream
     if (body === undefined || body === null) {
-      this._body = "";
-      this._sent = true;
+      this.complete("");
       return this;
     }
 
@@ -323,68 +416,40 @@ export class BunResponse {
         // Express sets text/html for strings
         this.headersMap().set("content-type", "text/html; charset=utf-8");
       }
-      this._body = body;
     } else if (body instanceof Uint8Array || body instanceof ArrayBuffer) {
       if (!this.hasHeader("Content-Type")) {
         this.headersMap().set("content-type", "application/octet-stream");
       }
       const len = body instanceof Uint8Array ? body.byteLength : body.byteLength;
       this.headersMap().set("content-length", String(len));
-      this._body = body;
-    } else {
-      this._body = body as ResponseBody;
     }
 
-    this._sent = true;
+    this.complete(body as ResponseBody);
     return this;
   }
 
   text(data: string): void {
+    if (this.alreadySent()) return;
     this.headersMap().set("content-type", "text/plain");
-    this._body = data;
-    this._sent = true;
+    this.complete(data);
   }
 
   html(data: string): void {
+    if (this.alreadySent()) return;
     this.headersMap().set("content-type", "text/html");
-    this._body = data;
-    this._sent = true;
+    this.complete(data);
   }
 
   sendStatus(code: number): void {
-    const STATUS_TEXTS: Record<number, string> = {
-      100: "Continue",
-      101: "Switching Protocols",
-      200: "OK",
-      201: "Created",
-      202: "Accepted",
-      204: "No Content",
-      301: "Moved Permanently",
-      302: "Found",
-      304: "Not Modified",
-      400: "Bad Request",
-      401: "Unauthorized",
-      403: "Forbidden",
-      404: "Not Found",
-      405: "Method Not Allowed",
-      408: "Request Timeout",
-      409: "Conflict",
-      410: "Gone",
-      422: "Unprocessable Entity",
-      429: "Too Many Requests",
-      500: "Internal Server Error",
-      502: "Bad Gateway",
-      503: "Service Unavailable",
-      504: "Gateway Timeout",
-    };
+    if (this.alreadySent()) return;
     this._statusCode = code;
     this.headersMap().set("content-type", "text/plain; charset=utf-8");
-    this._body = STATUS_TEXTS[code] ?? String(code);
-    this._sent = true;
+    this.complete(STATUS_CODES[code] ?? String(code));
   }
 
   format(handlers: FormatHandlers): void {
-    const accept = this._acceptHeader || "*/*";
+    if (this.alreadySent()) return;
+    const accept = this._acceptHeader ?? this._req?.get("accept") ?? "*/*";
     const types = Object.keys(handlers).filter((k) => k !== "default");
 
     // Map short types to full MIME types
@@ -433,11 +498,11 @@ export class BunResponse {
 
     // No acceptable format found
     this._statusCode = 406;
-    this._body = "Not Acceptable";
-    this._sent = true;
+    this.complete("Not Acceptable");
   }
 
   redirect(urlOrStatus: string | number, url?: string): void {
+    if (this.alreadySent()) return;
     if (typeof urlOrStatus === "number" && url) {
       this._statusCode = urlOrStatus;
       this.headersMap().set("location", url);
@@ -445,8 +510,7 @@ export class BunResponse {
       this._statusCode = 302;
       this.headersMap().set("location", urlOrStatus);
     }
-    this._body = null;
-    this._sent = true;
+    this.complete(null);
   }
 
   cookie(name: string, value: string | Record<string, unknown>, options: CookieOptions = {}): this {
@@ -515,6 +579,7 @@ export class BunResponse {
     optionsOrCallback?: SendFileOptions | ((err?: Error) => void),
     maybeCallback?: (err?: Error) => void
   ): Promise<void> {
+    if (this.alreadySent()) return;
     let options: SendFileOptions = {};
     let callback: ((err?: Error) => void) | undefined;
 
@@ -634,8 +699,7 @@ export class BunResponse {
                 this._statusCode = 206;
                 this.headersMap().set("content-range", `bytes ${start}-${end}/${fileSize}`);
                 this.headersMap().set("content-length", String(end - start + 1));
-                this._body = await file.slice(start, end + 1).arrayBuffer();
-                this._sent = true;
+                this.complete(await file.slice(start, end + 1).arrayBuffer());
                 if (callback) callback();
                 return;
               }
@@ -643,8 +707,7 @@ export class BunResponse {
               // Unsatisfiable range
               this._statusCode = 416;
               this.headersMap().set("content-range", `bytes */${fileSize}`);
-              this._body = null;
-              this._sent = true;
+              this.complete(null);
               if (callback) callback();
               return;
             }
@@ -655,8 +718,7 @@ export class BunResponse {
       // No range or non-bytes range — send full file
       this.headersMap().set("content-length", String(fileSize));
       const file = Bun.file(fullPath);
-      this._body = await file.arrayBuffer();
-      this._sent = true;
+      this.complete(await file.arrayBuffer());
       if (callback) callback();
     } catch (err) {
       if (callback) {
@@ -700,29 +762,29 @@ export class BunResponse {
   }
 
   ok(data?: unknown): void {
+    if (this.alreadySent()) return;
     this._statusCode = 200;
     if (data !== undefined) {
       this.json(data);
     } else {
-      this._body = "";
-      this._sent = true;
+      this.complete("");
     }
   }
 
   created(data?: unknown): void {
+    if (this.alreadySent()) return;
     this._statusCode = 201;
     if (data !== undefined) {
       this.json(data);
     } else {
-      this._body = "";
-      this._sent = true;
+      this.complete("");
     }
   }
 
   noContent(): void {
+    if (this.alreadySent()) return;
     this._statusCode = 204;
-    this._body = null;
-    this._sent = true;
+    this.complete(null);
   }
 
   badRequest(message = "Bad Request"): void {
@@ -752,6 +814,7 @@ export class BunResponse {
   private _initStream(): void {
     if (this._streaming) return;
 
+    this.beforeHeaders();
     this._streaming = true;
 
     // Create the stream with a stored controller
@@ -761,10 +824,15 @@ export class BunResponse {
       start(controller) {
         self._streamController = controller;
       },
+      cancel() {
+        self._streamController = null;
+        self.announceClose();
+      },
     });
 
     // Store the stream directly as a resolved promise
     this._streamPromise = Promise.resolve(stream);
+    this.wakeRouter(); // the client gets the headers now, and chunks as they are written
   }
 
   /**
@@ -780,9 +848,7 @@ export class BunResponse {
    * });
    */
   write(chunk: string | Uint8Array | ArrayBuffer): boolean {
-    if (this._sent && !this._streaming) {
-      return false;
-    }
+    if (this.alreadySent()) return false;
 
     this._initStream();
 
@@ -792,7 +858,7 @@ export class BunResponse {
 
     let data: Uint8Array;
     if (typeof chunk === "string") {
-      data = new TextEncoder().encode(chunk);
+      data = Buffer.from(chunk);
     } else if (chunk instanceof ArrayBuffer) {
       data = new Uint8Array(chunk);
     } else {
@@ -822,34 +888,26 @@ export class BunResponse {
       encoding = undefined;
     }
 
-    if (this._sent && !this._streaming) {
+    if (this._sent) {
       if (callback) callback();
       return;
     }
 
-    if (this._streaming && this._streamController) {
+    if (this._streaming) {
       // Write final chunk if provided
       if (chunk !== undefined) {
         this.write(chunk);
       }
       // Close the stream
       try {
-        this._streamController.close();
+        this._streamController?.close();
       } catch {
         // Stream may already be closed
       }
       this._sent = true;
     } else {
-      // Non-streaming mode - just set the body and mark as sent
-      if (chunk !== undefined) {
-        if (typeof chunk === "string") {
-          this._body = chunk;
-        } else if (chunk instanceof ArrayBuffer) {
-          this._body = chunk;
-        } else {
-          this._body = chunk;
-        }
-      }
+      this.beforeHeaders();
+      this._body = chunk ?? null;
       this._sent = true;
     }
 
@@ -861,9 +919,18 @@ export class BunResponse {
    * Useful for SSE or when you want headers sent before body.
    */
   flushHeaders(): void {
-    this._headersFlushed = true;
-    // In streaming mode, headers are flushed when the response is created
-    // This flag indicates headers should be sent immediately
+    if (!this._sent) this._initStream();
+  }
+
+  /** Internal: break off a stream that cannot be completed, so the client sees an error. */
+  _abort(reason: unknown): void {
+    try {
+      this._streamController?.error(reason);
+    } catch {
+      // already closed
+    }
+    this._streamController = null;
+    this._sent = true;
   }
 
   /**
@@ -894,6 +961,15 @@ export class BunResponse {
       if (etagSetting !== false) {
         this.headersMap().set("etag", generateBodyETag(body));
       }
+    }
+
+    // The client's copy is still good, so send the headers alone
+    if (this._statusCode === 200 && this._req?.fresh) {
+      this._statusCode = 304;
+      this.removeHeader("content-type");
+      this.removeHeader("content-length");
+      this.removeHeader("transfer-encoding");
+      body = null;
     }
 
     if (
@@ -930,6 +1006,7 @@ export class BunResponse {
 
     return new Response(body, {
       status: this._statusCode,
+      statusText: this.customReason(),
       headers: this.toHeaders(),
     });
   }
@@ -945,6 +1022,7 @@ export class BunResponse {
     const stream = await this._streamPromise;
     return new Response(stream, {
       status: this._statusCode,
+      statusText: this.customReason(),
       headers: this.toHeaders(),
     });
   }
@@ -1039,8 +1117,7 @@ export class BunResponse {
 
         if (html) {
           this.headersMap().set("content-type", "text/html");
-          this._body = html;
-          this._sent = true;
+          this.complete(html);
         }
 
         if (callback) {

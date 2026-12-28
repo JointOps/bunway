@@ -51,6 +51,8 @@ export interface StaticOptions {
   lastModified?: boolean;
   fallthrough?: boolean;
   extensions?: string[];
+  /** Redirect a directory to its path with a trailing slash. Default: true. */
+  redirect?: boolean;
   statCacheTtl?: number; // milliseconds, default 5000 (5s). Set 0 to disable.
 }
 
@@ -64,6 +66,7 @@ export function serveStatic(root: string, options: StaticOptions = {}): Handler 
     lastModified = true,
     fallthrough = true,
     extensions = [],
+    redirect = true,
     statCacheTtl = 5000,
   } = options;
 
@@ -203,6 +206,14 @@ export function serveStatic(root: string, options: StaticOptions = {}): Handler 
       stat = statSync(filePath) as Stats;
 
       if (stat.isDirectory()) {
+        const [path = "/", query] = req.originalUrl.split("?");
+        const hidden = dotfiles !== "allow" && hasDotSegment(relative(rootPath, filePath));
+        if (redirect && !path.endsWith("/") && !hidden) {
+          // One leading slash only: "//host/" would send the visitor to another site
+          res.redirect(301, path.replace(/^[/\\]+/, "/") + "/" + (query === undefined ? "" : "?" + query));
+          return;
+        }
+
         for (const indexFile of indexFiles) {
           const indexPath = join(filePath, indexFile);
           if (existsSync(indexPath)) {

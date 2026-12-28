@@ -9,6 +9,9 @@ import { describe, expect, it, beforeEach } from "bun:test";
 import { Router } from "../../../src/core/router";
 import { createOrderTracker } from "../../utils/test-helpers";
 
+const layersOf = (router: Router) =>
+  (router as unknown as { layers: { path: unknown; handlers: unknown[]; router?: Router }[] }).layers;
+
 describe("Router (Unit)", () => {
   let router: Router;
 
@@ -203,7 +206,7 @@ describe("Router (Unit)", () => {
       const middleware = () => {};
       router.use(middleware);
 
-      const middlewares = (router as unknown as { middlewares: unknown[] }).middlewares;
+      const middlewares = layersOf(router).flatMap((l) => l.handlers);
       expect(middlewares.length).toBe(1);
       expect(middlewares[0]).toBe(middleware);
     });
@@ -217,14 +220,14 @@ describe("Router (Unit)", () => {
       router.use(m2);
       router.use(m3);
 
-      const middlewares = (router as unknown as { middlewares: unknown[] }).middlewares;
+      const middlewares = layersOf(router).flatMap((l) => l.handlers);
       expect(middlewares.length).toBe(3);
     });
 
     it("should register path-based middleware", () => {
       router.use("/api", () => {});
 
-      const prefixMiddlewares = (router as unknown as { prefixMiddlewares: unknown[] }).prefixMiddlewares;
+      const prefixMiddlewares = layersOf(router).filter((l) => l.path === "/api");
       expect(prefixMiddlewares.length).toBe(1);
     });
 
@@ -245,9 +248,9 @@ describe("Router (Unit)", () => {
 
       router.use("/api", subRouter);
 
-      const children = (router as unknown as { children: { prefix: string; router: Router }[] }).children;
+      const children = layersOf(router).filter((l) => l.router);
       expect(children.length).toBe(1);
-      expect(children[0].prefix).toBe("/api");
+      expect(children[0].path).toBe("/api");
       expect(children[0].router).toBe(subRouter);
     });
 
@@ -261,9 +264,9 @@ describe("Router (Unit)", () => {
       v1Router.use("/users", usersRouter);
       router.use("/api/v1", v1Router);
 
-      const children = (router as unknown as { children: { prefix: string; router: Router }[] }).children;
+      const children = layersOf(router).filter((l) => l.router);
       expect(children.length).toBe(1);
-      expect(children[0].prefix).toBe("/api/v1");
+      expect(children[0].path).toBe("/api/v1");
     });
   });
 
@@ -300,9 +303,9 @@ describe("Router (Unit)", () => {
         api.get("/posts", () => {});
       });
 
-      const children = (router as unknown as { children: { prefix: string; router: Router }[] }).children;
+      const children = layersOf(router).filter((l) => l.router);
       expect(children.length).toBe(1);
-      expect(children[0].prefix).toBe("/api");
+      expect(children[0].path).toBe("/api");
 
       const groupRoutes = (children[0].router as unknown as { routes: unknown[] }).routes;
       expect(groupRoutes.length).toBe(2);
@@ -315,8 +318,8 @@ describe("Router (Unit)", () => {
         admin.get("/dashboard", () => {});
       });
 
-      const children = (router as unknown as { children: { prefix: string; router: Router }[] }).children;
-      const groupMiddlewares = (children[0].router as unknown as { middlewares: unknown[] }).middlewares;
+      const children = layersOf(router).filter((l) => l.router);
+      const groupMiddlewares = layersOf(children[0].router!).flatMap((l) => l.handlers);
       expect(groupMiddlewares.length).toBe(1);
     });
 
@@ -327,11 +330,11 @@ describe("Router (Unit)", () => {
         });
       });
 
-      const children = (router as unknown as { children: { prefix: string; router: Router }[] }).children;
-      expect(children[0].prefix).toBe("/api");
+      const children = layersOf(router).filter((l) => l.router);
+      expect(children[0].path).toBe("/api");
 
-      const nestedChildren = (children[0].router as unknown as { children: { prefix: string }[] }).children;
-      expect(nestedChildren[0].prefix).toBe("/v1");
+      const nestedChildren = layersOf(children[0].router!);
+      expect(nestedChildren[0].path).toBe("/v1");
     });
   });
 
@@ -413,7 +416,7 @@ describe("Router (Unit)", () => {
       router.get("/", () => tracker.track("handler"));
 
       // Just verify registration order - execution tested in integration
-      const middlewares = (router as unknown as { middlewares: unknown[] }).middlewares;
+      const middlewares = layersOf(router).flatMap((l) => l.handlers);
       const routes = (router as unknown as { routes: unknown[] }).routes;
 
       expect(middlewares.length).toBe(2);

@@ -182,7 +182,7 @@ describe("BunResponse (Unit)", () => {
   describe("JSON Response", () => {
     it("should set body and content type for JSON", () => {
       res.json({ name: "John" });
-      expect(res.get("Content-Type")).toBe("application/json");
+      expect(res.get("Content-Type")).toBe("application/json; charset=utf-8");
       expect(res.isSent()).toBe(true);
     });
 
@@ -558,7 +558,7 @@ describe("BunResponse (Unit)", () => {
       const response = res.toResponse();
 
       expect(response.headers.get("X-Custom")).toBe("value");
-      expect(response.headers.get("Content-Type")).toBe("application/json");
+      expect(response.headers.get("Content-Type")).toBe("application/json; charset=utf-8");
     });
   });
 
@@ -640,7 +640,7 @@ describe("res.jsonp()", () => {
     res.setReq(req);
     res.setApp({ get: () => "callback", getEngine: () => undefined, locals: {} });
     res.jsonp({ name: "bunway" });
-    expect(res.get("Content-Type")).toBe("application/json");
+    expect(res.get("Content-Type")).toBe("application/json; charset=utf-8");
     const response = res.toResponse();
     expect(response.status).toBe(200);
   });
@@ -692,7 +692,7 @@ describe("res.jsonp()", () => {
     res.setReq(req);
     res.setApp({ get: () => "callback", getEngine: () => undefined, locals: {} });
     res.jsonp({ x: 1 });
-    expect(res.get("Content-Type")).toBe("application/json");
+    expect(res.get("Content-Type")).toBe("application/json; charset=utf-8");
   });
 
   it("handles array data", () => {
@@ -831,7 +831,7 @@ describe("format()", () => {
       "application/json": () => { called = true; res.json({ ok: true }); },
     });
     expect(called).toBe(true);
-    expect(res.get("Content-Type")).toBe("application/json");
+    expect(res.get("Content-Type")).toBe("application/json; charset=utf-8");
   });
 
   it("calls html handler for text/html Accept header", () => {

@@ -52,35 +52,6 @@ function makeHeadersProxy(req: BunRequest, headers: Headers): Record<string, str
   });
 }
 
-function shimResponse(res: BunResponse): void {
-  const r = res as BunResponse & {
-    _passportShimmed?: boolean;
-    setHeader?: (name: string, value: string | string[]) => void;
-    writeHead?: (status: number, headers?: Record<string, string>) => void;
-  };
-  if (r._passportShimmed) return;
-  r._passportShimmed = true;
-
-  r.setHeader = (name: string, value: string | string[]) => {
-    const v = Array.isArray(value) ? value.join(", ") : value;
-    res.set(name, v);
-  };
-
-  r.writeHead = (status: number, headers?: Record<string, string>) => {
-    res.status(status);
-    if (headers) {
-      for (const [k, v] of Object.entries(headers)) res.set(k, v);
-    }
-  };
-
-  const statusCodeDescriptor = Object.getOwnPropertyDescriptor(BunResponse.prototype, "statusCode");
-  Object.defineProperty(res, "statusCode", {
-    get: () => statusCodeDescriptor?.get?.call(res) as number,
-    set: (code: number) => { res.status(code); },
-    configurable: true,
-  });
-}
-
 export function passportInitialize(passportInstance: PassportLike): Handler {
   return (req, res, next) => {
     const pp = passportInstance;
@@ -165,7 +136,6 @@ export function passportInitialize(passportInstance: PassportLike): Handler {
     req.isAuthenticated = () => !!req.user;
     req.isUnauthenticated = () => !req.isAuthenticated();
 
-    shimResponse(res);
 
     next();
   };
@@ -214,39 +184,7 @@ export function passportAuthenticate(
       ));
     }
 
-    // Passport's success path calls req.logIn() asynchronously (session save) then next().
-    // Its failure path calls res.end() directly without next().
-    // Returning a Promise lets Bunway's runPipeline await either outcome.
-    return new Promise<void>((resolve) => {
-      const r = res as BunResponse & Record<string, unknown>;
-      const origEnd = r.end ? (r.end as (...a: unknown[]) => void).bind(res) : undefined;
-
-      const cleanup = (): void => {
-        if (origEnd) r.end = origEnd;
-      };
-
-      // Failure without failWithError: passport calls res.end() instead of next().
-      r.end = (...args: unknown[]): void => {
-        cleanup();
-        origEnd?.(...args);
-        resolve();
-      };
-
-      const wrappedNext = (err?: unknown): void => {
-        cleanup();
-        resolve();
-        next(err);
-      };
-
-      passportInstance.authenticate(strategyName, options)(req, res, wrappedNext);
-
-      // Synchronous response (e.g., res.redirect() for failureRedirect/successRedirect)
-      // has already fired by this point — resolve immediately so the pipeline can read isSent().
-      if (res.isSent()) {
-        cleanup();
-        resolve();
-      }
-    });
+    passportInstance.authenticate(strategyName, options)(req, res, next);
   };
 }
 

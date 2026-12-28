@@ -56,7 +56,7 @@ describe("compression middleware (Unit)", () => {
 
       expect(getHeader(res, "Content-Encoding")).toBe("gzip");
       expect(getHeader(res, "Vary")).toBe("Accept-Encoding");
-      expect(getHeader(res, "Content-Type")).toBe("application/json");
+      expect(getHeader(res, "Content-Type")).toBe("application/json; charset=utf-8");
     });
 
     it("should wrap text method when gzip is supported", () => {

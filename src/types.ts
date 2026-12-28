@@ -6,6 +6,11 @@ export type NextFunction = (err?: unknown) => void;
 
 export type Handler = (req: BunRequest, res: BunResponse, next: NextFunction) => void;
 
+/** A handler, or a list of them nested to any depth. */
+export type HandlerArgument = Handler | HandlerArgument[];
+
+export type RoutePath = string | RegExp | Array<string | RegExp>;
+
 export type ErrorHandler = (
   err: unknown,
   req: BunRequest,

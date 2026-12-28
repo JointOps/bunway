@@ -38,12 +38,14 @@ describe("FastMatcher (Unit)", () => {
       expect(matcher.match("GET", "/")).not.toBeNull();
     });
 
-    it("accumulates handlers on same static path", () => {
+    it("returns routes on the same path one after the other", () => {
       matcher.add("GET", "/users", [handler1]);
       matcher.add("GET", "/users", [handler2]);
       const result = matcher.match("GET", "/users");
-      expect(result).not.toBeNull();
-      expect(result!.handlers.length).toBe(2);
+      expect(result!.handlers).toEqual([handler1]);
+      const second = matcher.match("GET", "/users", result!.order);
+      expect(second!.handlers).toEqual([handler2]);
+      expect(matcher.match("GET", "/users", second!.order)).toBeNull();
     });
 
     it("separates handlers by method", () => {
@@ -108,7 +110,7 @@ describe("FastMatcher (Unit)", () => {
       matcher.add("GET", "/files/*path", [noop]);
       const result = matcher.match("GET", "/files/a/b/c");
       expect(result).not.toBeNull();
-      expect(result!.params.path).toBe("a/b/c");
+      expect(result!.params.path).toEqual(["a", "b", "c"]);
     });
 
     it("matches optional parameter when present", () => {
@@ -149,12 +151,12 @@ describe("FastMatcher (Unit)", () => {
       expect(matcher.match("DELETE", "/health")).not.toBeNull();
     });
 
-    it("specific method takes priority over ALL for static", () => {
+    it("ALL and specific methods match in registration order", () => {
       matcher.add("ALL", "/health", [handler1]);
       matcher.add("GET", "/health", [handler2]);
       const result = matcher.match("GET", "/health");
       expect(result).not.toBeNull();
-      expect(result!.handlers[0]).toBe(handler2);
+      expect(result!.handlers[0]).toBe(handler1);
     });
 
     it("ALL dynamic route matches any method", () => {
@@ -174,11 +176,11 @@ describe("FastMatcher (Unit)", () => {
       expect(result?.handlers).toEqual([handler]);
     });
 
-    it("explicit HEAD handler takes precedence over GET fallback", () => {
+    it("HEAD uses the first HEAD or GET route registered", () => {
       const getH = mock(() => {});
       const headH = mock(() => {});
-      matcher.add("GET", "/users", [getH]);
       matcher.add("HEAD", "/users", [headH]);
+      matcher.add("GET", "/users", [getH]);
       const result = matcher.match("HEAD", "/users");
       expect(result?.handlers[0]).toBe(headH);
     });

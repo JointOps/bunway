@@ -49,12 +49,7 @@ export function methodOverride(options: MethodOverrideOptions = {}): Handler {
         value: req.method,
         writable: true,
       });
-      Object.defineProperty(req, "method", {
-        configurable: true,
-        enumerable: true,
-        value: method,
-        writable: true,
-      });
+      req.method = method;
     }
 
     next();

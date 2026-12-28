@@ -13,7 +13,7 @@ describe("res.send() Content-Type auto-detection", () => {
     const res = new BunResponse();
     res.send({ name: "John" });
     const response = res.toResponse();
-    expect(response.headers.get("content-type")).toBe("application/json");
+    expect(response.headers.get("content-type")).toBe("application/json; charset=utf-8");
   });
 
   it("sets octet-stream for Uint8Array", () => {
@@ -67,7 +67,7 @@ describe("res.send() Content-Type auto-detection", () => {
     const res = new BunResponse();
     res.send([1, 2, 3]);
     const response = res.toResponse();
-    expect(response.headers.get("content-type")).toBe("application/json");
+    expect(response.headers.get("content-type")).toBe("application/json; charset=utf-8");
   });
 });
 
@@ -108,7 +108,7 @@ describe("res.json() chaining", () => {
     const res = new BunResponse();
     res.json({});
     const response = res.toResponse();
-    expect(response.headers.get("content-type")).toBe("application/json");
+    expect(response.headers.get("content-type")).toBe("application/json; charset=utf-8");
     const text = await response.text();
     expect(text).toBe("{}");
   });
@@ -117,7 +117,7 @@ describe("res.json() chaining", () => {
     const res = new BunResponse();
     res.json(null);
     const response = res.toResponse();
-    expect(response.headers.get("content-type")).toBe("application/json");
+    expect(response.headers.get("content-type")).toBe("application/json; charset=utf-8");
     const text = await response.text();
     expect(text).toBe("null");
   });
@@ -126,7 +126,7 @@ describe("res.json() chaining", () => {
     const res = new BunResponse();
     res.json([1, "two", 3]);
     const response = res.toResponse();
-    expect(response.headers.get("content-type")).toBe("application/json");
+    expect(response.headers.get("content-type")).toBe("application/json; charset=utf-8");
     const text = await response.text();
     expect(text).toBe('[1,"two",3]');
   });

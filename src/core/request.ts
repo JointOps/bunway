@@ -1,3 +1,4 @@
+import { getPathname, getQueryString } from "../utils/url";
 import type { UploadedFile, AuthUser } from "../types";
 import type { BunResponse } from "./response";
 import type { Session, SessionData, SessionStore } from "../middleware/session";
@@ -82,6 +83,8 @@ export class BunRequest {
   private _original: Request;
   private _url: URL | null = null; // Lazy - only parsed when needed
   private _pathname: string; // Pre-computed or extracted
+  private _search: string | null = null; // Set when middleware rewrites req.url
+  private _method: string | null = null;
   private _params: Record<string, string> = {};
   private _body: unknown = undefined;
   private _rawBody: Uint8Array | null = null;
@@ -136,31 +139,7 @@ export class BunRequest {
   constructor(original: Request, pathname?: string) {
     this._original = original;
     // Use pre-computed pathname if provided, otherwise extract lazily
-    this._pathname = pathname ?? this.extractPathname(original.url);
-  }
-
-  /**
-   * Fast pathname extraction without full URL parsing
-   */
-  private extractPathname(url: string): string {
-    const protocolEnd = url.indexOf("://");
-    let pathStart: number;
-
-    if (protocolEnd !== -1) {
-      pathStart = url.indexOf("/", protocolEnd + 3);
-      if (pathStart === -1) return "/";
-    } else {
-      pathStart = url.indexOf("/");
-      if (pathStart === -1) return "/";
-    }
-
-    let pathEnd = url.length;
-    const queryIndex = url.indexOf("?", pathStart);
-    if (queryIndex !== -1) pathEnd = queryIndex;
-    const hashIndex = url.indexOf("#", pathStart);
-    if (hashIndex !== -1 && hashIndex < pathEnd) pathEnd = hashIndex;
-
-    return url.slice(pathStart, pathEnd) || "/";
+    this._pathname = pathname ?? getPathname(original.url);
   }
 
   /**
@@ -282,12 +261,35 @@ export class BunRequest {
   }
 
   get method(): string {
-    return this._original.method;
+    return this._method ?? this._original.method;
+  }
+
+  set method(value: string) {
+    this._method = value;
   }
 
   get url(): string {
     // Express: req.url is relative to the mount point (prefix stripped)
-    return this._pathname + this.parsedUrl.search;
+    return this._pathname + this.search;
+  }
+
+  /** Rewriting the URL in middleware changes which routes match from here on. */
+  set url(value: string) {
+    const query = value.indexOf("?");
+    this._pathname = (query === -1 ? value : value.slice(0, query)) || "/";
+    this._search = query === -1 ? "" : value.slice(query);
+    this._queryObj = null;
+  }
+
+  private get search(): string {
+    if (this._search !== null) return this._search;
+    const query = getQueryString(this._original.url);
+    return query && "?" + query;
+  }
+
+  /** Aborted when the client disconnects. */
+  get signal(): AbortSignal {
+    return this._original.signal;
   }
 
   get path(): string {
@@ -298,9 +300,14 @@ export class BunRequest {
     return this._pathname;
   }
 
+  /** Internal: the router points this at the part of the path a mounted router sees. */
+  set pathname(value: string) {
+    this._pathname = value;
+  }
+
   get originalUrl(): string {
-    const parsed = this.parsedUrl;
-    return parsed.pathname + parsed.search;
+    const query = getQueryString(this._original.url);
+    return getPathname(this._original.url) + (query && "?" + query);
   }
 
   get baseUrl(): string {
@@ -309,7 +316,7 @@ export class BunRequest {
 
   get query(): URLSearchParams & Record<string, string | string[]> {
     if (this._queryObj === null) {
-      const params = this.parsedUrl.searchParams;
+      const params = new URLSearchParams(this.search);
       const obj: Record<string, string | string[]> = {};
       // Express-style property access
       for (const key of new Set<string>(params.keys())) {
@@ -337,12 +344,13 @@ export class BunRequest {
     return this._original.headers;
   }
 
+  /** Decoded values. A `*name` wildcard gives an array of segments. */
   get params(): Record<string, string> {
     return this._params;
   }
 
-  set params(value: Record<string, string>) {
-    this._params = value;
+  set params(value: Record<string, string | string[]>) {
+    this._params = value as Record<string, string>;
   }
 
   get body(): unknown {
@@ -533,7 +541,7 @@ export class BunRequest {
       const bodyVal = (this._body as Record<string, unknown>)[name];
       if (bodyVal !== undefined && bodyVal !== null) return String(bodyVal);
     }
-    return this.parsedUrl.searchParams.get(name) ?? undefined;
+    return new URLSearchParams(this.search).get(name) ?? undefined;
   }
 
   get(header: string): string | undefined {
