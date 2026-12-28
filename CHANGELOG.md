@@ -5,7 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.2.0] - Unreleased
+## [1.2.0] - 2026-12-28
+
+**This release fixes security vulnerabilities in 1.1.0 and earlier. Please upgrade, and read Breaking first.**
+
+### Security
+- `res.sendFile()`, `res.download()` and `res.render()` without `await` or `return`: a missing file gives `404` or reaches your error handler. It ended the process
+- **`router`**: `app.use()` middleware, with or without a path, now runs before sub-routers and groups mounted after it; previously an auth check on the parent was skipped for their routes
+- **`router`**: callback-style middleware is waited for, and a `Response` returned from middleware ends the request; previously the handler ran anyway
+- **`router`**: middleware with a path runs in registration order, before static files registered after it, and also matches encoded or doubled-slash forms of its path
+- **WebSocket**: upgrades run the path, router and group middleware that guards their route
+- **`static`**, **`res.sendFile`**: the `dotfiles` option covers files inside dot directories such as `/.git/config`
+- **`res.sendFile`**: `root` is a boundary; `../` and absolute paths can no longer leave it
+- **`static`**: symlinks leading out of the root are also refused when found through `index` or `extensions`
+- **`trust proxy`**: the hop count starts at the socket peer, as in Express, and forwarded headers from an untrusted peer are ignored; previously clients could choose their own `req.ip`
+- **`body-parser`**: bodies are rejected once they pass the limit instead of being buffered first
+- **`upload`**: part headers are capped at 16 KB; files already written are removed when a later part fails
+- **`session`**: a failing store no longer ends the process
+- **`passport`**: the session id changes on login and logout
+- **`jwt`**: rejects malformed headers, non-numeric `exp`/`nbf`, and HMAC tokens checked against a PEM public key
+- **`csrf`**: also checks the original method when `methodOverride` changed it
+- **`sse`**, **`res.cookie`**, **`res.attachment`**: values can no longer inject fields, attributes or parameters
 
 ### Breaking
 - **Order**: middleware and routes run in the order you write them, as in Express. Middleware registered after a route no longer runs for that route. **If you call `app.use(auth)` after the routes it protects, move it above them, or those routes are open**
@@ -26,6 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `res.json()` sends `application/json; charset=utf-8`
 - A conditional `GET` whose `ETag` matches gets `304`
 - **`static`**: a directory without a trailing slash redirects with `301`; `redirect: false` turns it off
+- `/.well-known` is a dot directory and is no longer served by default; mount it separately (see the static docs)
+- `trust proxy: 1` behind a single proxy now gives the last `X-Forwarded-For` address. If the number had been raised to compensate, set it to the real number of proxies
+- `app.use("/api", …)` matches whole segments, so it no longer applies to `/apikeys`
 
 ### Added
 - `req.params` is typed from the path: `app.get("/users/:id", …)` knows `req.params.id`. Exported as `RouteParams`
@@ -39,7 +62,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bun run compat` sends the same requests to bunWay and Express 5; the result is on the new compatibility page. 27 of 39 packages and patterns work, up from 5
 
 ### Fixed
-- `res.sendFile()`, `res.download()` and `res.render()` without `await` or `return`: a missing file gives `404` or reaches your error handler. It ended the process
 - A `param()` callback that skips a route also skips later routes with the same value
 - `app.use("/admin*", …)` covers `/admin-panel`, and `/x/:id/` and `/x/:id` are the same route unless routing is strict
 - `res.notFound()`, `badRequest()`, `unauthorized()` and `forbidden()` no longer change a response that was already sent
@@ -49,32 +71,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `req.url` is relative to the mount path in a router, and can be changed
 - A router that does not answer passes on to the next one
 - **`session`**: expired sessions are removed from `MemoryStore` every minute
-
-## [1.1.1] - Unreleased
-
-### Security
-- **`router`**: `app.use()` middleware, with or without a path, now runs before sub-routers and groups mounted after it; previously an auth check on the parent was skipped for their routes
-- **`router`**: callback-style middleware is waited for, and a `Response` returned from middleware ends the request; previously the handler ran anyway
-- **`router`**: middleware with a path runs in registration order, before static files registered after it, and also matches encoded or doubled-slash forms of its path
-- **WebSocket**: upgrades run the path, router and group middleware that guards their route
-- **`static`**, **`res.sendFile`**: the `dotfiles` option covers files inside dot directories such as `/.git/config`
-- **`res.sendFile`**: `root` is a boundary; `../` and absolute paths can no longer leave it
-- **`static`**: symlinks leading out of the root are also refused when found through `index` or `extensions`
-- **`trust proxy`**: the hop count starts at the socket peer, as in Express, and forwarded headers from an untrusted peer are ignored; previously clients could choose their own `req.ip`
-- **`body-parser`**: bodies are rejected once they pass the limit instead of being buffered first
-- **`upload`**: part headers are capped at 16 KB; files already written are removed when a later part fails
-- **`session`**: a failing store no longer ends the process
-- **`passport`**: the session id changes on login and logout
-- **`jwt`**: rejects malformed headers, non-numeric `exp`/`nbf`, and HMAC tokens checked against a PEM public key
-- **`csrf`**: also checks the original method when `methodOverride` changed it
-- **`sse`**, **`res.cookie`**, **`res.attachment`**: values can no longer inject fields, attributes or parameters
-
-### Changed
-- `/.well-known` is a dot directory and is no longer served by default; mount it separately (see the static docs)
-- `trust proxy: 1` behind a single proxy now gives the last `X-Forwarded-For` address. If the number had been raised to compensate, set it to the real number of proxies
-- `app.use("/api", …)` matches whole segments, so it no longer applies to `/apikeys`
-
-### Fixed
 - **`cors`**, **`compression`**: `Vary` values are combined instead of overwritten
 - `app.use("/users/:id", middleware)` matches
 

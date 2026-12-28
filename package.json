@@ -1,6 +1,6 @@
 {
   "name": "bunway",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Express-style web framework for Bun. Zero dependencies, 26 built-in middleware, tested against Express 5.",
   "private": true,
   "type": "module",
