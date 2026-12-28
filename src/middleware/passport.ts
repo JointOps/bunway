@@ -30,41 +30,10 @@ async function renewSessionId(session: PassportSession): Promise<void> {
   Object.assign(session, Object.fromEntries(data));
 }
 
-function makeHeadersProxy(req: BunRequest, headers: Headers): Record<string, string> {
-  return new Proxy(Object.create(null) as Record<string, string>, {
-    get(_: Record<string, string>, prop: string | symbol) {
-      if (typeof prop !== "string") return undefined;
-      return req.get(prop) ?? undefined;
-    },
-    has(_: Record<string, string>, prop: string | symbol) {
-      if (typeof prop !== "string") return false;
-      return headers.has(prop);
-    },
-    ownKeys() {
-      return [...headers.keys()];
-    },
-    getOwnPropertyDescriptor(_: Record<string, string>, prop: string | symbol) {
-      if (typeof prop !== "string") return undefined;
-      const val = req.get(prop);
-      if (val === undefined) return undefined;
-      return { value: val, writable: false, enumerable: true, configurable: true };
-    },
-  });
-}
-
 export function passportInitialize(passportInstance: PassportLike): Handler {
   return (req, res, next) => {
     const pp = passportInstance;
     const mutableReq = req as BunRequest & Record<string, unknown>;
-
-    if (!mutableReq._passportHeadersProxied) {
-      const headers = req.headers;
-      Object.defineProperty(req, "headers", {
-        get: () => makeHeadersProxy(req, headers),
-        configurable: true,
-      });
-      mutableReq._passportHeadersProxied = true;
-    }
 
     const conn = { remoteAddress: req.ip, encrypted: req.secure };
     mutableReq.connection = conn;

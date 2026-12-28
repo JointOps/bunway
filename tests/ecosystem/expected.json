@@ -37,10 +37,14 @@
     "use(path array)"
   ],
   "packages": [
+    "@apollo/server",
     "async throw to error mw",
+    "compression",
     "connect-timeout",
     "cookie-parser",
     "cors",
+    "csrf-csrf",
+    "express-basic-auth",
     "express-openapi-validator",
     "express-prom-bundle",
     "express-rate-limit",
@@ -50,6 +54,7 @@
     "express5 /{*splat}",
     "express5 optional {/:id}",
     "helmet",
+    "method-override",
     "morgan",
     "passport",
     "pino-http",

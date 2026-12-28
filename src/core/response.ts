@@ -262,6 +262,11 @@ export class BunResponse extends NodeResponse {
     return this;
   }
 
+  /** Internal: whether any header has been set. */
+  get hasAnyHeader(): boolean {
+    return Boolean(this._headersMap?.size || this._multiHeaders?.size);
+  }
+
   removeHeader(name: string): void {
     const key = this.headerKey(name);
     this._headersMap?.delete(key);

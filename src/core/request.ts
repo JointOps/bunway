@@ -1,4 +1,5 @@
 import { getPathname, getQueryString } from "../utils/url";
+import { headerView, type HeaderView } from "./header-view";
 import { parseFlat, parseNested, Query, type NestedOptions } from "../utils/qs";
 import type { UploadedFile, AuthUser, QueryValues } from "../types";
 import type { BunResponse } from "./response";
@@ -98,6 +99,7 @@ export class BunRequest<P = Record<string, string>, B = unknown, Q = QueryValues
   private _file: UploadedFile | null = null;
   private _files: UploadedFile[] | Record<string, UploadedFile[]> | null = null;
   private _res?: BunResponse;
+  private _headers: HeaderView | null = null;
   private _queryObj: Query | null = null;
   private _acceptCache: Map<string, string | false> | null = null;
   private _acceptCharsetCache: Map<string, string | false> | null = null;
@@ -331,8 +333,9 @@ export class BunRequest<P = Record<string, string>, B = unknown, Q = QueryValues
     this._queryObj = value instanceof Query ? value : new Query(value);
   }
 
-  get headers(): Headers {
-    return this._original.headers;
+  /** Request headers, as properties (`req.headers.authorization`) or with the Headers methods. */
+  get headers(): HeaderView {
+    return (this._headers ??= headerView(this._original.headers));
   }
 
   /** Decoded values. A `*name` wildcard gives an array of segments. */

@@ -207,7 +207,9 @@ export class FastMatcher {
 
   /** Methods with a route for this path, for 405 and OPTIONS answers. */
   getMatchingMethods(pathname: string): string[] {
-    return [...this.methods].filter((method) => this.match(method, pathname) !== null);
+    const matching: string[] = [];
+    for (const method of this.methods) if (this.match(method, pathname) !== null) matching.push(method);
+    return matching;
   }
 
   hasRoutes(): boolean {

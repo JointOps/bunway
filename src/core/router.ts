@@ -618,10 +618,10 @@ export class Router {
     body: string,
     type = "application/json; charset=utf-8"
   ): Response | Promise<Response> {
-    for (const name of ["content-encoding", "content-language", "content-range", "content-length", "etag", "last-modified", "cache-control"]) {
-      res.removeHeader(name);
-    }
-    res.status(status).set("Content-Type", type).end(body);
+    if (res.hasAnyHeader) for (const name of BODY_HEADERS) res.removeHeader(name);
+    res.status(status);
+    res.setHeader("content-type", type);
+    res.end(body);
     return this.finish(res);
   }
 
@@ -794,6 +794,9 @@ for (const method of ["get", "post", "put", "delete", "patch", "options", "head"
     return this._addRoutes(methods, path, handlers);
   } as RouteMethod<Router>;
 }
+
+/** Headers that describe a body which is being replaced. */
+const BODY_HEADERS = ["content-encoding", "content-language", "content-range", "content-length", "etag", "last-modified", "cache-control"];
 
 interface MergedLayer extends Layer {
   /** Order of the last middleware merged into this one. */
