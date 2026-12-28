@@ -73,7 +73,7 @@ export interface ValidationOptions {
    * Custom error handler. If provided, called instead of sending automatic response.
    * Allows full control over error handling (e.g., pass to next(err)).
    */
-  onError?: (errors: ValidationError[], req: BunRequest, res: BunResponse, next: NextFunction) => void;
+  onError?: (errors: ValidationError[], req: BunRequest, res: BunResponse, next: NextFunction) => void | Promise<void>;
 }
 
 // --- Built-in Validators ---
@@ -256,7 +256,7 @@ export function validate<const S extends ValidationSchema>(
 
     if (errors.length > 0) {
       if (options.onError) {
-        options.onError(errors, req, res, next);
+        await options.onError(errors, req, res, next);
         return;
       }
 

@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `*name` in a path gives an array of segments, as in Express 5
 - `req.params` values are decoded, and a malformed escape gives `400`
 - A handler that never answers no longer produces an empty `200`. The request waits, and development mode logs a warning after 5 seconds
+- An invalid header or status code (`res.set("X", "a\nb")`, `res.status(1000)`) throws in the handler, where it reaches your error handler
+- `res.redirect()` and `res.location()` encode characters that may not appear in a URL
+- `next("route")` in middleware is a plain `next()`, as in Express
 - `res.json()` sends `application/json; charset=utf-8`
 - A conditional `GET` whose `ETag` matches gets `304`
 - **`static`**: a directory without a trailing slash redirects with `301`; `redirect: false` turns it off
@@ -36,6 +39,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bun run compat` sends the same requests to bunWay and Express 5; the result is on the new compatibility page. 27 of 39 packages and patterns work, up from 5
 
 ### Fixed
+- `res.sendFile()`, `res.download()` and `res.render()` without `await` or `return`: a missing file gives `404` or reaches your error handler. It ended the process
+- A `param()` callback that skips a route also skips later routes with the same value
+- `app.use("/admin*", …)` covers `/admin-panel`, and `/x/:id/` and `/x/:id` are the same route unless routing is strict
+- `res.notFound()`, `badRequest()`, `unauthorized()` and `forbidden()` no longer change a response that was already sent
+- **`validate`**: an async `onError` that rejects reaches the error handler
 - A response sent from a callback or timer is no longer lost
 - `HEAD`, `OPTIONS` and `405` answers keep headers set by middleware, such as CORS
 - `req.url` is relative to the mount path in a router, and can be changed

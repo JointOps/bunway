@@ -41,7 +41,11 @@ export function errorStatus(err: unknown): number | undefined {
 export function publicMessage(err: unknown, status: number): string {
   const fallback = STATUS_CODES[status] ?? "Internal Server Error";
   if (!(err instanceof Error)) return fallback;
-  return status < 500 || (err as { expose?: unknown }).expose === true ? err.message : fallback;
+  const { expose } = err as { expose?: unknown };
+  // The error must carry the 4xx status itself. res.status(404) followed by an
+  // unexpected error says nothing about whether its message is safe to show.
+  const isClientError = status < 500 && errorStatus(err) !== undefined;
+  return expose === true || (isClientError && expose !== false) ? err.message : fallback;
 }
 
 /** The body the developer gave an HttpError, as opposed to the default one made from its message. */

@@ -104,8 +104,13 @@ export class FastMatcher {
     return !this.strict && path.length > 1 && path.charCodeAt(path.length - 1) === 47 ? path.slice(0, -1) : path;
   }
 
+  /** Unless routing is strict, "/x/:id" and "/x/:id/" are the same route. */
+  private sourceOf(entry: Entry): string {
+    return this.strict ? entry.source! : entry.source!.replace(/\\\/$/, "") + "\\/?";
+  }
+
   private regexOf(entry: Entry): RegExp {
-    return (entry.regex ??= new RegExp(`^${entry.source}${this.strict ? "" : "\\/?"}$`, this.caseSensitive ? "" : "i"));
+    return (entry.regex ??= new RegExp(`^${this.sourceOf(entry)}$`, this.caseSensitive ? "" : "i"));
   }
 
   private table(method: string): Table {
@@ -134,7 +139,7 @@ export class FastMatcher {
       }
       const marker = offset + entry.keys.length;
       table.combinedEntries.push({ entry, offset, marker });
-      sources.push(`${entry.source}${this.strict ? "" : "\\/?"}($)`);
+      sources.push(`${this.sourceOf(entry)}($)`);
       offset = marker + 1;
     }
 

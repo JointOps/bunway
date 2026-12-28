@@ -61,3 +61,13 @@ app.post("/late", (req) => {
   // @ts-expect-error the body has no type without a schema
   req.body.email;
 });
+
+// A router can be mounted under a path with parameters of its own
+app.group("/g/:org", (r) => {
+  r.get("/:id", (req) => { req.params.org satisfies string | undefined; req.params.id satisfies string; });
+  r.get("/f/*path", (req) => { req.params.path.join("/"); req.params.org; });
+});
+new Router({ mergeParams: true }).get("/:b", (req) => { req.params.a satisfies string | undefined; req.params.b satisfies string; });
+const asRouter: Router = app;
+app.use("/sub", bunway(), [new Router()]);
+asRouter.use(app);

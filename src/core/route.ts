@@ -14,7 +14,7 @@ export class Route<P = Record<string, string>> {
   declare head: RouteHandlers<P, this>;
   declare all: RouteHandlers<P, this>;
 
-  constructor(path: RoutePath, router: Router) {
+  constructor(path: RoutePath, router: Router<any>) {
     for (const method of METHODS) {
       this[method] = ((...handlers: HandlerArgument[]) => {
         router[method](path, ...handlers);

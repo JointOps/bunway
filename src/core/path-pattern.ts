@@ -186,7 +186,15 @@ export function compilePrefix(path: string | RegExp, options: PathOptions): (pat
   }
 
   // "/admin/*" and "*" cover the same requests as "/admin" and "/"
-  const pattern = compilePath(path.replace(/\/?\*\w*$/, "").replace(/\/$/, ""));
+  const base = path.replace(/(^|\/)\*\w*$/, "").replace(/\/$/, "");
+  // "/admin*" also covers "/admin-panel": the star is the rest of that segment
+  const star = /[^\\/]\*(\w*)$/.exec(base);
+  const pattern = compilePath(star ? base.slice(0, star.index + 1) : base);
+  if (star) {
+    pattern.source += "([^\\/]*)";
+    pattern.keys.push(star[1] || String(pattern.keys.filter((key) => /^\d+$/.test(key)).length));
+    pattern.literal = null;
+  }
   const sensitive = options.caseSensitive === true;
 
   if (pattern.literal !== null) {

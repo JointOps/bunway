@@ -2,6 +2,7 @@ import type { Server as BunServer } from "bun";
 import { Router } from "./router";
 import { BunRequest } from "./request";
 import { BunResponse } from "./response";
+import type { OwnParamsOnly } from "./route-params";
 import type { Handler, HandlerArgument, RouteMethod, RoutePath, ListenOptions, RouterOptions, WebSocketData, BunWayLogger } from "../types";
 import { BUNWAY_DEFAULT_PORT } from "../types";
 
@@ -46,7 +47,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   "jsonp callback name": "callback",
 };
 
-export class BunWayApp extends Router {
+export class BunWayApp extends Router<OwnParamsOnly> {
   private settings: AppSettings = { ...DEFAULT_SETTINGS };
   public locals: Record<string, unknown> = {};
   private engines: Map<string, (path: string, options: Record<string, unknown>, callback: (err: Error | null, html?: string) => void) => void> = new Map();
@@ -105,7 +106,7 @@ export class BunWayApp extends Router {
   }
 
   /** `app.get(name)` reads a setting, `app.get(path, ...handlers)` adds a route. */
-  declare get: ((setting: string) => any) & RouteMethod<this>;
+  declare get: ((setting: string) => any) & RouteMethod<this, OwnParamsOnly>;
 
   enable(setting: string): this {
     return this.set(setting, true);
@@ -238,9 +239,9 @@ export class BunWayApp extends Router {
       for (const guard of [...guards, { handlers: route.middlewares, pathname, params: {} }]) {
         bunReq.pathname = guard.pathname;
         bunReq.params = { ...params, ...guard.params };
-        const rejected = await this.runUpgradePipeline(guard.handlers, bunReq, res);
+        // A route's own middleware may skip the route, which must not end in an upgrade
+        const rejected = await this.runUpgradePipeline(guard.handlers, bunReq, res, guard.handlers === route.middlewares);
         if (rejected) return rejected;
-        if (res.isSent()) break;
       }
     } catch {
       // Middleware rejected the upgrade
@@ -248,11 +249,6 @@ export class BunWayApp extends Router {
     }
     bunReq.pathname = pathname;
     bunReq.params = params;
-
-    if (res.isSent()) {
-      // Middleware already sent a response (rejected upgrade)
-      return res.toResponse();
-    }
 
     // Perform the upgrade
     const upgraded = server.upgrade(req, {
@@ -271,9 +267,16 @@ export class BunWayApp extends Router {
     return undefined; // Signals successful upgrade to Bun
   }
 
-  private async runUpgradePipeline(pipeline: Handler[], req: BunRequest, res: BunResponse): Promise<Response | null> {
-    const result = await this.runPipeline(pipeline, req, res);
-    return result instanceof Response ? result : null;
+  /** Returns the guard's answer, complete or streamed, or null when all of them called next(). */
+  private async runUpgradePipeline(
+    pipeline: Handler[],
+    req: BunRequest,
+    res: BunResponse,
+    isRoute = false
+  ): Promise<Response | null> {
+    const result = await this.runPipeline(pipeline, req, res, 0, isRoute);
+    if (result === "done") return null;
+    return result instanceof Response ? result : await this.finish(res);
   }
 }
 

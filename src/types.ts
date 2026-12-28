@@ -1,5 +1,5 @@
 import type { ServerWebSocket } from "bun";
-import type { RouteParams } from "./core/route-params";
+import type { ParamsOf } from "./core/route-params";
 import type { BunRequest } from "./core/request";
 import type { BunResponse } from "./core/response";
 
@@ -33,13 +33,13 @@ export type ValidatingHandler<V extends Validated = Validated> = Handler<any, an
 type Get<V, Key extends string, Fallback> = V extends { readonly [K in Key]: infer Type } ? Type : Fallback;
 
 /** `app.get()`, `router.post()` and so on. The path gives `req.params` its type. */
-export interface RouteMethod<Self> {
+export interface RouteMethod<Self, Inherited = Record<string, string>> {
   <const P extends RoutePath, V extends Validated>(
     path: P,
     validator: ValidatingHandler<V>,
-    ...handlers: HandlerArgument<Get<V, "params", RouteParams<P>>, Get<V, "body", unknown>, Get<V, "query", QueryValues>>[]
+    ...handlers: HandlerArgument<Get<V, "params", ParamsOf<P, Inherited>>, Get<V, "body", unknown>, Get<V, "query", QueryValues>>[]
   ): Self;
-  <const P extends RoutePath>(path: P, ...handlers: HandlerArgument<RouteParams<P>, unknown, QueryValues>[]): Self;
+  <const P extends RoutePath>(path: P, ...handlers: HandlerArgument<ParamsOf<P, Inherited>, unknown, QueryValues>[]): Self;
   (path: RoutePath, ...handlers: HandlerArgument[]): Self;
 }
 

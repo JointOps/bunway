@@ -140,8 +140,8 @@ import { redis } from "bun";
 
 const store: RateLimitStore = {
   async increment(key, windowMs) {
+    await redis.set(key, "0", "PX", windowMs, "NX"); // starts a window if there is none
     const count = await redis.incr(key);
-    if (count === 1) await redis.pexpire(key, windowMs);
     return { count, resetAt: Date.now() + (await redis.pttl(key)) };
   },
 };

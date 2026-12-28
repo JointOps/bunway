@@ -50,3 +50,17 @@ export type RouteParams<Path> =
       ? unknown extends Found ? Record<string, string> : Flatten<Found>
       : never
     : Record<string, string>;
+
+declare const OWN: unique symbol;
+
+/** For the app itself, which has no parent: only the names in the path exist. */
+export type OwnParamsOnly = Record<string, string> & { [OWN]: true };
+
+/**
+ * `req.params` for a route on a router. A mounted router can receive parameters of its
+ * parents (`Inherited`), so names that are not in the path are strings there, not errors.
+ */
+export type ParamsOf<Path, Inherited> =
+  Inherited extends OwnParamsOnly ? RouteParams<Path>
+  : string[] extends RouteParams<Path>[keyof RouteParams<Path>] ? RouteParams<Path> & Record<string, any>
+  : RouteParams<Path> & Inherited;

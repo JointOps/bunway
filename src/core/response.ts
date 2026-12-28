@@ -21,6 +21,37 @@ type ResponseBody = string | ArrayBuffer | Uint8Array | Blob | null;
 const BROTLI_SYNC_MAX_BYTES = 256 * 1024;
 
 /** Escape a filename for a quoted header parameter so it cannot add parameters of its own. */
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;
+
+/** Encode what may not appear in a URL and leave existing escapes alone. */
+const encodeUrl = (url: string) => String(url).toWellFormed().replace(/[^\x21\x23-\x3b\x3d\x3f-\x7e]+/g, encodeURIComponent);
+
+/** The message holds a server path, so clients get the standard text. */
+const notFound = (message: string) => Object.assign(new Error(message), { status: 404, code: "ENOENT", expose: false });
+
+/** A promise whose rejection goes to `report` when nobody has asked for the result by then. */
+class ReportedPromise extends Promise<void> {
+  static override get [Symbol.species]() { return Promise; }
+  private used = false;
+
+  constructor(work: Promise<void>, report: (err: unknown) => void) {
+    super((resolve, reject) => { work.then(resolve, reject); });
+    super.then(undefined, (err) => {
+      // "await" and "return" attach themselves a moment after the call
+      setImmediate(() => { if (!this.used) report(err); });
+    });
+  }
+
+  override then<A = void, B = never>(
+    onFulfilled?: ((value: void) => A | PromiseLike<A>) | null,
+    onRejected?: ((reason: any) => B | PromiseLike<B>) | null
+  ): Promise<A | B> {
+    this.used = true;
+    return super.then(onFulfilled, onRejected);
+  }
+}
+
 function quoteFilename(name: string): string {
   return name.replace(/[\x00-\x1f\x7f]/g, "").replace(/["\\]/g, "\\$&");
 }
@@ -48,7 +79,7 @@ export class BunResponse extends NodeResponse {
   private _multiHeaders: Map<string, string[]> | null = null;
   private _body: ResponseBody = null;
   private _isSent = false;
-  private _sentListener: (() => void) | null = null;
+  private _sentListener: ((err?: unknown) => void) | null = null;
   private _app?: AppContext;
   private _acceptHeader?: string;
   private _req?: BunRequest;
@@ -77,15 +108,26 @@ export class BunResponse extends NodeResponse {
     this.announceEnd();
   }
 
-  /** Internal: call `listener` once, when the response is sent or its stream starts. */
-  _onSent(listener: () => void): void {
+  /** Internal: call `listener` once, when the response is sent, its stream starts, or it fails. */
+  _onSent(listener: (err?: unknown) => void): void {
     this._sentListener = listener;
   }
 
-  private wakeRouter(): void {
+  private wakeRouter(err?: unknown): void {
     const listener = this._sentListener;
     this._sentListener = null;
-    listener?.();
+    listener?.(err);
+  }
+
+  /**
+   * Handlers often call `res.sendFile(path)` without using the promise. A failure then goes
+   * to the router, as in Express, because an unhandled rejection would end the process.
+   */
+  private reportUnused(work: Promise<void>): Promise<void> {
+    return new ReportedPromise(work, (err) => {
+      if (this._sentListener) this.wakeRouter(err);
+      else (this._app?.getLogger?.() ?? console).error(err instanceof Error ? err.stack ?? err.message : String(err));
+    });
   }
 
   protected isEnded(): boolean {
@@ -196,7 +238,12 @@ export class BunResponse extends NodeResponse {
   }
 
   set statusCode(code: number) {
-    if (!this.headersSent) this._statusCode = code;
+    if (this.headersSent) return;
+    const status = Number(code);
+    if (!Number.isInteger(status) || ((status < 200 || status > 599) && status !== 101)) {
+      throw new RangeError(`Invalid status code: ${code}`);
+    }
+    this._statusCode = status;
   }
 
   get headersSent(): boolean {
@@ -251,6 +298,7 @@ export class BunResponse extends NodeResponse {
   }
 
   setHeader(name: string, value: HeaderValue): this {
+    if (!this.acceptsHeader(name, value)) return this;
     const key = this.headerKey(name);
     this._multiHeaders?.delete(key);
     if (Array.isArray(value)) {
@@ -260,6 +308,17 @@ export class BunResponse extends NodeResponse {
       this.headersMap().set(key, String(value));
     }
     return this;
+  }
+
+  /**
+   * Throws for a header that cannot be sent, so that the handler's mistake reaches the error
+   * handler. After the response is sent it is ignored instead: that response is still good.
+   */
+  private acceptsHeader(name: string, value: HeaderValue): boolean {
+    const valid = HEADER_NAME.test(name) &&
+      (Array.isArray(value) ? value.every((one) => HEADER_VALUE.test(String(one))) : HEADER_VALUE.test(String(value)));
+    if (!valid && !this._sent) throw new TypeError(`Invalid character in header "${name}"`);
+    return valid;
   }
 
   /** Internal: whether any header has been set. */
@@ -282,6 +341,7 @@ export class BunResponse extends NodeResponse {
   }
 
   append(name: string, value: string | readonly string[]): this {
+    if (!this.acceptsHeader(name, value)) return this;
     const key = this.headerKey(name);
     const map = this.multiHeaders();
     map.set(key, (map.get(key) ?? []).concat(value));
@@ -293,8 +353,7 @@ export class BunResponse extends NodeResponse {
     const resolved = mimeType.includes("/")
       ? mimeType
       : getMimeType("x." + mimeType);
-    this.headersMap().set("content-type", resolved);
-    return this;
+    return this.setHeader("content-type", resolved);
   }
 
   contentType(type: string): this {
@@ -309,26 +368,24 @@ export class BunResponse extends NodeResponse {
       const existingFields = existing.split(",").map((f) => f.trim().toLowerCase());
       const newFields = fields.filter((f) => !existingFields.includes(f.toLowerCase()));
       if (newFields.length > 0) {
-        this.headersMap().set("vary", `${existing}, ${newFields.join(", ")}`);
+        this.setHeader("vary", `${existing}, ${newFields.join(", ")}`);
       }
     } else {
-      this.headersMap().set("vary", fields.join(", "));
+      this.setHeader("vary", fields.join(", "));
     }
 
     return this;
   }
 
   location(url: string): this {
-    this.headersMap().set("location", url);
-    return this;
+    return this.setHeader("location", encodeUrl(url));
   }
 
   links(links: Record<string, string>): this {
     const linkHeader = Object.entries(links)
       .map(([rel, url]) => `<${url}>; rel="${rel}"`)
       .join(", ");
-    this.headersMap().set("link", linkHeader);
-    return this;
+    return this.setHeader("link", linkHeader);
   }
 
   attachment(filename?: string): this {
@@ -447,7 +504,7 @@ export class BunResponse extends NodeResponse {
 
   sendStatus(code: number): void {
     if (this.alreadySent()) return;
-    this._statusCode = code;
+    this.statusCode = code;
     this.headersMap().set("content-type", "text/plain; charset=utf-8");
     this.complete(STATUS_CODES[code] ?? String(code));
   }
@@ -509,11 +566,11 @@ export class BunResponse extends NodeResponse {
   redirect(urlOrStatus: string | number, url?: string): void {
     if (this.alreadySent()) return;
     if (typeof urlOrStatus === "number" && url) {
-      this._statusCode = urlOrStatus;
-      this.headersMap().set("location", url);
+      this.statusCode = urlOrStatus;
+      this.location(url);
     } else if (typeof urlOrStatus === "string") {
       this._statusCode = 302;
-      this.headersMap().set("location", urlOrStatus);
+      this.location(urlOrStatus);
     }
     this.complete(null);
   }
@@ -576,10 +633,18 @@ export class BunResponse extends NodeResponse {
     });
   }
 
-  async sendFile(filePath: string, options?: SendFileOptions): Promise<void>;
-  async sendFile(filePath: string, callback: (err?: Error) => void): Promise<void>;
-  async sendFile(filePath: string, options: SendFileOptions, callback: (err?: Error) => void): Promise<void>;
-  async sendFile(
+  sendFile(filePath: string, options?: SendFileOptions): Promise<void>;
+  sendFile(filePath: string, callback: (err?: Error) => void): Promise<void>;
+  sendFile(filePath: string, options: SendFileOptions, callback: (err?: Error) => void): Promise<void>;
+  sendFile(
+    filePath: string,
+    optionsOrCallback?: SendFileOptions | ((err?: Error) => void),
+    maybeCallback?: (err?: Error) => void
+  ): Promise<void> {
+    return this.reportUnused(this.sendFileNow(filePath, optionsOrCallback, maybeCallback));
+  }
+
+  private async sendFileNow(
     filePath: string,
     optionsOrCallback?: SendFileOptions | ((err?: Error) => void),
     maybeCallback?: (err?: Error) => void
@@ -627,12 +692,12 @@ export class BunResponse extends NodeResponse {
       }
 
       if (!existsSync(fullPath)) {
-        throw new Error(`ENOENT: no such file or directory, stat '${fullPath}'`);
+        throw notFound(`ENOENT: no such file or directory, stat '${fullPath}'`);
       }
 
       const stat = statSync(fullPath);
       if (!stat.isFile()) {
-        throw new Error(`ENOENT: not a file, stat '${fullPath}'`);
+        throw notFound(`ENOENT: not a file, stat '${fullPath}'`);
       }
 
       const fileSize = stat.size;
@@ -662,7 +727,7 @@ export class BunResponse extends NodeResponse {
 
       if (options.headers) {
         for (const [key, value] of Object.entries(options.headers)) {
-          this.headersMap().set(this.headerKey(key), value);
+          this.setHeader(key, value);
         }
       }
 
@@ -734,7 +799,11 @@ export class BunResponse extends NodeResponse {
     }
   }
 
-  async download(filePath: string, filename?: string, options?: SendFileOptions | ((err?: Error) => void), callback?: (err?: Error) => void): Promise<void> {
+  download(filePath: string, filename?: string, options?: SendFileOptions | ((err?: Error) => void), callback?: (err?: Error) => void): Promise<void> {
+    return this.reportUnused(this.downloadNow(filePath, filename, options, callback));
+  }
+
+  private async downloadNow(filePath: string, filename?: string, options?: SendFileOptions | ((err?: Error) => void), callback?: (err?: Error) => void): Promise<void> {
     let downloadName: string;
     let opts: SendFileOptions = {};
     let cb: ((err?: Error) => void) | undefined;
@@ -793,21 +862,25 @@ export class BunResponse extends NodeResponse {
   }
 
   badRequest(message = "Bad Request"): void {
+    if (this.alreadySent()) return;
     this._statusCode = 400;
     this.json({ error: message });
   }
 
   unauthorized(message = "Unauthorized"): void {
+    if (this.alreadySent()) return;
     this._statusCode = 401;
     this.json({ error: message });
   }
 
   forbidden(message = "Forbidden"): void {
+    if (this.alreadySent()) return;
     this._statusCode = 403;
     this.json({ error: message });
   }
 
   notFound(message = "Not Found"): void {
+    if (this.alreadySent()) return;
     this._statusCode = 404;
     this.json({ error: message });
   }
@@ -1040,7 +1113,11 @@ export class BunResponse extends NodeResponse {
     return this._sent;
   }
 
-  async render(view: string, options?: RenderOptions, callback?: (err: Error | null, html?: string) => void): Promise<void> {
+  render(view: string, options?: RenderOptions, callback?: (err: Error | null, html?: string) => void): Promise<void> {
+    return this.reportUnused(this.renderNow(view, options, callback));
+  }
+
+  private async renderNow(view: string, options?: RenderOptions, callback?: (err: Error | null, html?: string) => void): Promise<void> {
     if (typeof options === "function") {
       callback = options;
       options = {};

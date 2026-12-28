@@ -19,7 +19,7 @@ import { FastMatcher, type MatchResult } from "./fast-matcher";
 import { getPathname } from "../utils/url";
 import { compilePath, compilePrefix, decodeParams, readParams, regexKeys, type Params, type PrefixMatch } from "./path-pattern";
 import { Route } from "./route";
-import type { RouteParams } from "./route-params";
+import type { ParamsOf } from "./route-params";
 
 /** Middleware or a mounted router, as registered with use(). */
 interface Layer {
@@ -39,7 +39,6 @@ export interface WebSocketGuard {
   params: Params;
 }
 
-type ErrorBubble = (err: unknown) => Promise<Response>;
 
 /**
  * "done": every handler called next(). "stopped": the response has been sent or started.
@@ -60,6 +59,8 @@ type ParamHandler = (
   value: string,
   name: string
 ) => void;
+
+type Middleware = HandlerArgument<Record<string, string>, unknown, QueryValues> | Router<any> | Middleware[];
 
 const ROUTE_SIGNAL = Symbol("skip route");
 const ROUTER_SIGNAL = Symbol("skip router");
@@ -84,9 +85,11 @@ function sortHandlers(name: string, args: HandlerArgument[]): { handlers: Handle
   return { handlers, errorHandlers };
 }
 
-export class Router {
+/** `Inherited`: parameters a parent router may add. Any name, unless this is the app itself. */
+export class Router<Inherited = Record<string, string>> {
   protected routes: RouteDefinition[] = [];
   protected errorHandlers: ErrorHandler[] = [];
+  private errorHandlerOrder: number[] = []; // where each of them was registered
   protected layers: Layer[] = [];
   private runs: MergedLayer[] | null = null;
   private order = 0;
@@ -147,22 +150,22 @@ export class Router {
   }
 
   // Assigned to the prototype below the class
-  declare get: RouteMethod<this>;
-  declare post: RouteMethod<this>;
-  declare put: RouteMethod<this>;
-  declare delete: RouteMethod<this>;
-  declare patch: RouteMethod<this>;
-  declare options: RouteMethod<this>;
-  declare head: RouteMethod<this>;
-  declare all: RouteMethod<this>;
+  declare get: RouteMethod<this, Inherited>;
+  declare post: RouteMethod<this, Inherited>;
+  declare put: RouteMethod<this, Inherited>;
+  declare delete: RouteMethod<this, Inherited>;
+  declare patch: RouteMethod<this, Inherited>;
+  declare options: RouteMethod<this, Inherited>;
+  declare head: RouteMethod<this, Inherited>;
+  declare all: RouteMethod<this, Inherited>;
 
-  route<const P extends RoutePath>(path: P): Route<RouteParams<P>> {
+  route<const P extends RoutePath>(path: P): Route<ParamsOf<P, Inherited>> {
     return new Route(path, this);
   }
 
-  use(...handlers: Array<HandlerArgument<Record<string, string>, unknown, QueryValues> | Router>): this;
+  use(...handlers: Middleware[]): this;
   use(...handlers: ErrorHandler[]): this;
-  use(path: RoutePath, ...handlers: Array<HandlerArgument<Record<string, string>, unknown, QueryValues> | Router>): this;
+  use(path: RoutePath, ...handlers: Middleware[]): this;
   use(path: RoutePath, ...handlers: ErrorHandler[]): this;
   use(...args: any[]): this {
     const first = args[0];
@@ -192,6 +195,7 @@ export class Router {
   }
 
   private addErrorHandler(path: string | RegExp | null, handler: ErrorHandler): void {
+    this.errorHandlerOrder.push(this.order++);
     if (path === null) {
       this.errorHandlers.push(handler);
       return;
@@ -408,12 +412,21 @@ export class Router {
     res.setReq(req);
     if (server?.requestIP) req.setSocketIp(server.requestIP(original)?.address ?? null);
 
-    return (await this.dispatch(req, res)) ?? this.unmatched(req, res);
+    try {
+      return (await this.dispatch(req, res)) ?? (await this.unmatched(req, res));
+    } catch (err) {
+      // The response itself could not be built. Without this, Bun would show its own error
+      // page, which includes source code when NODE_ENV is not "production".
+      logOf(req).error(describe(err));
+      return Response.json({ error: "Internal Server Error" }, { status: 500 });
+    }
   }
 
   /**
    * Run everything registered on this router that matches, in registration order.
    * Returns null when all of it called next(), so the parent router can carry on.
+   *
+   * With `nested`, an error nobody here handles is thrown for the parent router to handle.
    *
    * Mounted routers receive the same req/res as their parent, so whatever parent
    * middleware set (user, body, headers, session) carries over.
@@ -422,7 +435,7 @@ export class Router {
     req: BunRequest,
     res: BunResponse,
     parentParams?: Params,
-    bubble?: ErrorBubble
+    nested = false
   ): Promise<Response | null> {
     this._appContext?.setApp(req, res);
     const inherited = this._mergeParams && parentParams ? parentParams : undefined;
@@ -434,7 +447,7 @@ export class Router {
     let method = req.method;
     let pathname = req.pathname;
     let route: MatchResult | null | undefined; // undefined: not looked up yet
-    let seenParams: Map<string, string> | undefined;
+    let seenParams: SeenParams | undefined;
 
     for (;;) {
       let errorHandlers: ErrorHandler[] | undefined;
@@ -458,7 +471,7 @@ export class Router {
           } else {
             const found = this.matchLayer(layer, pathname);
             if (!found) continue;
-            result = await this.runLayer(layer, found, req, res, inherited, bubble);
+            result = await this.runLayer(layer, found, req, res, inherited);
             if (layer.router && result instanceof Response) return result;
           }
         } else if (route) {
@@ -472,7 +485,7 @@ export class Router {
           if (this.paramHandlers.size > 0 && route.keys.length > 0) {
             handlers = [...this.paramSteps(params, (seenParams ??= new Map())), ...handlers];
           }
-          const pending = this.runPipeline(handlers, req, res);
+          const pending = this.runPipeline(handlers, req, res, 0, true);
           result = isPromise(pending) ? await pending : pending;
           route = undefined;
           if (result === "done") req.params = { ...inherited };
@@ -484,7 +497,12 @@ export class Router {
         if (result !== "done") return this.withResponseHeaders(result, res);
       } catch (err) {
         if (err === ROUTER_SIGNAL) return null;
-        if (err !== ROUTE_SIGNAL) return this.handleError(err, req, res, bubble, errorHandlers);
+        if (err !== ROUTE_SIGNAL) {
+          const outcome = await this.handleError(err, req, res, done, nested, errorHandlers);
+          if (outcome instanceof Response) return outcome;
+          done = outcome;
+          while (layers[position] && layers[position]!.last <= done) position++;
+        }
         route = undefined;
         req.params = { ...inherited };
       }
@@ -524,8 +542,7 @@ export class Router {
     { path, length, params }: PrefixMatch & { path: string },
     req: BunRequest,
     res: BunResponse,
-    inherited: Params | undefined,
-    bubble: ErrorBubble | undefined
+    inherited: Params | undefined
   ): Promise<PipelineResult> {
     const { pathname, baseUrl, params: savedParams } = req;
     const inner = path.slice(length) || "/";
@@ -545,11 +562,7 @@ export class Router {
     let result: PipelineResult;
     try {
       if (layer.router) {
-        // The router's own error handlers come first, then ours, then our parent's
-        const childBubble = this.errorHandlers.length > 0
-          ? (err: unknown) => { restore(); return this.handleError(err, req, res, bubble); }
-          : bubble;
-        result = (await layer.router.dispatch(req, res, inherited ? { ...inherited, ...params } : params, childBubble)) ?? "done";
+        result = (await layer.router.dispatch(req, res, inherited ? { ...inherited, ...params } : params, true)) ?? "done";
       } else {
         req.params = { ...savedParams, ...params };
         result = await this.runPipeline(layer.handlers, req, res);
@@ -563,20 +576,38 @@ export class Router {
     return result;
   }
 
-  /** param() callbacks for a route. Each runs once per value, even when several routes match. */
-  private paramSteps(params: Params, seen: Map<string, string>): Handler[] {
+  /**
+   * param() callbacks for a route. Each runs once per value, even when several routes match.
+   * Later routes get the same outcome: the value it left behind, or being skipped.
+   */
+  private paramSteps(params: Params, seen: SeenParams): Handler[] {
     const steps: Handler[] = [];
     for (const [name, raw] of Object.entries(params)) {
       const value = raw as string;
       const handlers = this.paramHandlers.get(name);
-      if (!handlers || seen.get(name) === String(value)) continue;
-      seen.set(name, String(value));
+      if (!handlers) continue;
+      const earlier = seen.get(name);
+      if (earlier?.value === String(value)) {
+        steps.push((req, _res, next) => {
+          if (!earlier.passed) return next("route");
+          (req.params as Record<string, unknown>)[name] = earlier.result;
+          next();
+        });
+        continue;
+      }
+      const outcome: ParamOutcome = { value: String(value), passed: false, result: undefined };
+      steps.push((_req, _res, next) => { seen.set(name, outcome); next(); });
       for (const handler of handlers) steps.push((req, res, next) => handler(req, res, next, value, name));
+      steps.push((req, _res, next) => {
+        outcome.passed = true;
+        outcome.result = req.params[name];
+        next();
+      });
     }
     return steps;
   }
 
-  private finish(res: BunResponse): Response | Promise<Response> {
+  protected finish(res: BunResponse): Response | Promise<Response> {
     return res.isStreaming() ? res.toStreamingResponse() : res.toResponse();
   }
 
@@ -645,13 +676,17 @@ export class Router {
    * request waits, as in Express: an answer from a callback must not be lost, and nothing
    * may pass callback-style middleware such as an auth check before it has decided.
    *
+   * next("route") skips the rest of a route (`isRoute`). In middleware it is a plain next(),
+   * as in Express, so it cannot skip the middleware that follows.
+   *
    * Synchronous handlers complete without creating a promise.
    */
   protected runPipeline(
     handlers: Handler[],
     req: BunRequest,
     res: BunResponse,
-    start = 0
+    start = 0,
+    isRoute = false
   ): PipelineResult | Promise<PipelineResult> {
     for (let i = start; i < handlers.length; i++) {
       if (res.isSent()) return "stopped";
@@ -671,24 +706,24 @@ export class Router {
         result = handlers[i]!(req, res, next);
       } catch (err) {
         if (!res.headersSent) throw err;
-        this.reportLate(err, req, res);
+        this.reportLate(err, req, res, !called);
         return "stopped";
       }
 
       if (called || res.headersSent) {
-        if (isPromise(result)) result.then(undefined, (err) => this.reportLate(err, req, res));
+        if (isPromise(result)) result.then(undefined, (err) => this.reportLate(err, req, res, !called));
         if (!called) return "stopped";
       } else if (result instanceof Response) {
         return result;
       } else {
-        return this.waitFor(result, req, res, (fn) => { wake = fn; }).then((returned) => {
+        return this.waitFor(result, req, res, (fn) => { wake = fn; }, () => !called).then((returned) => {
           if (returned) return returned;
           if (!called) return "stopped";
-          raise(error);
-          return this.runPipeline(handlers, req, res, i + 1);
+          raise(error, isRoute);
+          return this.runPipeline(handlers, req, res, i + 1, isRoute);
         });
       }
-      raise(error);
+      raise(error, isRoute);
     }
     return res.isSent() ? "stopped" : "done";
   }
@@ -698,7 +733,8 @@ export class Router {
     result: unknown,
     req: BunRequest,
     res: BunResponse,
-    onNext: (wake: () => void) => void
+    onNext: (wake: () => void) => void,
+    ownsResponse: () => boolean
   ): Promise<Response | undefined> {
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -711,11 +747,11 @@ export class Router {
       };
       const wake = () => settle(() => resolve(undefined));
       onNext(wake);
-      res._onSent(wake);
+      res._onSent((err) => (err === undefined ? wake() : settle(() => reject(err))));
       if (isPromise(result)) {
         result.then(
           (value) => { if (value instanceof Response) settle(() => resolve(value)); },
-          (err) => { if (settled) this.reportLate(err, req, res); else settle(() => reject(err)); }
+          (err) => { if (settled) this.reportLate(err, req, res, ownsResponse()); else settle(() => reject(err)); }
         );
       }
     });
@@ -740,36 +776,51 @@ export class Router {
     return stop;
   }
 
-  /** An error after the response was sent has nowhere to go but the log. */
-  private reportLate(err: unknown, req: BunRequest, res: BunResponse): void {
-    logOf(req).error(`Error after the response to ${req.method} ${req.originalUrl.split("?")[0]} was sent: ${describe(err)}`);
-    if (!res.isSent()) res._abort(err);
+  /**
+   * An error that comes too late to answer with goes to the log. If the handler that failed
+   * was the one writing the response, its stream is broken off. If it had called next(),
+   * the response belongs to a later handler and is left alone.
+   */
+  private reportLate(err: unknown, req: BunRequest, res: BunResponse, ownsResponse: boolean): void {
+    const when = res.headersSent ? "the response was sent" : "next() was called";
+    logOf(req).error(`Error after ${when} for ${req.method} ${req.originalUrl.split("?")[0]}: ${describe(err)}`);
+    if (ownsResponse && res.isStreaming() && !res.isSent()) res._abort(err);
   }
 
+  /**
+   * Answer an error. Returns the position to go on from instead when an error handler calls
+   * next() without an error. Only a handler registered after the failing one can do that:
+   * going on from an earlier one would skip whatever stands between, such as an auth check.
+   */
   private async handleError(
     err: unknown,
     req: BunRequest,
     res: BunResponse,
-    bubble?: ErrorBubble,
+    failedAt: number,
+    nested: boolean,
     routeHandlers: ErrorHandler[] = []
-  ): Promise<Response> {
-    for (const handler of [...routeHandlers, ...this.errorHandlers]) {
+  ): Promise<Response | number> {
+    const handlers = [
+      ...routeHandlers.map((handler) => ({ handler, order: -1 })),
+      ...this.errorHandlers.map((handler, i) => ({ handler, order: this.errorHandlerOrder[i]! })),
+    ];
+    for (const { handler, order } of handlers) {
       try {
         const current = err;
         const step: Handler = (rq, rs, next) => handler(current, rq, rs, next);
         const result = await this.runPipeline([step], req, res);
-        if (result === "stopped") return this.finish(res);
+        if (result === "stopped") return await this.finish(res);
         if (result !== "done") return this.withResponseHeaders(result, res);
+        if (order > failedAt) return order;
       } catch (next) {
-        if (next !== ROUTE_SIGNAL && next !== ROUTER_SIGNAL) err = next;
+        if (next !== ROUTER_SIGNAL) err = next;
       }
     }
 
-    // No local handler handled it — bubble to parent if available
-    if (bubble) return bubble(err);
+    if (nested) throw err;
 
     if (res.headersSent) {
-      this.reportLate(err, req, res);
+      this.reportLate(err, req, res, true);
       return this.finish(res);
     }
 
@@ -796,17 +847,29 @@ for (const method of ["get", "post", "put", "delete", "patch", "options", "head"
 }
 
 /** Headers that describe a body which is being replaced. */
-const BODY_HEADERS = ["content-encoding", "content-language", "content-range", "content-length", "etag", "last-modified", "cache-control"];
+const BODY_HEADERS = ["content-encoding", "content-language", "content-range", "content-length", "etag", "last-modified", "cache-control", "content-disposition"];
 
 interface MergedLayer extends Layer {
   /** Order of the last middleware merged into this one. */
   last: number;
 }
 
+interface ParamOutcome {
+  value: string;
+  /** False until every callback has called next(). */
+  passed: boolean;
+  result: unknown;
+}
+
+type SeenParams = Map<string, ParamOutcome>;
+
 /** next(value): "route" and "router" skip ahead, null and undefined continue, the rest is an error. */
-function raise(value: unknown): void {
+function raise(value: unknown, isRoute: boolean): void {
   if (!value) return;
-  if (value === "route") throw ROUTE_SIGNAL;
+  if (value === "route") {
+    if (isRoute) throw ROUTE_SIGNAL;
+    return;
+  }
   if (value === "router") throw ROUTER_SIGNAL;
   throw value;
 }

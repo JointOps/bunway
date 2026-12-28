@@ -765,7 +765,7 @@ describe("req.fresh / req.stale", () => {
     const req = createFreshReq(
       "http://localhost/test",
       { "if-none-match": '"abc"' },
-      100,
+      101,
       { "etag": '"abc"' }
     );
     expect(req.fresh).toBe(false);
