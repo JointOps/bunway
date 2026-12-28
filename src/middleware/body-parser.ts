@@ -62,7 +62,7 @@ export function json(options: JsonOptions = {}): Handler {
   const limit = options.limit ?? DEFAULT_LIMIT;
   const typeMatcher = options.type ?? "application/json";
 
-  return async (req, res, next) => {
+  return (req, _res, next) => {
     if (req.isBodyParsed()) {
       next();
       return;
@@ -74,14 +74,10 @@ export function json(options: JsonOptions = {}): Handler {
       return;
     }
 
-    try {
-      await req.parseJson(limit);
-      next();
-    } catch (err) {
-      const status = (err as { status?: number }).status || 400;
-      const message = err instanceof Error ? err.message : "Invalid JSON";
-      next(new HttpError(status, message));
-    }
+    return req.parseJson(limit).then(
+      () => next(),
+      (err) => next(new HttpError(err?.status || 400, err instanceof Error ? err.message : "Invalid JSON"))
+    );
   };
 }
 
@@ -89,7 +85,7 @@ export function urlencoded(options: UrlencodedOptions = {}): Handler {
   const limit = options.limit ?? DEFAULT_LIMIT;
   const typeMatcher = options.type ?? "application/x-www-form-urlencoded";
 
-  return async (req, res, next) => {
+  return (req, _res, next) => {
     if (req.isBodyParsed()) {
       next();
       return;
@@ -101,14 +97,10 @@ export function urlencoded(options: UrlencodedOptions = {}): Handler {
       return;
     }
 
-    try {
-      await req.parseUrlencoded(limit);
-      next();
-    } catch (err) {
-      const status = (err as { status?: number }).status || 400;
-      const message = err instanceof Error ? err.message : "Invalid form data";
-      next(new HttpError(status, message));
-    }
+    return req.parseUrlencoded(limit).then(
+      () => next(),
+      (err) => next(new HttpError(err?.status || 400, err instanceof Error ? err.message : "Invalid form data"))
+    );
   };
 }
 
@@ -116,7 +108,7 @@ export function text(options: TextOptions = {}): Handler {
   const limit = options.limit ?? DEFAULT_LIMIT;
   const typeMatcher = options.type ?? "text/plain";
 
-  return async (req, res, next) => {
+  return (req, _res, next) => {
     if (req.isBodyParsed()) {
       next();
       return;
@@ -128,14 +120,10 @@ export function text(options: TextOptions = {}): Handler {
       return;
     }
 
-    try {
-      await req.parseText(limit);
-      next();
-    } catch (err) {
-      const status = (err as { status?: number }).status || 400;
-      const message = err instanceof Error ? err.message : "Invalid text";
-      next(new HttpError(status, message));
-    }
+    return req.parseText(limit).then(
+      () => next(),
+      (err) => next(new HttpError(err?.status || 400, err instanceof Error ? err.message : "Invalid text"))
+    );
   };
 }
 

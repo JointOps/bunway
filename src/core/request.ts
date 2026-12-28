@@ -696,7 +696,7 @@ export class BunRequest {
 
       const stream = this._original.body;
       if (limit === Infinity || length !== undefined || !stream) {
-        this._rawBody = new Uint8Array(await this._original.arrayBuffer());
+        this._rawBody = await this._original.bytes();
       } else {
         // No declared length (chunked): count while reading
         const chunks: Uint8Array[] = [];
