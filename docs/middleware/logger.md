@@ -5,7 +5,7 @@ description: Morgan-compatible request logging for bunWay with predefined and cu
 
 # Logger Middleware
 
-Request logging compatible with Morgan. Same format strings, same output—just faster.
+Request logging compatible with Morgan. Same format strings, same output.
 
 ## Quick Start
 
@@ -210,7 +210,7 @@ app.use(logger((tokens, req, res, meta) => {
 
 ## Migration from Morgan
 
-The API is identical:
+The API is the same:
 
 ```js
 // Express + Morgan
@@ -224,4 +224,4 @@ app.use(logger('dev'));
 app.use(logger(':method :url :status'));
 ```
 
-Same formats. Same tokens. Just faster.
+Same formats, same tokens.

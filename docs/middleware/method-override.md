@@ -8,7 +8,7 @@ description: Support PUT, DELETE, and PATCH from HTML forms using bunWay's metho
 `methodOverride()` lets HTML forms send `PUT`, `DELETE`, and `PATCH` requests by embedding the desired method in a header, query string, or body field. The browser sends a `POST`; the middleware rewrites `req.method` before the router sees it.
 
 ::: tip Coming from Express?
-Drop-in for the `method-override` npm package. Same header, same query-string, same body field lookup.
+Replaces the `method-override` npm package. Same header, same query-string, same body field lookup.
 :::
 
 ## Basic usage — header

@@ -83,13 +83,13 @@ bunway is a community-powered project building the Bun-native, Express-compatibl
   </div>
   <div class="timeline__node">
     <span class="timeline__badge progress">Phase 6 · In Progress</span>
-    <h3>Middleware hardening & 100% parity</h3>
-    <p>Every middleware is working — now we're completing them to full parity with their Express counterparts and hardening with comprehensive test coverage.</p>
+    <h3>Middleware hardening</h3>
+    <p>Every middleware is working — now we're testing them against their Express counterparts and closing the gaps.</p>
     <ul>
       <li class="todo">Full test suites for all 26 middleware</li>
-      <li class="todo">100% option parity with Express counterpart packages</li>
+      <li class="todo">The remaining options of the Express counterparts</li>
       <li class="todo">Edge case coverage and stress testing</li>
-      <li class="todo">Pluggable stores for rate-limit (Redis, etc.)</li>
+      <li>Pluggable stores for <code>rateLimit()</code></li>
       <li class="todo">Byte range support in <code>serveStatic</code></li>
       <li class="todo">IETF standard rate limit headers (draft-6)</li>
       <li class="todo">Metrics endpoint (Prometheus)</li>

@@ -85,9 +85,7 @@ Options:
 | `extended` | `boolean`                                           | `false`                               | Parse nested objects (qs-style)       |
 | `type`     | `string \| RegExp \| ((contentType) => boolean)`    | `"application/x-www-form-urlencoded"` | Match strategy for enabling the parser |
 
-::: warning `extended` not yet implemented
-`extended` is accepted for Express API compatibility but is not currently implemented. All urlencoded bodies are parsed with `URLSearchParams` — nested object syntax (`a[b]=1`) is not supported regardless of this option.
-:::
+With `extended: true`, `a[b]=1&c[]=2` gives `{ a: { b: "1" }, c: ["2"] }`. `depth` (default 32) and `parameterLimit` (default 1000) bound what a client can send; more gives `400`. Without it, only repeated fields become arrays.
 
 ## text()
 

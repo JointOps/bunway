@@ -210,7 +210,7 @@ const original = unsignCookie(signed, 'secret');
 
 ## Migration from cookie-parser
 
-The API is identical:
+The API is the same:
 
 ```js
 // Express
@@ -222,4 +222,4 @@ import { cookieParser } from 'bunway';
 app.use(cookieParser({ secret: 'my-secret' }));
 ```
 
-Same behavior. Just faster.
+Same behavior.

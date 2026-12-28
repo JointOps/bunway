@@ -67,6 +67,7 @@ interface TokenVaultOptions {
     path?: string;                             // default: '/auth/refresh'
     domain?: string;
   };
+  revokeOnReuse?: boolean;   // End the whole login on reuse (default: true)
   onReuse?: (familyId: string, req?: BunRequest) => Promise<void> | void;
 }
 ```
@@ -101,7 +102,7 @@ Every refresh token carries a unique `jti` and a `familyId` (`fid`) shared acros
 
 1. Verifies the refresh token's signature and expiry
 2. Calls `store.consume(jti)`, which atomically marks that `jti` as used
-3. If the `jti` was **already** consumed, this is treated as **reuse** — `onReuse(familyId, req)` fires (errors from the hook are swallowed) and `rotate()` throws `HttpError(401, "Refresh token already used")`
+3. If the `jti` was **already** consumed, this is treated as **reuse** — the whole family is revoked (unless `revokeOnReuse: false`), `onReuse(familyId, req)` fires (errors from the hook are swallowed) and `rotate()` throws `HttpError(401, "Refresh token already used")`
 4. If the `jti` is unknown or was wiped by `revokeAll()`, `rotate()` throws `HttpError(401, "Refresh token not found or revoked")`
 5. Otherwise, a new access/refresh token pair is issued, the new refresh token's `jti` is stored under the **same** `familyId`, and the old entry stays consumed
 

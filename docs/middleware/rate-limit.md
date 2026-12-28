@@ -46,6 +46,7 @@ Retry-After: 60  (only when rate limited)
 interface RateLimitOptions {
   windowMs?: number;    // Time window in ms (default: 60000)
   max?: number;         // Max requests per window (default: 100)
+  store?: RateLimitStore; // Where hits are counted (default: this process)
   message?: string | object;  // Error message when limited
   statusCode?: number;  // Error status (default: 429)
   headers?: boolean;    // Include rate limit headers (default: true)
@@ -128,6 +129,25 @@ app.use('/auth/login', authLimiter);
 ```
 
 ---
+
+## Sharing Limits Between Servers
+
+Give `store` an object with an `increment()` method. If it fails, the request is let through and the error is logged.
+
+```ts
+import { rateLimit, type RateLimitStore } from "bunway";
+import { redis } from "bun";
+
+const store: RateLimitStore = {
+  async increment(key, windowMs) {
+    const count = await redis.incr(key);
+    if (count === 1) await redis.pexpire(key, windowMs);
+    return { count, resetAt: Date.now() + (await redis.pttl(key)) };
+  },
+};
+
+app.use(rateLimit({ store, max: 100 }));
+```
 
 ## hitlimit-bun (Advanced)
 

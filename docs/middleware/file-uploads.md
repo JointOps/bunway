@@ -8,7 +8,7 @@ description: Handle multipart file uploads with bunWay's multer-compatible uploa
 Handle multipart file uploads with a multer-compatible API. Memory and disk storage engines included out of the box.
 
 ::: tip Coming from Express?
-This works just like `multer`. Same `.single()`, `.array()`, `.fields()` API. Same file object shape. Drop-in replacement.
+This works just like `multer`. Same `.single()`, `.array()`, `.fields()` API. Same file object shape. The `multer` package itself does not run on bunWay.
 :::
 
 ## Quick Start
@@ -122,7 +122,7 @@ app.post('/upload', upload.any(), (req, res) => {
 
 ## Configured Instance
 
-The default `upload` export uses memory storage with no limits. Create a configured instance for more control:
+By default files stay in memory, with at most 10 MB per file, 10 files (or your `maxCount`) and 100 fields; more gives `413`. Create a configured instance for more control:
 
 ```ts
 import { upload, diskStorage } from 'bunway';
@@ -423,7 +423,7 @@ app.post('/submit', formUpload.fields([
 
 ## Migration from multer
 
-The API is a drop-in replacement:
+The API is the same:
 
 ```js
 // Express + multer
@@ -439,4 +439,4 @@ const configured = upload({
 app.post('/upload', configured.single('file'), handler);
 ```
 
-Same patterns. Same file object shape. Just faster.
+Same patterns, same file object shape.

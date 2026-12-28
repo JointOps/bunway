@@ -32,9 +32,9 @@ app.use(hpp());
 
 1. **Query params**: De-duplicates to the last value; original multi-value array moved to `req.locals.queryPolluted`
 2. **Body params**: De-duplicates to the last value; original multi-value array moved to `req.locals.bodyPolluted`
-3. **URLSearchParams safety**: bunWay's `req.query.get()` already returns the last value — HPP adds detection and body sanitization
+3. **URLSearchParams safety**: `req.query.role` and `req.query.get("role")` both give the last value
 
-Original multi-value params are preserved in `req.locals.queryPolluted` and `req.locals.bodyPolluted` for inspection — whitelisted params are left untouched in both places.
+Original multi-value params are preserved in `req.locals.queryPolluted` and `req.locals.bodyPolluted` (also `req.queryPolluted` and `req.bodyPolluted`, as in the `hpp` package) for inspection — whitelisted params are left untouched in both places.
 
 ## Options
 

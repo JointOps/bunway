@@ -5,7 +5,7 @@ description: All built-in middleware in bunWay—sessions, security, logging, ra
 
 # Middleware Overview
 
-bunWay ships with a complete set of Express-compatible middleware—no npm hunting required. Same APIs you know, just faster.
+bunWay ships with a complete set of Express-compatible middleware—no npm hunting required. Same APIs you know.
 
 ::: tip Authentication
 Choosing between JWT, Passport, and Token Vault? See the [Authentication overview](./auth) for how they compare and compose.

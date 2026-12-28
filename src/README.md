@@ -2,7 +2,7 @@
 
 **Express API. Bun speed. Zero dependencies. 26 middleware built in.**
 
-Stop choosing between rewriting your backend and missing out on Bun's performance. bunWay gives you a third option: **change your import and ship.**
+Keep writing Express on Bun. Most apps change the import and swap a few middleware packages for the built-in ones.
 
 ```ts
 // before
@@ -13,10 +13,10 @@ const app = express();
 import { bunway } from "bunway";
 const app = bunway();
 
-// everything else stays the same.
+// routes and handlers stay as they are
 ```
 
-Same `(req, res, next)`. Same middleware. Same routing. Same muscle memory. **Broad Express 4.x API parity** — see the [migration guide](https://bunway.jointops.dev/guide/express-migration.html#what-s-different) for the handful of differences.
+Same `(req, res, next)`, tested against Express 5. The [compatibility page](https://bunway.jointops.dev/guide/compatibility.html) lists what works and what does not: packages that need Node streams or a Node `http.Server` do not work yet.
 
 ---
 
@@ -82,9 +82,9 @@ In Express, that's 8 separate `npm install` commands, 8 packages to audit, 8 set
 
 ---
 
-## Everything You Know About Express Works Here
+## Familiar From Express
 
-### Routing — All of It
+### Routing
 
 ```ts
 // Parameterized routes
@@ -119,11 +119,11 @@ req.is("text/*");                                 // wildcard MIME matching
 req.acceptsLanguages("en");                       // matches en-US, en-GB
 ```
 
-### Response — Express-Identical Behavior
+### Response
 
 ```ts
 res.send("hello");          // → text/html; charset=utf-8
-res.send({ ok: true });     // → application/json
+res.send({ ok: true });     // → application/json; charset=utf-8
 res.send(buffer);           // → application/octet-stream
 res.status(201).json(data); // chainable
 
@@ -169,7 +169,7 @@ app.post("/users", validate({
 app.use(helmet());                                         // 11 security headers
 app.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 100 })); // per-IP rate limiting
 app.use(hpp());                                             // parameter pollution protection
-app.use(csrf());                                            // CSRF tokens
+app.use(csrf({ secret: process.env.CSRF_SECRET! }));                                            // CSRF tokens
 app.use(timeout(5000));                                     // 408 on slow requests
 ```
 
@@ -197,7 +197,7 @@ process.on("SIGTERM", () => app.close());
 |---|---|
 | Production dependencies | **0** |
 | Built-in middleware | **26** |
-| Test suite | **1,662 tests** · 3,653 assertions |
+| Test suite | **2,500+ tests** |
 | TypeScript | **Strict mode** · no `any` · types included |
 
 ---
@@ -213,7 +213,7 @@ process.on("SIGTERM", () => app.close());
 
 ## The Mission
 
-**Make Bun accessible to every Express developer on earth.** No rewrites. No new patterns to memorize. You bring your Express knowledge — bunWay brings Bun's performance.
+**Make Bun accessible to every Express developer on earth.** You bring your Express knowledge — bunWay brings Bun's performance.
 
 ---
 

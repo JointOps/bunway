@@ -8,7 +8,7 @@ description: Protect bunWay apps against Cross-Site Request Forgery attacks usin
 `csrf()` protects against Cross-Site Request Forgery attacks using the double-submit cookie pattern. Every state-changing request must include a valid token — no external packages required.
 
 ::: tip Coming from Express?
-Replaces `csurf`. Same concept, same token flow — `req.csrfToken()` works identically.
+Replaces `csurf`. Same concept, same token flow — `req.csrfToken()` works the same way.
 :::
 
 ## Quick Start

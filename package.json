@@ -1,7 +1,7 @@
 {
   "name": "bunway",
   "version": "1.1.0",
-  "description": "The Express-compatible web framework for Bun. Same API, zero dependencies, 26 built-in middleware, 97%+ Express parity.",
+  "description": "Express-style web framework for Bun. Zero dependencies, 26 built-in middleware, tested against Express 5.",
   "private": true,
   "type": "module",
   "module": "./src/index.ts",
@@ -89,7 +89,8 @@
     "prepare:dist": "rm -rf dist && bun run build && bun scripts/prepare-dist.mjs",
     "check:dist": "bun scripts/verify-dist.mjs",
     "release": "bun run typecheck && bun run test && bun run docs:build && bun run prepare:dist && bun run check:dist && npm publish dist --access public",
-    "compat": "bun install --cwd tests/ecosystem --frozen-lockfile && bun tests/ecosystem/run.ts"
+    "compat": "bun install --cwd tests/ecosystem --frozen-lockfile && bun tests/ecosystem/run.ts",
+    "compat:docs": "bun run compat && bun scripts/compat-docs.mjs"
   },
   "devDependencies": {
     "@types/bun": "latest",

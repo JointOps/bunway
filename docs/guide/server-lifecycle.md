@@ -27,6 +27,15 @@ app.listen(3000, () => {
 app.listen({ port: 3000, hostname: "0.0.0.0" });
 ```
 
+| Option | Default | Description |
+|---|---|---|
+| `idleTimeout` | `10` | Seconds before an idle connection is closed, `0` for never |
+| `reusePort` | `false` | Let several processes share the port (Linux) |
+| `maxRequestBodySize` | 128 MB | Upper limit for every route, in bytes |
+| `development` | off in production | Bun's development mode |
+
+`listen()` throws if the port is taken.
+
 ### Random Port (Testing)
 
 ```ts

@@ -4,13 +4,13 @@
 [![CI](https://github.com/JointOps/bunway/actions/workflows/ci.yml/badge.svg)](https://github.com/JointOps/bunway/actions/workflows/ci.yml)
 [![bun only](https://img.shields.io/badge/runtime-bun%201.0+-1e7c73?logo=bun&logoColor=white)](https://bun.sh)
 [![zero deps](https://img.shields.io/badge/dependencies-0-brightgreen)](https://www.npmjs.com/package/bunway)
-[![tests](https://img.shields.io/badge/tests-2423%20passing-brightgreen)]()
+[![tests](https://img.shields.io/badge/tests-2500%2B%20passing-brightgreen)]()
 [![docs](https://img.shields.io/badge/docs-bunway.jointops.dev-3fc5b7)](https://bunway.jointops.dev/)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey.svg)](./LICENSE)
 
 **Express API. Bun speed. Zero dependencies.**
 
-bunWay is a web framework for Bun that speaks Express fluently. Same `(req, res, next)` signature. Same middleware patterns. Same routing. Just faster, lighter, and with 26 middleware built right in. No rewrites. No new API to learn. Drop it in and ship.
+bunWay is a web framework for Bun that speaks Express fluently. Same `(req, res, next)` signature, same middleware patterns, same routing, with 26 middleware built in. Most Express code runs after changing the import; [what works and what does not](https://bunway.jointops.dev/guide/compatibility.html) is tested against Express itself.
 
 ```ts
 import { bunway, cors, helmet, logger, json, session } from "bunway";
@@ -30,7 +30,7 @@ app.get("/users/:id", (req, res) => {
 app.listen(3000);
 ```
 
-If you've written Express before, you just wrote bunWay.
+If you've written Express before, this is familiar.
 
 ---
 
@@ -57,8 +57,8 @@ bunWay ships all of that in a single import with zero dependencies.
 | **Middleware** | Install, configure, and maintain separately | **26 built-in**, one import |
 | **TypeScript** | `@types/express` + build step | Native. Strict types included. |
 | **TLS/HTTPS** | `https.createServer(opts, app)` | `app.listen({ tls: { cert, key } })` |
-| **API compatibility** | — | **Broad** Express 4.x parity — [see what's different](https://bunway.jointops.dev/guide/express-migration.html#what-s-different) |
-| **Learning curve** | — | **None.** Same API. |
+| **API compatibility** | — | Tested against Express 5: [35 of 40 core checks, 27 of 39 packages and patterns](https://bunway.jointops.dev/guide/compatibility.html) |
+| **Speed** | 1× (Express on Bun) | 1.4–2× in [our benchmark](./benchmark), same machine and runtime |
 
 ### By the numbers
 
@@ -66,7 +66,7 @@ bunWay ships all of that in a single import with zero dependencies.
 |--------|-------|
 | Production dependencies | **0** |
 | Built-in middleware | **26** |
-| Test suite | **2,423 tests**, 4,837 assertions |
+| Test suite | **2,500+ tests** |
 | TypeScript | **100%** strict mode |
 
 ---
@@ -100,9 +100,9 @@ That's it. No boilerplate. No config files. No dependency tree.
 
 ## Express Compatibility
 
-bunWay implements the Express 4.x API surface. Your existing code, middleware patterns, and muscle memory all transfer directly.
+bunWay implements the Express API on `Bun.serve()`. CI sends the same requests to a real Express 5 app and compares the answers; the [compatibility page](https://bunway.jointops.dev/guide/compatibility.html) lists every package that works and every one that does not. Packages that need Node streams or a Node `http.Server`, such as `multer`, `http-proxy-middleware`, `socket.io` and `supertest`, do not work yet.
 
-### Core API — What Works Identically
+### Core API
 
 | Express | bunWay | Notes |
 |---------|--------|-------|
@@ -128,16 +128,17 @@ bunWay implements the Express 4.x API surface. Your existing code, middleware pa
 
 ### App Settings
 
-`app.set(key, value)` controls framework behaviour. All settings mirror Express 4.x defaults:
+`app.set(key, value)` controls framework behaviour. The names are those of Express:
 
 | Setting | Default | Description |
 |---------|---------|-------------|
 | `"trust proxy"` | `false` | `true`, number of hops, IP/CIDR string or array, or function |
+| `"query parser"` | `"simple"` | `"simple"`, `"extended"` (`?a[b]=1` gives nested objects) or a function |
 | `"etag"` | `"weak"` | `false`, `"weak"`, `"strong"`, or custom function |
 | `"json spaces"` | `0` | Pretty-print JSON responses (e.g. `2`) |
 | `"strict routing"` | `false` | Distinguish `/foo` from `/foo/` |
 | `"case sensitive routing"` | `false` | Distinguish `/Foo` from `/foo` |
-| `"x-powered-by"` | `true` | Send `X-Powered-By` header |
+| `"x-powered-by"` | `true` | Accepted for compatibility; bunWay never sends the header |
 | `"env"` | `NODE_ENV` | `"development"` or `"production"` |
 | `"jsonp callback name"` | `"callback"` | Query param for JSONP callback |
 | `"view engine"` | `undefined` | Default template file extension |
@@ -156,7 +157,7 @@ app.disable("x-powered-by");
 if (app.enabled("strict routing")) { /* ... */ }
 ```
 
-### Request Object — Full Parity
+### Request Object
 
 | Express | bunWay | Notes |
 |---------|--------|-------|
@@ -166,7 +167,7 @@ if (app.enabled("strict routing")) { /* ... */ }
 | `req.file`, `req.files` | Same | Populated by `upload` middleware |
 | `req.ip` | Same | Proxy-aware client IP |
 | `req.ips` | Same | Array of trusted proxy IPs from `X-Forwarded-For` |
-| `req.get()`, `req.header()` | Same | Header access |
+| `req.get()`, `req.header()`, `req.headers.name` | Same | Header access |
 | `req.is('json')`, `req.is('text/*')` | Same | MIME type checking with wildcards |
 | `req.accepts('json', 'html')` | Same | RFC 7231 quality-value negotiation |
 | `req.acceptsCharsets()` | Same | Charset negotiation |
@@ -193,7 +194,7 @@ if (app.enabled("strict routing")) { /* ... */ }
 | `req.isAuthenticated()`, `req.isUnauthenticated()` | Same | Set by `passport.initialize()` |
 | `req.login()`, `req.logout()` | Same | Set by `passport.initialize()` |
 
-### Response Object — Full Parity
+### Response Object
 
 | Express | bunWay | Notes |
 |---------|--------|-------|
@@ -232,13 +233,14 @@ if (app.enabled("strict routing")) { /* ... */ }
 | `res.forbidden(msg?)` | bunWay | 403 JSON error |
 | `res.notFound(msg?)` | bunWay | 404 JSON error |
 
-### Routing — Full Parity
+### Routing
 
 | Express | bunWay | Notes |
 |---------|--------|-------|
 | `app.get('/users/:id', handler)` | Same | Parameterized routes |
 | `app.get(/\/fly$/, handler)` | Same | Regex routes with named capture groups |
 | `app.all('*', handler)` | Same | Catch-all |
+| `/files/*path`, `/users{/:id}` | Same | Express 5 wildcards (an array of segments) and optional parts |
 | `app.route('/path').get().post()` | Same | Chainable |
 | `app.use(['/v1', '/v2'], router)` | Same | Array path mounting |
 | `app.use('/api', express())` | Same | Sub-app mounting with `mountpath` |
@@ -252,6 +254,11 @@ if (app.enabled("strict routing")) { /* ... */ }
 | Express | bunWay | Why |
 |---------|--------|-----|
 | `app.listen()` returns `http.Server` | Returns `Bun.Server` | Different runtime |
+| Port in use emits `error` | `listen()` throws | Fails at once |
+| Wrong method gives 404 | 405 with `Allow` | More precise |
+| HTML error pages | JSON | Made for APIs |
+| `X-Powered-By` sent | Not sent | Tells attackers less |
+| 100 KB JSON limit | 1 MB | |
 | `https.createServer(opts, app)` | `app.listen({ tls })` | Bun-native TLS |
 | Install 15+ middleware packages | `import { ... } from "bunway"` | All built-in |
 
@@ -426,7 +433,7 @@ Parses raw binary bodies into `req.body` as a `Buffer`.
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `origin` | `"*"` | `"*"`, `true` (reflect), string, RegExp, array, or `(origin, req) => string \| false` |
+| `origin` | `"*"` | Required with `credentials`. `"*"`, `true` (reflect), string, RegExp, array, or `(origin, req) => string \| false` |
 | `methods` | All standard | Allowed HTTP methods |
 | `allowedHeaders` | — | Allowed request headers (mirrors request headers if omitted) |
 | `exposedHeaders` | — | Headers exposed to the browser |
@@ -491,6 +498,7 @@ app.use(helmet({
 | `headers` | `true` | Send `X-RateLimit-*` and `Retry-After` headers |
 | `keyGenerator` | `req.ip` | `(req) => string` — custom key |
 | `skip` | — | `(req) => boolean` — return `true` to bypass |
+| `store` | in memory | A `RateLimitStore`, to share limits between servers |
 | `onLimitReached` | — | `(req) => void` — fired when limit is hit |
 
 The returned handler has two extra properties: `.reset()` clears the store, `.size` returns current store size.
@@ -639,10 +647,11 @@ Issues short-lived access tokens and rotating, single-use refresh tokens with re
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `accessSecret` / `refreshSecret` | _required_ | ≥ 32 characters each |
+| `accessSecret` / `refreshSecret` | _required_ | ≥ 32 characters each, and different |
 | `accessExpiresIn` / `refreshExpiresIn` | _required_ | Lifetimes in seconds |
 | `store` | `new VaultMemoryStore()` | Custom `VaultStore` (Redis/DB for production) |
 | `cookie` | — | If set, refresh tokens are managed as an httpOnly cookie instead of returned in the body |
+| `revokeOnReuse` | `true` | End the whole login when a used refresh token comes back |
 | `onReuse` | — | `(familyId, req?) => void` — fires when a consumed refresh token is replayed |
 
 ```ts
@@ -751,9 +760,9 @@ const disk = diskStorage({
 
 | Limit | Default | Description |
 |-------|---------|-------------|
-| `fileSize` | unlimited | Max file size in bytes |
-| `files` | unlimited | Max number of files |
-| `fields` | unlimited | Max number of non-file fields |
+| `fileSize` | 10 MB | Max file size in bytes |
+| `files` | 10, or `maxCount` | Max number of files |
+| `fields` | 100 | Max number of non-file fields |
 | `fieldSize` | 1mb | Max field value size |
 | `fieldNameSize` | 100 | Max field name length |
 | `parts` | unlimited | Max total parts (files + fields) |
@@ -771,7 +780,18 @@ const multer = upload({
 
 ### `validate(schema, options?)`
 
-Declarative schema validation for `body`, `query`, and `params`.
+Validation for `body`, `query`, and `params`, with a Zod, Valibot or ArkType schema or with rule objects.
+
+```ts
+import { z } from "zod";
+
+app.post("/users/:id", validate({ body: z.object({ email: z.email(), age: z.coerce.number() }) }), (req, res) => {
+  req.body.age;  // number, parsed
+  req.params.id; // string, from the path
+});
+```
+
+Any [Standard Schema](https://standardschema.dev) library works. Handlers get the parsed values.
 
 **Field rules:**
 
@@ -875,7 +895,7 @@ The favicon is read into memory at startup. `If-None-Match` / ETag cache validat
 
 When `development` is `true` and output is a TTY, errors are printed with ANSI colour-coded stack traces.
 
-Integrates with `HttpError` — status, custom headers, and body are forwarded automatically.
+`HttpError` status, headers and body are used, and `err.status` on other errors. In production the message of a 5xx error is replaced by the standard text, unless the error has `expose: true`.
 
 ```ts
 app.use(errorHandler({ development: true }));
@@ -1446,7 +1466,8 @@ The constant `BUNWAY_DEFAULT_PORT` (value: `3000`) is also exported.
 ## Testing
 
 ```
-2,423 tests | 4,837 assertions | 113 test files | ~10s on M-series Mac
+bun test         # 2,500+ tests
+bun run compat   # the same requests against bunWay and Express 5
 ```
 
 Test categories:

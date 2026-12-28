@@ -5,10 +5,10 @@ description: Set HTTP security headers in bunWay with the built-in helmet() midd
 
 # Helmet — Security Headers
 
-`helmet()` sets a suite of HTTP security headers that protect against common web vulnerabilities. It's a drop-in replacement for the `helmet` npm package.
+`helmet()` sets a suite of HTTP security headers that protect against common web vulnerabilities. It takes the options of the `helmet` npm package.
 
 ::: tip Coming from Express?
-`import { helmet } from 'bunway'` replaces `import helmet from 'helmet'`. Options are identical.
+`import { helmet } from 'bunway'` replaces `import helmet from 'helmet'`. Options carry over.
 :::
 
 ## Quick Start

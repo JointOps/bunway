@@ -8,7 +8,7 @@ description: Learn how bunWay's router composes middleware, sub-routers, and nat
 bunway's router uses Express-style ergonomics while staying true to Bun's Fetch APIs. This page explains the lifecycle so you can compose middleware, sub-routers, and custom responses with confidence.
 
 ::: tip Coming from Express?
-If you've used Express routing, you already know bunway routing. The patterns are identical.
+If you've used Express routing, you already know bunway routing. The patterns are the same.
 :::
 
 ## Anatomy of a request
@@ -16,7 +16,7 @@ If you've used Express routing, you already know bunway routing. The patterns ar
 1. **Match** – incoming requests match routes by HTTP method + path (supporting `:params`).
 2. **Pipeline** – global middleware → route-specific middleware/handlers.
 3. **Execution** – each handler receives `(req, res, next)`. Call `next()` to continue the chain.
-4. **Finalization** – the router chooses the final `Response` (explicit return or default 200) and merges header bags (e.g., CORS) before returning.
+4. **Finalization** – the router chooses the final `Response` (what a handler sent or returned; 404 if nothing answered) and merges header bags (e.g., CORS) before returning.
 
 ## Registering routes
 
@@ -57,7 +57,7 @@ const authMiddleware = (req, res, next) => {
 
 ## Chainable routes
 
-Define multiple HTTP methods on the same path without repeating yourself. This is identical to Express's `app.route()` pattern:
+Define multiple HTTP methods on the same path without repeating yourself. As with `app.route()` in Express:
 
 ```ts
 app
@@ -189,7 +189,7 @@ api.group("/orgs/:orgId/teams/:teamId", (r) => {
 
 ## Middleware ordering
 
-Global middleware runs in the order registered, followed by route-specific middleware:
+Middleware and routes run in the order you write them, as in Express. Middleware registered **after** a route does not run for that route, so put authentication first:
 
 ```ts
 app.use(cors()); // global

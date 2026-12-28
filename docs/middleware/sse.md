@@ -8,7 +8,7 @@ description: Server-Sent Events middleware for bunWay — streaming events to cl
 `sse()` sets up a response for Server-Sent Events (SSE). It configures the correct headers, starts an optional heartbeat, attaches `res.sendEvent()` for dispatching named events, and cleans up automatically when the client disconnects.
 
 ::: tip Coming from Express?
-Drop-in replacement for the `sse` / `express-sse` pattern. Mount it as route middleware, then call `res.sendEvent()` inside your handler.
+For the `sse` / `express-sse` pattern. Mount it as route middleware, then call `res.sendEvent()` inside your handler.
 :::
 
 ## Basic usage

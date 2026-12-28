@@ -5,7 +5,44 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.2.0] - Unreleased
+
+### Breaking
+- **Order**: middleware and routes run in the order you write them, as in Express. Middleware registered after a route no longer runs for that route. **If you call `app.use(auth)` after the routes it protects, move it above them, or those routes are open**
+- **`cors`**: `credentials: true` without an explicit `origin` throws. Use a list of origins, or `origin: true` to allow every site as before
+- **`errorHandler()`** and unhandled errors: in production the message of a 5xx error is replaced by the standard text and logged, unless the error has `expose: true`. `err.status` is used for the status
+- **`tokenVault`**: equal secrets throw. A reused refresh token ends the whole login; `revokeOnReuse: false` restores the old behaviour
+- **`upload`**: at most 10 MB per file, 10 files (or your `maxCount`) and 100 fields by default. More gives `413`; set `limits` to change it
+- **`req.query`**: only holds the parameters. `Object.keys(req.query)` lists them, and a parameter called `size` or `sort` is a value, not a `URLSearchParams` method. `get()`, `getAll()` and `has()` always work
+- **`hpp`**: `req.query.get("a")` gives the last value, the same as `req.query.a`. It gave the first
+- **`urlencoded`**: repeated fields become arrays, and `extended: true` builds nested objects
+- Paths ignore case unless you set `"case sensitive routing"`
+- `*name` in a path gives an array of segments, as in Express 5
+- `req.params` values are decoded, and a malformed escape gives `400`
+- A handler that never answers no longer produces an empty `200`. The request waits, and development mode logs a warning after 5 seconds
+- `res.json()` sends `application/json; charset=utf-8`
+- A conditional `GET` whose `ETag` matches gets `304`
+- **`static`**: a directory without a trailing slash redirects with `301`; `redirect: false` turns it off
+
+### Added
+- `req.params` is typed from the path: `app.get("/users/:id", …)` knows `req.params.id`. Exported as `RouteParams`
+- **`validate`** accepts Zod, Valibot, ArkType and any other Standard Schema, and types `req.body`, `req.query` and `req.params` for the handlers after it
+- `req.headers.authorization`: request headers can be read as properties
+- **`rateLimit`**: `store` shares limits between servers (`RateLimitStore`)
+- `listen()` takes `idleTimeout`, `reusePort`, `maxRequestBodySize` and `development`
+- Paths support `{/:id}`, `*path`, several parameters in one segment, and arrays of paths
+- `res.on("finish")`, `res.on("close")`, `res.writeHead()`, `res.setHeader()`, `res.statusMessage`, `res.writableEnded` and `req.signal`
+- `"query parser"` setting: `"simple"`, `"extended"` or a function
+- `bun run compat` sends the same requests to bunWay and Express 5; the result is on the new compatibility page. 27 of 39 packages and patterns work, up from 5
+
+### Fixed
+- A response sent from a callback or timer is no longer lost
+- `HEAD`, `OPTIONS` and `405` answers keep headers set by middleware, such as CORS
+- `req.url` is relative to the mount path in a router, and can be changed
+- A router that does not answer passes on to the next one
+- **`session`**: expired sessions are removed from `MemoryStore` every minute
+
+## [1.1.1] - Unreleased
 
 ### Security
 - **`router`**: `app.use()` middleware, with or without a path, now runs before sub-routers and groups mounted after it; previously an auth check on the parent was skipped for their routes

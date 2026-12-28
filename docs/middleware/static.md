@@ -248,7 +248,7 @@ app.use(serveStatic('public', {
 
 ## Migration from express.static()
 
-The API is nearly identical:
+The API is nearly the same:
 
 ```js
 // Express

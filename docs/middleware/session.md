@@ -296,7 +296,7 @@ app.use(session({
 
 ## Migration from express-session
 
-The API is identical:
+The API is the same:
 
 ```js
 // Express
@@ -308,4 +308,4 @@ import { session } from 'bunway';
 app.use(session({ secret: 'my-secret' }));
 ```
 
-Same code. Same behavior. Just faster.
+Same code. Same behavior.

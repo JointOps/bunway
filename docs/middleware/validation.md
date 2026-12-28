@@ -135,42 +135,33 @@ app.post("/api",
 );
 ```
 
-## Using with Zod / Yup / Joi
+## Using Zod, Valibot or ArkType
 
-For complex schemas, use the `custom` validator or write a standalone middleware:
+Pass the schema itself. Any [Standard Schema](https://standardschema.dev) library works, with async rules too:
 
 ```typescript
 import { z } from "zod";
 
-const UserSchema = z.object({
-  name: z.string().min(2),
-  email: z.string().email(),
-});
-
-// Option A: wrap Zod inside bunWay's custom validator
-app.post("/users",
+app.post("/users/:id",
   validate({
-    body: {
-      _schema: {
-        custom: (_, req) => {
-          const result = UserSchema.safeParse(req.body);
-          return result.success ? true : result.error.issues[0].message;
-        },
-      },
-    },
+    params: z.object({ id: z.coerce.number() }),
+    body: z.object({ email: z.email(), name: z.string().trim() }),
   }),
-  handler
-);
-
-// Option B: standalone Zod middleware
-app.post("/users", (req, res, next) => {
-  const result = UserSchema.safeParse(req.body);
-  if (!result.success) {
-    return res.status(422).json({ errors: result.error.issues });
+  (req, res) => {
+    req.params.id;  // number
+    req.body.email; // string
+    res.status(201).json(req.body);
   }
-  next();
-}, handler);
+);
 ```
+
+Handlers get the parsed values: converted, trimmed and without unknown fields. Nothing is replaced unless every part passes. A failure gives `422` with the path in dot notation:
+
+```json
+{ "errors": [{ "field": "user.email", "source": "body", "message": "Invalid email address" }] }
+```
+
+The types reach the handlers when `validate()` directly follows the path. A schema and rule objects can be combined, one per source.
 
 ## Options
 

@@ -25,7 +25,7 @@ app.use((req, res, next) => {
 | `next`   | `NextFunction` | Call to continue the middleware chain          |
 
 ::: tip Coming from Express?
-The signature is identical to Express: `(req, res, next)`. Your muscle memory works here.
+The signature is the one from Express: `(req, res, next)`.
 :::
 
 ## BunRequest

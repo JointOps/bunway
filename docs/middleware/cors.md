@@ -21,14 +21,14 @@ app.use(cors({ origin: true })); // reflect request origin
 app.use(cors({ origin: "https://app.example.com" }));
 ```
 
-Set `credentials: true` to allow cookies/authorization headers—bunway automatically prevents `*` when credentials are enabled by reflecting the incoming origin instead.
+Set `credentials: true` to allow cookies/authorization headers. This needs an explicit `origin`: with `"*"` or none, `cors()` throws, because every site could then read your visitors' data.
 
 ```ts
 app.use(cors({ origin: true, credentials: true }));
 ```
 
 ::: tip Credentials
-When `credentials: true`, bunway automatically reflects the request origin instead of using `*`. Ensure your allow list covers every origin that should receive credentialed responses.
+`origin: true` allows **every** site to send credentials. Prefer a list of the origins you trust.
 :::
 
 ## Allow list patterns
@@ -81,7 +81,7 @@ app.get("/raw", () => new Response("raw", { status: 202 }));
 :::details CORS Options reference
 
 - **`origin`**: `"*"` | `true` | `string` | `RegExp` | `(string | RegExp)[]` | `(origin, req) => string | false`
-  - Decide which origins are allowed. Returning `false` blocks the request; when `credentials: true`, bunWay reflects the approved origin instead of `"*"`.
+  - Decide which origins are allowed. Returning `false` blocks the request; the default `"*"` cannot be combined with `credentials: true`.
 - **`credentials`**: `boolean` (default `false`)
   - Allow credentialed requests. bunWay automatically prevents `"*"` when enabled.
 - **`methods`**: `string[]` (default `['GET','HEAD','PUT','PATCH','POST','DELETE','OPTIONS']`)

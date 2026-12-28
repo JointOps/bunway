@@ -182,6 +182,6 @@ In development mode, the response includes additional context:
 
 - Combine with `cors()` so even error responses contain the correct CORS headers.
 - Use `req.locals` to pass debugging info to the logger.
-- Keep error messages client-safe; internal stack traces shouldn't leak to users in production.
+- In production the message of a 5xx error is replaced by the standard text and written to the log. Set `expose: true` on an error whose message clients should see. 4xx messages are always shown.
 
 For option details see `ErrorHandlerOptions` in the [API Reference](https://bunway.jointops.dev/api/index.html).
