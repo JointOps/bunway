@@ -1,14 +1,16 @@
 import type { Handler, NextFunction } from "../types";
 import type { BunRequest } from "../core/request";
 import type { BunResponse } from "../core/response";
+import { warnUnknownOptions } from "../utils/options";
 
 export interface HppOptions {
   /**
    * Parameters that are allowed to have multiple values (arrays).
    * All other duplicated parameters will be reduced to their last value.
+   * A field in a nested form is written `a[b]`; `a` covers everything below it.
    * Default: [] (no whitelist — all duplicates reduced)
    */
-  whitelist?: string[];
+  whitelist?: string | string[];
 
   /**
    * If true, reduce repeated query parameters and keep the originals in req.queryPolluted.
@@ -21,10 +23,18 @@ export interface HppOptions {
    * Default: true
    */
   checkBody?: boolean;
+
+  /**
+   * Check only bodies of this type, for example "urlencoded", so that lists in JSON stay lists.
+   * Default: bodies of every type.
+   */
+  checkBodyOnlyForContentType?: string;
 }
 
 export function hpp(options: HppOptions = {}): Handler {
-  const whitelist = new Set(options.whitelist ?? []);
+  warnUnknownOptions("hpp", options, { whitelist: 1, checkQuery: 1, checkBody: 1, checkBodyOnlyForContentType: 1 });
+  const whitelist = new Set([options.whitelist ?? []].flat());
+  const bodyType = options.checkBodyOnlyForContentType;
   const checkQuery = options.checkQuery !== false;
   const checkBody = options.checkBody !== false;
 
@@ -33,7 +43,7 @@ export function hpp(options: HppOptions = {}): Handler {
       sanitizeQuery(req, whitelist);
     }
 
-    if (checkBody && req.body && typeof req.body === "object" && !Array.isArray(req.body)) {
+    if (checkBody && req.body && typeof req.body === "object" && !Array.isArray(req.body) && (!bodyType || req.is(bodyType))) {
       sanitizeBody(req, whitelist);
     }
 
@@ -56,12 +66,21 @@ function sanitizeBody(req: BunRequest, whitelist: Set<string>): void {
 }
 
 /** Replace arrays by their last value. Returns the original arrays, or null if there were none. */
-function keepLast(values: Record<string, unknown>, whitelist: Set<string>): Record<string, unknown[]> | null {
-  let polluted: Record<string, unknown[]> | null = null;
-  for (const [name, value] of Object.entries(values)) {
-    if (!Array.isArray(value) || whitelist.has(name)) continue;
-    (polluted ??= {})[name] = value;
-    values[name] = value.at(-1);
+function keepLast(
+  values: Record<string, unknown>,
+  whitelist: Set<string>,
+  polluted: Record<string, unknown[]> | null = null,
+  parent?: string
+): Record<string, unknown[]> | null {
+  for (const [key, value] of Object.entries(values)) {
+    const name = parent === undefined ? key : `${parent}[${key}]`;
+    if (typeof value !== "object" || value === null || whitelist.has(name)) continue;
+    if (Array.isArray(value)) {
+      (polluted ??= {})[name] = value;
+      values[key] = value.at(-1);
+    } else {
+      polluted = keepLast(value as Record<string, unknown>, whitelist, polluted, name);
+    }
   }
   return polluted;
 }

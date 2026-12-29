@@ -6,8 +6,9 @@ import { existsSync, statSync } from "fs";
 import { join, extname, basename, resolve, relative, isAbsolute } from "path";
 import { hasDotSegment, isInside } from "../utils/path";
 import { getBaseMimeType, getMimeType } from "../utils/mime";
+import { ReportedPromise } from "../utils/reported-promise";
 import { generateBodyETag, sign } from "../utils/crypto";
-import { brotliCompressSync } from "zlib";
+import type { Encoder, Encoding } from "../utils/compress";
 
 export interface RenderOptions {
   [key: string]: unknown;
@@ -15,10 +16,20 @@ export interface RenderOptions {
 
 type ResponseBody = string | ArrayBuffer | Uint8Array | Blob | null;
 
-// brotliCompressSync's cost grows much faster with input size than gzip's —
-// past this size the event-loop-blocking time isn't worth brotli's ratio gain,
-// so large bodies fall back to gzip instead.
-const BROTLI_SYNC_MAX_BYTES = 256 * 1024;
+// Larger bodies are compressed in the background, so that other requests go on.
+const SYNC_MAX_BYTES = 256 * 1024;
+
+/** What compression() leaves on the response. */
+export interface Compression {
+  threshold: number;
+  encoder: Encoder;
+  /** What the client accepts, best first. */
+  encodings: Encoding[];
+  wants(): boolean;
+}
+
+/** Bytes kept for a slow client before write() asks to wait. */
+const STREAM_BUFFER = new ByteLengthQueuingStrategy({ highWaterMark: 64 * 1024 });
 
 /** Escape a filename for a quoted header parameter so it cannot add parameters of its own. */
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
@@ -29,28 +40,6 @@ const encodeUrl = (url: string) => String(url).toWellFormed().replace(/[^\x21\x2
 
 /** The message holds a server path, so clients get the standard text. */
 const notFound = (message: string) => Object.assign(new Error(message), { status: 404, code: "ENOENT", expose: false });
-
-/** A promise whose rejection goes to `report` when nobody has asked for the result by then. */
-class ReportedPromise extends Promise<void> {
-  static override get [Symbol.species]() { return Promise; }
-  private used = false;
-
-  constructor(work: Promise<void>, report: (err: unknown) => void) {
-    super((resolve, reject) => { work.then(resolve, reject); });
-    super.then(undefined, (err) => {
-      // "await" and "return" attach themselves a moment after the call
-      setImmediate(() => { if (!this.used) report(err); });
-    });
-  }
-
-  override then<A = void, B = never>(
-    onFulfilled?: ((value: void) => A | PromiseLike<A>) | null,
-    onRejected?: ((reason: any) => B | PromiseLike<B>) | null
-  ): Promise<A | B> {
-    this.used = true;
-    return super.then(onFulfilled, onRejected);
-  }
-}
 
 function quoteFilename(name: string): string {
   return name.replace(/[\x00-\x1f\x7f]/g, "").replace(/["\\]/g, "\\$&");
@@ -87,16 +76,21 @@ export class BunResponse extends NodeResponse {
   /** Added by the sse() middleware: send one event. `data` is written as JSON. */
   declare sendEvent: (event: string, data: unknown, id?: string) => void;
 
-  // Compression support (internal only — not in public API)
-  _compressionEncoding: string | null = null;
-  _compressionThreshold = 1024;
-  _compressionLevel = 6;
-  _compressionFilter: ((contentType: string) => boolean) | null = null;
+  /** Added by the serverTiming() middleware. */
+  declare setMetric: (name: string, milliseconds: number, description?: string) => void;
+  declare startTime: (name: string, description?: string) => void;
+  declare endTime: (name: string) => void;
+
+  /** Internal: set by compression(). */
+  _compression: Compression | null = null;
+  private _hooks: (() => void)[] | null = null;
 
   // Streaming support
   private _streaming = false;
   private _streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
   private _streamPromise: Promise<ReadableStream<Uint8Array>> | null = null;
+  private _needsDrain = false;
+  private _copying = false; // a Blob is being added to a stream that has begun
 
   locals: Record<string, any> = {};
 
@@ -114,6 +108,18 @@ export class BunResponse extends NodeResponse {
   /** Internal: call `listener` once, when the response is sent, its stream starts, or it fails. */
   _onSent(listener: (err?: unknown) => void): void {
     this._sentListener = listener;
+  }
+
+  /** Internal: call `hook` once, before the headers are sent. */
+  _beforeSend(hook: () => void): void {
+    (this._hooks ??= []).push(hook);
+  }
+
+  private runHooks(): void {
+    const hooks = this._hooks;
+    if (!hooks) return;
+    this._hooks = null;
+    for (const hook of hooks) hook();
   }
 
   private wakeRouter(err?: unknown): void {
@@ -147,7 +153,7 @@ export class BunResponse extends NodeResponse {
    * happens in a callback.
    */
   private alreadySent(): boolean {
-    if (!this._isSent) return false;
+    if (!this._isSent && !this._copying) return false;
     const env = this._app?.get("env");
     if (this._app && env !== "production" && env !== "test") {
       const path = this._req?.originalUrl.split("?")[0];
@@ -159,12 +165,30 @@ export class BunResponse extends NodeResponse {
   /** Complete the response. Goes through end(), which middleware such as express-session wraps. */
   private complete(body: ResponseBody): void {
     if (body instanceof Blob) {
+      if (this._streaming) {
+        this._copying = true;
+        void this.copyBlob(body);
+        return;
+      }
       this.beforeHeaders();
       this._body = body;
       this._sent = true;
       return;
     }
     this.end(body ?? undefined);
+  }
+
+  /** After res.write() the headers are gone, and the Blob goes where the stream is. */
+  private async copyBlob(body: Blob): Promise<void> {
+    try {
+      for await (const chunk of body.stream()) {
+        if (!this.enqueue(chunk) && this._streamController) await new Promise<void>((resolve) => this.once("drain", resolve));
+        if (!this._streamController) return;
+      }
+      this.end();
+    } catch (err) {
+      this._abort(err);
+    }
   }
 
   /** The "on-headers" package replaces writeHead() to add headers at the last moment. */
@@ -905,11 +929,17 @@ export class BunResponse extends NodeResponse {
       start(controller) {
         self._streamController = controller;
       },
+      pull() {
+        if (!self._needsDrain) return;
+        self._needsDrain = false;
+        self.emit("drain");
+      },
       cancel() {
         self._streamController = null;
         self.announceClose();
+        self.emit("drain"); // whoever waits must find out that nobody reads any more
       },
-    });
+    }, STREAM_BUFFER);
 
     // Store the stream directly as a resolved promise
     this._streamPromise = Promise.resolve(stream);
@@ -928,19 +958,27 @@ export class BunResponse extends NodeResponse {
    *   res.end('!');
    * });
    */
-  write(chunk: string | Uint8Array | ArrayBuffer): boolean {
+  write(
+    chunk: string | Uint8Array | ArrayBuffer,
+    encoding?: BufferEncoding | ((err?: Error | null) => void),
+    callback?: (err?: Error | null) => void
+  ): boolean {
+    if (typeof encoding === "function") [encoding, callback] = [undefined, encoding];
     if (this.alreadySent()) return false;
 
     this._initStream();
 
-    if (!this._streamController) {
-      return false;
-    }
+    const wantsMore = this.enqueue(typeof chunk === "string" ? Buffer.from(chunk, encoding) : chunk);
+    if (callback) queueMicrotask(callback);
+    return wantsMore;
+  }
+
+  /** False when the client reads more slowly than we write. "drain" follows when it has caught up. */
+  private enqueue(chunk: Uint8Array | ArrayBuffer): boolean {
+    if (!this._streamController) return false;
 
     let data: Uint8Array;
-    if (typeof chunk === "string") {
-      data = Buffer.from(chunk);
-    } else if (chunk instanceof ArrayBuffer) {
+    if (chunk instanceof ArrayBuffer) {
       data = new Uint8Array(chunk);
     } else {
       data = chunk;
@@ -948,7 +986,8 @@ export class BunResponse extends NodeResponse {
 
     try {
       this._streamController.enqueue(data);
-      return true;
+      this._needsDrain = (this._streamController.desiredSize ?? 0) <= 0;
+      return !this._needsDrain;
     } catch {
       return false;
     }
@@ -962,7 +1001,8 @@ export class BunResponse extends NodeResponse {
    * res.end(); // Just close
    * res.end('Final chunk'); // Write and close
    */
-  end(chunk?: string | Uint8Array | ArrayBuffer, encoding?: string | (() => void), callback?: () => void): void {
+  end(chunk?: string | Uint8Array | ArrayBuffer | null | (() => void), encoding?: string | (() => void), callback?: () => void): void {
+    if (typeof chunk === "function") [chunk, callback] = [undefined, chunk];
     // Handle overloads: end(), end(chunk), end(chunk, encoding), end(chunk, cb), end(chunk, encoding, cb)
     if (typeof encoding === "function") {
       callback = encoding;
@@ -976,9 +1016,7 @@ export class BunResponse extends NodeResponse {
 
     if (this._streaming) {
       // Write final chunk if provided
-      if (chunk !== undefined) {
-        this.write(chunk);
-      }
+      if (chunk !== undefined && chunk !== null) this.write(chunk, encoding as BufferEncoding);
       // Close the stream
       try {
         this._streamController?.close();
@@ -988,7 +1026,9 @@ export class BunResponse extends NodeResponse {
       this._sent = true;
     } else {
       this.beforeHeaders();
-      this._body = chunk ?? null;
+      // Buffer.from() would copy the common case, text in UTF-8
+      const recode = typeof chunk === "string" && encoding !== undefined && !/^utf-?8$/i.test(encoding);
+      this._body = recode ? Buffer.from(chunk as string, encoding as BufferEncoding) : chunk ?? null;
       this._sent = true;
     }
 
@@ -1002,6 +1042,9 @@ export class BunResponse extends NodeResponse {
   flushHeaders(): void {
     if (!this._sent) this._initStream();
   }
+
+  /** Send what compression() holds back. Nothing is held back here, so there is nothing to do. */
+  flush(): void {}
 
   /** Internal: break off a stream that cannot be completed, so the client sees an error. */
   _abort(reason: unknown): void {
@@ -1029,7 +1072,8 @@ export class BunResponse extends NodeResponse {
   }
 
   toResponse(): Response {
-    let body: ResponseBody = this._body;
+    this.runHooks();
+    let body: ResponseBody | ReadableStream<Uint8Array> = this._body;
 
     // Auto-ETag: add weak ETag for 200 string-body responses when enabled (Express default)
     if (
@@ -1053,35 +1097,22 @@ export class BunResponse extends NodeResponse {
       body = null;
     }
 
-    if (
-      this._compressionEncoding &&
-      typeof body === "string" &&
-      body.length >= this._compressionThreshold
-    ) {
-      const contentType = this._headersMap?.get("content-type") || "";
-      if (!this._compressionFilter || this._compressionFilter(contentType)) {
-        const buf = Buffer.from(body, "utf-8");
-        let compressed: Buffer;
-        let encoding = this._compressionEncoding;
-
-        if (encoding === "br" && buf.byteLength > BROTLI_SYNC_MAX_BYTES) {
-          // Brotli's sync cost scales poorly with size and would block the
-          // event loop for too long on large bodies — gzip is far cheaper.
-          encoding = "gzip";
-        }
-
-        if (encoding === "br") {
-          compressed = Buffer.from(brotliCompressSync(buf));
-        } else if (encoding === "gzip") {
-          compressed = Buffer.from(Bun.gzipSync(buf, { level: this._compressionLevel } as Parameters<typeof Bun.gzipSync>[1]));
+    if (this._compression && body !== null) {
+      const size = typeof body === "string" ? body.length : body instanceof Blob ? body.size : body.byteLength;
+      const encoding = this.chooseEncoding(size);
+      if (encoding) {
+        const { encoder } = this._compression;
+        if (body instanceof Blob || size > SYNC_MAX_BYTES) {
+          // Large bodies would block every other request
+          body = encoder.stream(new Blob([body]).stream(), encoding, false);
+          this.markEncoded(encoding);
         } else {
-          compressed = Buffer.from(Bun.deflateSync(buf, { level: this._compressionLevel } as Parameters<typeof Bun.deflateSync>[1]));
+          const bytes = typeof body === "string" ? Buffer.from(body) : body instanceof ArrayBuffer ? new Uint8Array(body) : body;
+          const compressed: Uint8Array = encoder.whole(bytes, encoding);
+          body = compressed;
+          this.markEncoded(encoding);
+          this.headersMap().set("content-length", String(compressed.byteLength));
         }
-
-        body = compressed;
-        this.headersMap().set("content-encoding", encoding);
-        this.headersMap().set("content-length", String(compressed.byteLength));
-        this.vary("Accept-Encoding");
       }
     }
 
@@ -1092,6 +1123,29 @@ export class BunResponse extends NodeResponse {
     });
   }
 
+  /** The encoding to use for a body of `size` bytes, or null to send it as it is. */
+  private chooseEncoding(size: number | undefined): Encoding | null {
+    const compression = this._compression;
+    if (!compression || (size !== undefined && size < compression.threshold)) return null;
+    if (this._statusCode === 204 || this._statusCode === 206 || this._statusCode === 304) return null;
+    if (this._req?.method === "HEAD" || this.hasHeader("content-encoding")) return null;
+    if (/(?:^|,)\s*no-transform\s*(?:,|$)/i.test(this.get("cache-control") ?? "")) return null;
+    if (!compression.wants()) return null;
+    this.vary("Accept-Encoding");
+    // A range counts bytes of the uncompressed file
+    if (this._req?.get("range") !== undefined) return null;
+    return compression.encodings[0] ?? null;
+  }
+
+  private markEncoded(encoding: Encoding): void {
+    this.setHeader("content-encoding", encoding);
+    this.removeHeader("content-length");
+    this.removeHeader("accept-ranges");
+    // The same tag must not stand for two different sequences of bytes
+    const etag = this.get("etag");
+    if (etag && !etag.startsWith("W/")) this.setHeader("etag", `W/${etag}`);
+  }
+
   /**
    * Create a streaming response. Used internally by the router.
    */
@@ -1100,7 +1154,13 @@ export class BunResponse extends NodeResponse {
       return this.toResponse();
     }
 
-    const stream = await this._streamPromise;
+    let stream = await this._streamPromise;
+    this.runHooks();
+    const encoding = this.chooseEncoding(undefined);
+    if (encoding) {
+      stream = this._compression!.encoder.stream(stream, encoding, true);
+      this.markEncoded(encoding);
+    }
     return new Response(stream, {
       status: this._statusCode,
       statusText: this.customReason(),

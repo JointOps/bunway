@@ -4,57 +4,13 @@ import { parseFlat, parseNested, Query, type NestedOptions } from "../utils/qs";
 import type { UploadedFile, AuthUser, QueryValues } from "../types";
 import type { BunResponse } from "./response";
 import type { Session, SessionData, SessionStore } from "../middleware/session";
+import { charsetOf, decodeText, decompress } from "../utils/body";
+import { compileRanges } from "../utils/ip";
 import { negotiateAccept, negotiateSimple, languageMatch, typeIs } from "../utils/content-negotiation";
 
 const DEFAULT_BODY_LIMIT = 1024 * 1024;
-const _decoder = new TextDecoder();
-
-/**
- * Parse an IPv4 address into a 32-bit integer.
- * @returns The integer representation, or null if invalid
- */
-function parseIPv4(ip: string): number | null {
-  const parts = ip.split(".");
-  if (parts.length !== 4) return null;
-
-  let result = 0;
-  for (const part of parts) {
-    if (!/^\d{1,3}$/.test(part)) return null;
-    const num = Number(part);
-    if (num > 255) return null;
-    result = (result << 8) | num;
-  }
-  return result >>> 0; // Convert to unsigned 32-bit
-}
-
-/**
- * Check if an IPv4 address is within a CIDR range.
- * @param ip - The IP address to check
- * @param cidr - The CIDR notation (e.g., "192.168.1.0/24")
- * @returns true if IP is within the range
- */
-function isIPv4InCIDR(ip: string, cidr: string): boolean {
-  const [subnet, bitsStr] = cidr.split("/");
-  if (!subnet || !bitsStr) return false;
-
-  const bits = parseInt(bitsStr, 10);
-  if (isNaN(bits) || bits < 0 || bits > 32) return false;
-
-  const ipNum = parseIPv4(ip);
-  const subnetNum = parseIPv4(subnet);
-  if (ipNum === null || subnetNum === null) return false;
-
-  // Create mask: e.g., /24 = 0xFFFFFF00
-  const mask = bits === 0 ? 0 : (~0 << (32 - bits)) >>> 0;
-
-  return (ipNum & mask) === (subnetNum & mask);
-}
-
-const PROXY_RANGES: Record<string, { v4: string[]; v6: RegExp }> = {
-  loopback: { v4: ["127.0.0.0/8"], v6: /^::1$/ },
-  linklocal: { v4: ["169.254.0.0/16"], v6: /^fe[89ab][0-9a-f]:/ },
-  uniquelocal: { v4: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"], v6: /^f[cd][0-9a-f]{2}:/ },
-};
+/** Compiled "trust proxy" lists. They come from settings, so there are only a few. */
+const proxyRanges = new Map<string, (ip: string) => boolean>();
 
 export type TrustProxyValue = boolean | number | string | string[] | ((ip: string, i: number) => boolean);
 
@@ -125,6 +81,8 @@ export class BunRequest<P = Record<string, string>, B = any, Q = QueryValues> {
   declare logout: (options?: Record<string, unknown>) => Promise<void>;
   // Populated by requestId() middleware
   declare id: string;
+  /** Added by the detectLanguage() middleware. */
+  declare language: string;
   // Populated by csrf() middleware
   declare csrfToken: () => string;
 
@@ -214,27 +172,17 @@ export class BunRequest<P = Record<string, string>, B = any, Q = QueryValues> {
     return false;
   }
 
-  private matchesProxyIp(rawIp: string, trusted: string[]): boolean {
-    // Dual-stack sockets report IPv4 peers as "::ffff:127.0.0.1"
-    const ip = rawIp.replace(/^::ffff:(?=\d+\.)/i, "").toLowerCase();
-
-    for (const pattern of trusted) {
-      const ranges = PROXY_RANGES[pattern];
-      if (ranges) {
-        if (ranges.v4.some((cidr) => isIPv4InCIDR(ip, cidr)) || ranges.v6.test(ip)) return true;
-        continue;
-      }
-      if (pattern.toLowerCase() === ip) {
-        return true;
-      }
-      // Proper CIDR matching for IPv4 only — an IPv6 CIDR (e.g. "2001:db8::/32")
-      // never matches here. Use an exact address or the loopback/linklocal/
-      // uniquelocal keywords above for IPv6 ranges until this is implemented.
-      if (pattern.includes("/") && isIPv4InCIDR(ip, pattern)) {
-        return true;
-      }
+  private matchesProxyIp(ip: string, trusted: string[]): boolean {
+    const key = trusted.join();
+    let matches = proxyRanges.get(key);
+    if (!matches) {
+      // As in Express, a string may hold a list. An entry that is no address matches nothing.
+      const entries = trusted.flatMap((entry) => entry.split(",")).map((entry) => entry.trim());
+      const compiled = entries.map((entry) => compileRanges([entry]) ?? (() => false));
+      matches = (one) => compiled.some((test) => test(one));
+      proxyRanges.set(key, matches);
     }
-    return false;
+    return matches(ip);
   }
 
   /**
@@ -356,6 +304,12 @@ export class BunRequest<P = Record<string, string>, B = any, Q = QueryValues> {
   set body(value: any) {
     this._body = value;
     this._bodyParsed = true;
+  }
+
+  /** The Host header, with the port if it has one. */
+  get host(): string {
+    const forwarded = this.trustsPeer() && this.get("x-forwarded-host")?.split(",")[0]!.trim();
+    return forwarded || (this.get("host") ?? this.parsedUrl.host);
   }
 
   get hostname(): string {
@@ -717,63 +671,80 @@ export class BunRequest<P = Record<string, string>, B = any, Q = QueryValues> {
   }
 
   async rawText(): Promise<string> {
-    const raw = await this.rawBody();
-    return _decoder.decode(raw);
+    return decodeText(await this.rawBody());
   }
 
-  async parseJson(limit = DEFAULT_BODY_LIMIT): Promise<unknown> {
+  /** The body after Content-Encoding is undone, for the body parsers. */
+  private async readBody(limit: number, options: ReadOptions): Promise<Uint8Array> {
+    const raw = await BunRequest.prototype.rawBody.call(this, limit); // verify() callbacks like to replace req.rawBody
+    const bytes = await decompress(raw, this.get("content-encoding"), limit, options.inflate);
+    await options.verify?.(bytes);
+    return bytes;
+  }
+
+  private async readText(limit: number, options: ReadOptions): Promise<string> {
+    const charset = charsetOf(this.get("content-type")) ?? options.defaultCharset?.toLowerCase() ?? "utf-8";
+    if (options.charsets && !options.charsets.test(charset)) {
+      throw Object.assign(new Error(`Unsupported charset "${charset}"`), { status: 415 });
+    }
+    return decodeText(await this.readBody(limit, options), charset);
+  }
+
+  async parseJson(limit = DEFAULT_BODY_LIMIT, options: JsonReadOptions = {}): Promise<unknown> {
     if (this._bodyParsed) return this._body;
-    const raw = await this.rawBody(limit);
-    const text = _decoder.decode(raw);
+    const text = await this.readText(limit, { ...options, charsets: /^utf-/ });
     if (!text) {
-      this._body = {};
-      this._bodyParsed = true;
+      this.body = {};
       return this._body;
     }
-    try {
-      this._body = JSON.parse(text);
-    } catch (err) {
-      // Improve JSON parse error messages
-      if (err instanceof SyntaxError) {
-        // Try to extract position from error message
-        const posMatch = err.message.match(/position (\d+)/i);
-        const pos = posMatch && posMatch[1] ? parseInt(posMatch[1], 10) : null;
-
-        let message = "Invalid JSON: " + err.message;
-
-        // Add context around the error position
-        if (pos !== null && pos < text.length) {
-          const start = Math.max(0, pos - 20);
-          const end = Math.min(text.length, pos + 20);
-          const context = text.slice(start, end);
-          const pointer = " ".repeat(Math.min(20, pos - start)) + "^";
-          message += `\n  Near: "${context}"\n        ${pointer}`;
-        }
-
-        throw Object.assign(new Error(message), { status: 400, type: "JsonParseError" });
-      }
-      throw err;
+    if (options.strict && !/^[\x20\t\n\r]*[[{]/.test(text)) {
+      throw Object.assign(new Error("Invalid JSON: expected an object or an array"), { status: 400, type: "JsonParseError" });
     }
-    this._bodyParsed = true;
+    try {
+      this.body = options.reviver ? JSON.parse(text, options.reviver) : JSON.parse(text);
+    } catch (err) {
+      if (!(err instanceof SyntaxError)) throw err;
+      throw Object.assign(new Error("Invalid JSON: " + err.message), { status: 400, type: "JsonParseError" });
+    }
     return this._body;
   }
 
   async parseUrlencoded(
     limit = DEFAULT_BODY_LIMIT,
-    options: NestedOptions & { extended?: boolean } = {}
+    options: NestedOptions & ReadOptions & { extended?: boolean } = {}
   ): Promise<Record<string, unknown>> {
     if (this._bodyParsed) return this._body as Record<string, unknown>;
-    const text = _decoder.decode(await this.rawBody(limit));
-    this._body = options.extended ? parseNested(text, options) : parseFlat(text, options.parameterLimit ?? 1000);
-    this._bodyParsed = true;
+    const text = await this.readText(limit, options);
+    this.body = options.extended ? parseNested(text, options) : parseFlat(text, options.parameterLimit ?? 1000);
     return this._body as Record<string, unknown>;
   }
 
-  async parseText(limit = DEFAULT_BODY_LIMIT): Promise<string> {
+  async parseText(limit = DEFAULT_BODY_LIMIT, options: ReadOptions = {}): Promise<string> {
     if (this._bodyParsed) return this._body as string;
-    const raw = await this.rawBody(limit);
-    this._body = _decoder.decode(raw);
-    this._bodyParsed = true;
+    this.body = await this.readText(limit, options);
     return this._body as string;
   }
+
+  /** Internal: the body as bytes, for raw(). */
+  async parseRaw(limit = DEFAULT_BODY_LIMIT, options: ReadOptions = {}): Promise<Buffer> {
+    if (!this._bodyParsed) this.body = Buffer.from(await this.readBody(limit, options));
+    return this._body as Buffer;
+  }
+}
+
+/** How a body parser reads the body. */
+export interface ReadOptions {
+  /** False: refuse compressed bodies with a 415. */
+  inflate?: boolean;
+  /** Called with the body before it is parsed. */
+  verify?: (bytes: Uint8Array) => unknown;
+  /** Used when the client names no charset. Default: "utf-8". */
+  defaultCharset?: string;
+  /** Internal: charsets this parser accepts. */
+  charsets?: RegExp;
+}
+
+export interface JsonReadOptions extends ReadOptions {
+  strict?: boolean;
+  reviver?: (this: any, key: string, value: any) => any;
 }

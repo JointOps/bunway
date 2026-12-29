@@ -1,3 +1,4 @@
+import { warnUnknownOptions } from "../utils/options";
 import type { NextFunction, Validated, ValidatingHandler } from "../types";
 import { isStandardSchema, issueField, runSchema, type SchemaOutput, type StandardSchema } from "../utils/standard-schema";
 import type { BunRequest } from "../core/request";
@@ -208,6 +209,7 @@ export function validate<const S extends ValidationSchema>(
   schema: S,
   options: ValidationOptions = {}
 ): ValidatingHandler<ValidatedBy<S>> {
+  warnUnknownOptions("validate", options, { abortEarly: 1, statusCode: 1, errorFormatter: 1, onError: 1 });
   const statusCode = options.statusCode ?? 422;
   const abortEarly = options.abortEarly ?? false;
   const errorFormatter = options.errorFormatter ?? ((errors: ValidationError[]) => ({ errors }));

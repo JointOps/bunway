@@ -1,6 +1,8 @@
 import type { BunRequest } from "../core/request";
 import type { AuthUser, Handler } from "../types";
-import { HttpError } from "../core/errors";
+import { HttpError, type HttpErrorOptions } from "../core/errors";
+import { warnUnknownOptions } from "../utils/options";
+import { withUnless, type UnlessHandler } from "../utils/unless";
 import { timingSafeCompare } from "../utils/crypto";
 import { createHmac } from "crypto";
 
@@ -23,6 +25,18 @@ export interface JwtOptions {
   roleField?: string;
   scopeField?: string;
   requestProperty?: string;
+  /**
+   * Called for a token whose only fault is that it has expired. Throw `error` to refuse it;
+   * returning lets the request through with the token's claims.
+   */
+  onExpired?: (req: BunRequest, error: JwtError & { expiredAt: Date }) => unknown;
+}
+
+/** An HttpError with the `name` and `code` express-jwt gives its errors. */
+export type JwtError = HttpError & { code: string };
+
+function unauthorized(code: string, message: string, options: HttpErrorOptions = {}): JwtError {
+  return Object.assign(new HttpError(401, message, options), { name: "UnauthorizedError", code });
 }
 
 export type JwtAlgorithm =
@@ -157,10 +171,6 @@ function validateClaims(
   if (payload.exp !== undefined && !Number.isFinite(payload.exp)) return "Invalid exp claim";
   if (payload.nbf !== undefined && !Number.isFinite(payload.nbf)) return "Invalid nbf claim";
 
-  if (payload.exp !== undefined && payload.exp < now) {
-    return "Token expired";
-  }
-
   if (payload.nbf !== undefined && payload.nbf > now) {
     return "Token not yet valid";
   }
@@ -208,7 +218,12 @@ function validateScope(payload: JwtPayload, required: string | string[], field?:
   return requiredArr.every((s) => userScopes.includes(s));
 }
 
-export function jwt(options: JwtOptions): Handler {
+/** Checks the bearer token. `jwt(options).unless({ path: ["/login"] })` leaves requests out. */
+export function jwt(options: JwtOptions): UnlessHandler {
+  warnUnknownOptions("jwt", options, {
+    secret: 1, jwksUri: 1, jwksCacheTtl: 1, algorithms: 1, audience: 1, issuer: 1, credentialsRequired: 1, getToken: 1, isRevoked: 1,
+    onVerified: 1, onExpired: 1, role: 1, scope: 1, roleField: 1, scopeField: 1, requestProperty: 1,
+  });
   if (!options.secret && !options.jwksUri) {
     throw new Error("jwt(): provide either `secret` or `jwksUri`");
   }
@@ -225,12 +240,12 @@ export function jwt(options: JwtOptions): Handler {
       return undefined;
     });
 
-  return async (req, res, next) => {
+  return withUnless(async (req, res, next) => {
     const token = getToken(req);
 
     if (!token) {
       if (credentialsRequired) {
-        return next(new HttpError(401, "No auth token", {
+        return next(unauthorized("credentials_required", "No auth token", {
           headers: { "WWW-Authenticate": 'Bearer realm="api"' },
         }));
       }
@@ -239,24 +254,24 @@ export function jwt(options: JwtOptions): Handler {
 
     const decoded = decodeUnsafe(token);
     if (!decoded) {
-      return next(new HttpError(401, "Malformed token"));
+      return next(unauthorized("invalid_token", "Malformed token"));
     }
 
     const { header, payload, raw } = decoded;
     const alg = header.alg as JwtAlgorithm;
 
     if (!algorithms.includes(alg)) {
-      return next(new HttpError(401, `Algorithm ${alg} not accepted`));
+      return next(unauthorized("invalid_token", `Algorithm ${alg} not accepted`));
     }
 
     try {
       let verified = false;
 
       if (options.jwksUri) {
-        if (!header.kid) return next(new HttpError(401, "Token missing kid claim"));
+        if (!header.kid) return next(unauthorized("invalid_token", "Token missing kid claim"));
         const keyMap = await fetchJwks(options.jwksUri, jwksTtl);
         const key = keyMap.get(header.kid);
-        if (!key) return next(new HttpError(401, "Unknown kid"));
+        if (!key) return next(unauthorized("invalid_token", "Unknown kid"));
         verified = await verifyAsymmetric(raw[0], raw[1], raw[2], key, alg);
       } else if (options.secret) {
         const secret = typeof options.secret === "function"
@@ -266,7 +281,7 @@ export function jwt(options: JwtOptions): Handler {
         if (alg.startsWith("HS")) {
           // Algorithm confusion: a public key is not a secret, so anyone could sign with it
           if (/-----BEGIN [A-Z ]*(PUBLIC KEY|CERTIFICATE)-----/.test(secret.toString())) {
-            return next(new HttpError(401, `Algorithm ${alg} not accepted`));
+            return next(unauthorized("invalid_token", `Algorithm ${alg} not accepted`));
           }
           verified = await verifyHmac(raw[0], raw[1], raw[2], secret, alg as "HS256" | "HS384" | "HS512");
         } else {
@@ -283,17 +298,28 @@ export function jwt(options: JwtOptions): Handler {
       }
 
       if (!verified) {
-        return next(new HttpError(401, "Invalid token signature"));
+        return next(unauthorized("invalid_token", "Invalid token signature"));
       }
 
       const claimsError = validateClaims(payload, options);
       if (claimsError) {
-        return next(new HttpError(401, claimsError));
+        return next(unauthorized("invalid_token", claimsError));
+      }
+
+      // Checked last, so that onExpired() never sees a token with another fault
+      if (payload.exp !== undefined && payload.exp < Math.floor(Date.now() / 1000)) {
+        const error = Object.assign(unauthorized("invalid_token", "Token expired"), { expiredAt: new Date(payload.exp * 1000) });
+        if (!options.onExpired) return next(error);
+        try {
+          await options.onExpired(req, error);
+        } catch (err) {
+          return next(err);
+        }
       }
 
       if (options.isRevoked) {
         const revoked = await options.isRevoked(payload, token);
-        if (revoked) return next(new HttpError(401, "Token revoked"));
+        if (revoked) return next(unauthorized("revoked_token", "Token revoked"));
       }
 
       if (options.role !== undefined) {
@@ -317,9 +343,9 @@ export function jwt(options: JwtOptions): Handler {
 
       next();
     } catch (err) {
-      next(new HttpError(401, "Token verification failed", { cause: err }));
+      next(unauthorized("invalid_token", "Token verification failed", { cause: err }));
     }
-  };
+  });
 }
 
 function pemToDer(pem: string): ArrayBuffer {

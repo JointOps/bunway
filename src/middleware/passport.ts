@@ -1,6 +1,7 @@
 import type { BunRequest } from "../core/request";
 import { BunResponse } from "../core/response";
 import type { Handler } from "../types";
+import { ReportedPromise } from "../utils/reported-promise";
 
 type PassportCallback = (err?: unknown, value?: unknown) => void;
 type PassportLike = {
@@ -44,7 +45,12 @@ export function passportInitialize(passportInstance: PassportLike): Handler {
     // Passport calls req.logIn(user, options, callback) on success — the callback
     // continuation is how it hands control back to the middleware chain.
     // Also supports req.logIn(user, callback) (options omitted).
-    mutableReq.login = mutableReq.logIn = async (
+    // Without a callback the promise is the only way to hear about a failure
+    const reported = (work: Promise<void>) =>
+      new ReportedPromise(work, (err) =>
+        (req.app?.getLogger() ?? console).error(`passport: ${err instanceof Error ? err.stack ?? err.message : err}`));
+
+    const logIn = async (
       user: unknown,
       optionsOrCb: { session?: boolean } | ((err?: unknown) => void) = {},
       maybeCb?: (err?: unknown) => void
@@ -71,14 +77,15 @@ export function passportInitialize(passportInstance: PassportLike): Handler {
             });
           });
         }
-        cb?.(undefined);
       } catch (err) {
-        cb?.(err);
+        if (!cb) throw err;
+        return cb(err);
       }
+      cb?.(undefined);
     };
 
     // Supports req.logout(callback) and req.logout(options, callback).
-    mutableReq.logout = mutableReq.logOut = async (
+    const logOut = async (
       optionsOrCb?: { keepSessionInfo?: boolean } | ((err?: unknown) => void),
       maybeCb?: (err?: unknown) => void
     ): Promise<void> => {
@@ -96,11 +103,15 @@ export function passportInitialize(passportInstance: PassportLike): Handler {
             passportSession.save((err) => (err ? reject(err) : resolve()));
           });
         }
-        cb?.(undefined);
       } catch (err) {
-        cb?.(err);
+        if (!cb) throw err;
+        return cb(err);
       }
+      cb?.(undefined);
     };
+
+    mutableReq.login = mutableReq.logIn = (...args: Parameters<typeof logIn>) => reported(logIn(...args));
+    mutableReq.logout = mutableReq.logOut = (...args: Parameters<typeof logOut>) => reported(logOut(...args));
 
     req.isAuthenticated = () => !!req.user;
     req.isUnauthenticated = () => !req.isAuthenticated();

@@ -5,6 +5,8 @@ import { existsSync, statSync, realpathSync, type Stats } from "fs";
 import { join, relative, resolve } from "path";
 import { hasDotSegment } from "../utils/path";
 import { getMimeType, generateETag } from "../utils";
+import { toMilliseconds } from "../utils/duration";
+import { warnUnknownOptions } from "../utils/options";
 
 interface StatCache {
   stat: Stats;
@@ -45,8 +47,14 @@ function isPathSafe(filePath: string, rootPath: string): boolean {
 export interface StaticOptions {
   index?: string | string[] | false;
   dotfiles?: "allow" | "deny" | "ignore";
-  /** How long browsers may cache a file, in milliseconds. Default: 0. */
-  maxAge?: number;
+  /** How long browsers may cache a file: milliseconds, or text such as "1d". Default: 0. */
+  maxAge?: number | string;
+  /** Send Cache-Control. Default: true. */
+  cacheControl?: boolean;
+  /** Answer range requests, for example for video. Default: true. */
+  acceptRanges?: boolean;
+  /** Change the headers of a file before it is sent. */
+  setHeaders?: (res: BunResponse, path: string, stat: Stats) => void;
   immutable?: boolean;
   etag?: boolean;
   lastModified?: boolean;
@@ -58,10 +66,16 @@ export interface StaticOptions {
 }
 
 export function serveStatic(root: string, options: StaticOptions = {}): Handler {
+  warnUnknownOptions("serveStatic", options, {
+    index: 1, dotfiles: 1, maxAge: 1, cacheControl: 1, acceptRanges: 1, setHeaders: 1, immutable: 1, etag: 1, lastModified: 1,
+    fallthrough: 1, extensions: 1, redirect: 1, statCacheTtl: 1,
+  });
   const {
     index = "index.html",
     dotfiles = "ignore",
-    maxAge = 0,
+    cacheControl = true,
+    acceptRanges = true,
+    setHeaders,
     immutable = false,
     etag = true,
     lastModified = true,
@@ -71,6 +85,7 @@ export function serveStatic(root: string, options: StaticOptions = {}): Handler 
     statCacheTtl = 5000,
   } = options;
 
+  const maxAge = Math.floor(toMilliseconds(options.maxAge ?? 0, "serveStatic(): maxAge") / 1000);
   const indexFiles = index === false ? [] : Array.isArray(index) ? index : [index];
   const rootPath = root.startsWith("/") ? root : join(process.cwd(), root);
   const fileStatCache = statCacheTtl > 0 ? new Map<string, StatCache>() : null;
@@ -117,21 +132,21 @@ export function serveStatic(root: string, options: StaticOptions = {}): Handler 
     const mimeType = getMimeType(filePath);
     res.set("Content-Type", mimeType);
     res.set("Content-Length", String(stat.size));
+    if (cacheControl) res.set("Cache-Control", `max-age=${maxAge}${immutable ? ", immutable" : ""}`);
+    if (acceptRanges) res.set("Accept-Ranges", "bytes");
+    if (lastModified) res.set("Last-Modified", stat.mtime.toUTCString());
+    if (etag) res.set("ETag", generateETag(stat.size, stat.mtimeMs));
+    setHeaders?.(res, filePath, stat);
 
     if (etag) {
-      const etagValue = generateETag(stat.size, stat.mtimeMs);
-      res.set("ETag", etagValue);
-
       const ifNoneMatch = req.get("if-none-match");
-      if (ifNoneMatch === etagValue) {
+      if (ifNoneMatch !== undefined && ifNoneMatch.replace(/^W\//, "") === res.get("ETag")?.replace(/^W\//, "")) {
         res.status(304).send(null);
         return;
       }
     }
 
     if (lastModified) {
-      res.set("Last-Modified", stat.mtime.toUTCString());
-
       const ifModifiedSince = req.get("if-modified-since");
       if (ifModifiedSince) {
         const clientDate = new Date(ifModifiedSince);
@@ -141,13 +156,6 @@ export function serveStatic(root: string, options: StaticOptions = {}): Handler 
         }
       }
     }
-
-    let cacheControl = `max-age=${Math.floor(maxAge / 1000)}`;
-    if (immutable) {
-      cacheControl += ", immutable";
-    }
-    res.set("Cache-Control", cacheControl);
-    res.set("Accept-Ranges", "bytes");
 
     if (req.method === "HEAD") {
       res.status(200).send(null);

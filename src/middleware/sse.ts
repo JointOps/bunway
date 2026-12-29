@@ -1,5 +1,6 @@
 import type { BunWayApp } from "../core/app";
 import type { Handler } from "../types";
+import { warnUnknownOptions } from "../utils/options";
 
 export interface SseOptions {
   heartbeatInterval?: number;
@@ -11,6 +12,7 @@ function singleLine(value: string): string {
 }
 
 export function sse(options: SseOptions = {}): Handler {
+  warnUnknownOptions("sse", options, { heartbeatInterval: 1 });
   return (req, res, next) => {
     res.set("Content-Type", "text/event-stream");
     res.set("Cache-Control", "no-cache");

@@ -2,6 +2,7 @@ import type { Handler } from "../types";
 import type { BunRequest } from "../core/request";
 import { generateSessionId, signSessionId, unsignSessionId } from "../utils/crypto";
 import { createHash } from "crypto";
+import { warnUnknownOptions } from "../utils/options";
 
 /**
  * Extend this interface to add typed session data fields with full autocomplete.
@@ -28,20 +29,70 @@ export interface Session extends SessionData {
   flash(type: string, message?: string): string | string[] | undefined;
 }
 
-interface SessionCookieData {
-  maxAge?: number;
-  expires?: Date;
+type SameSite = "strict" | "lax" | "none" | boolean;
+
+/** Settings of this session's cookie. Changes are sent to the browser and kept with the session. */
+export interface SessionCookieData {
+  /** Milliseconds the session lasts, or null until the browser is closed. */
+  maxAge?: number | null;
+  /** The same as a date. `false` and null mean until the browser is closed. */
+  expires?: Date | false | null;
+  readonly originalMaxAge?: number | null;
   secure?: boolean;
   httpOnly?: boolean;
   path?: string;
-  sameSite?: "strict" | "lax" | "none";
+  domain?: string;
+  sameSite?: SameSite;
+}
+
+class SessionCookie implements SessionCookieData {
+  originalMaxAge: number | null = null;
+  private expiry: Date | null = null;
+  declare secure: boolean;
+  declare httpOnly: boolean;
+  declare path: string;
+  declare domain: string | undefined;
+  declare sameSite: SameSite;
+
+  constructor(maxAge: number | null, attributes: Pick<SessionCookieData, "secure" | "httpOnly" | "path" | "domain" | "sameSite">) {
+    Object.assign(this, attributes);
+    this.maxAge = maxAge;
+  }
+
+  get maxAge(): number | null {
+    return this.originalMaxAge;
+  }
+
+  set maxAge(value: number | null | undefined) {
+    this.originalMaxAge = value ?? null;
+    this.renew();
+  }
+
+  get expires(): Date | null {
+    return this.expiry;
+  }
+
+  set expires(value: Date | false | null | undefined) {
+    this.expiry = value || null;
+    this.originalMaxAge = value ? value.getTime() - Date.now() : null;
+  }
+
+  /** Count from now again. */
+  renew(): void {
+    this.expiry = this.originalMaxAge === null ? null : new Date(Date.now() + this.originalMaxAge);
+  }
+
+  /** What the browser would have to be told about. */
+  get state(): string {
+    return JSON.stringify([this.originalMaxAge, this.secure, this.httpOnly, this.path, this.domain, this.sameSite]);
+  }
 }
 
 export interface SessionStore {
   get(sid: string): Promise<SessionData | null>;
   set(sid: string, session: SessionData, maxAge?: number): Promise<void>;
   destroy(sid: string): Promise<void>;
-  touch?(sid: string, session: SessionData): Promise<void>;
+  touch?(sid: string, session: SessionData, maxAge?: number): Promise<void>;
   // Utility methods — optional, never called by session() core
   all?(): Promise<SessionData[]>;
   length?(): Promise<number>;
@@ -58,6 +109,12 @@ export interface LegacySessionStore {
   touch?(sid: string, session: SessionData, cb?: (err?: any) => void): void;
 }
 
+/** Stores for express-session read the lifetime from `session.cookie`. */
+function withCookie(session: SessionData, maxAge?: number): SessionData {
+  if (maxAge === undefined) return session;
+  return { ...session, cookie: { originalMaxAge: maxAge, expires: new Date(Date.now() + maxAge), ...session.cookie } };
+}
+
 export function fromExpressStore(store: LegacySessionStore): SessionStore {
   const adapted: SessionStore = {
     get: (sid) =>
@@ -67,9 +124,9 @@ export function fromExpressStore(store: LegacySessionStore): SessionStore {
           else resolve(session ?? null);
         })
       ),
-    set: (sid, session, _maxAge) =>
+    set: (sid, session, maxAge) =>
       new Promise((resolve, reject) =>
-        store.set(sid, session, (err) => {
+        store.set(sid, withCookie(session, maxAge), (err) => {
           if (err) reject(err);
           else resolve();
         })
@@ -84,9 +141,9 @@ export function fromExpressStore(store: LegacySessionStore): SessionStore {
   };
 
   if (store.touch) {
-    adapted.touch = (sid, session) =>
+    adapted.touch = (sid, session, maxAge) =>
       new Promise((resolve, reject) =>
-        store.touch!(sid, session, (err) => {
+        store.touch!(sid, withCookie(session, maxAge), (err) => {
           if (err) reject(err);
           else resolve();
         })
@@ -109,18 +166,35 @@ export function fromExpressStore(store: LegacySessionStore): SessionStore {
 export interface SessionOptions {
   secret: string | string[];
   name?: string;
+  /** The same as `name`. */
+  key?: string;
   cookie?: {
-    maxAge?: number;
-    secure?: boolean;
+    /** Milliseconds, or null for a cookie that ends with the browser session. Default: one day. */
+    maxAge?: number | null;
+    /** "auto": only on HTTPS connections. Default: false. */
+    secure?: boolean | "auto";
     httpOnly?: boolean;
     path?: string;
-    sameSite?: "strict" | "lax" | "none";
+    domain?: string;
+    sameSite?: SameSite;
   };
+  /** Whether X-Forwarded-Proto counts for `secure: "auto"`. Default: as the app's "trust proxy" says. */
+  proxy?: boolean;
+  /** What happens to the stored session when a handler sets req.session to null. Default: "keep". */
+  unset?: "keep" | "destroy";
   store?: SessionStore;
   resave?: boolean;
   saveUninitialized?: boolean;
   rolling?: boolean;
   genid?: (req: BunRequest) => string;
+}
+
+const DEFAULT_MAX_AGE = 86_400_000;
+
+function isSecure(req: BunRequest, proxy: boolean | undefined): boolean {
+  if (proxy === undefined) return req.secure;
+  if (new URL(req.original.url).protocol === "https:") return true;
+  return proxy && req.get("x-forwarded-proto")?.split(",")[0]!.trim().toLowerCase() === "https";
 }
 
 function hashSession(data: SessionData): string {
@@ -325,9 +399,15 @@ function reportStoreError(req: BunRequest, err: unknown): void {
 }
 
 export function session(options: SessionOptions): Handler {
+  warnUnknownOptions("session", options, {
+    secret: 1, name: 1, key: 1, cookie: 1, store: 1, resave: 1, saveUninitialized: 1, rolling: 1, genid: 1, proxy: 1, unset: 1,
+  });
+  if (options.unset !== undefined && options.unset !== "keep" && options.unset !== "destroy") {
+    throw new TypeError('session(): unset must be "keep" or "destroy"');
+  }
   const {
     secret: secretOrSecrets,
-    name = "connect.sid",
+    name = options.key ?? "connect.sid",
     cookie = {},
     store = new MemoryStore(),
     resave = true,
@@ -349,26 +429,35 @@ export function session(options: SessionOptions): Handler {
     : [secretOrSecrets];
   const secret = secrets[0]!;
 
-  const cookieMaxAge = cookie.maxAge ?? 86400000;
-  const cookieSecure = cookie.secure ?? false;
-  const cookieHttpOnly = cookie.httpOnly ?? true;
-  const cookiePath = cookie.path ?? "/";
-  const cookieSameSite = cookie.sameSite ?? "lax";
-
-  function setCookie(res: any, sessionId: string) {
-    const signedValue = signSessionId(sessionId, secret);
-    res.cookie(name, signedValue, {
-      maxAge: cookieMaxAge,
-      secure: cookieSecure,
-      httpOnly: cookieHttpOnly,
-      path: cookiePath,
-      sameSite: cookieSameSite,
-    });
-  }
+  const cookieMaxAge = cookie.maxAge === undefined ? DEFAULT_MAX_AGE : cookie.maxAge;
+  const cookiePrefix = `${encodeURIComponent(name)}=`;
 
   return async (req, res, next) => {
     let sessionId: string | null = null;
     let isNew = false;
+
+    const cookieData = new SessionCookie(cookieMaxAge, {
+      secure: cookie.secure === "auto" ? isSecure(req, options.proxy) : cookie.secure ?? false,
+      httpOnly: cookie.httpOnly ?? true,
+      path: cookie.path ?? "/",
+      domain: cookie.domain,
+      sameSite: cookie.sameSite ?? "lax",
+    });
+    const defaultLifetime = cookieData.originalMaxAge;
+    // The store must forget the session some time, also when the browser decides when it ends
+    const lifetime = () => cookieData.originalMaxAge ?? DEFAULT_MAX_AGE;
+
+    const setCookie = (value: string, maxAge: number | null) => {
+      const others = [res.getHeader("set-cookie") ?? []].flat().filter((one) => !one.startsWith(cookiePrefix));
+      res.removeHeader("set-cookie");
+      if (others.length > 0) res.append("set-cookie", others);
+      const { secure, httpOnly, path, domain, sameSite } = cookieData;
+      res.cookie(name, value, { maxAge: maxAge ?? undefined, secure, httpOnly, path, domain, sameSite });
+    };
+    const sendCookie = () => {
+      sentState = cookieData.state;
+      setCookie(signSessionId(sessionId!, secret), cookieData.originalMaxAge);
+    };
 
     // req.cookies is lazy-parsed and cached by BunRequest — no re-parse needed
     const signedSid = req.cookies[name];
@@ -398,6 +487,12 @@ export function session(options: SessionOptions): Handler {
     const flashData: Record<string, string[]> = (sessionData._flash as Record<string, string[]>) || {};
     delete sessionData._flash;
 
+    // A lifetime this session was given earlier
+    const kept = (sessionData.cookie as SessionCookieData | undefined)?.originalMaxAge;
+    if (kept === null || typeof kept === "number") cookieData.maxAge = kept;
+    delete sessionData.cookie;
+    let sentState = cookieData.state;
+
     const internalData: SessionData = sessionData;
     const originalHash = hashSession(internalData);
     let destroyed = false;
@@ -406,32 +501,30 @@ export function session(options: SessionOptions): Handler {
     // Write queue to ensure session writes happen in order
     let pendingWrite: Promise<void> = Promise.resolve();
 
+    const dataToStore = (): SessionData => {
+      const data = { ...internalData };
+      if (Object.keys(flashData).length > 0) data._flash = flashData;
+      if (cookieData.originalMaxAge !== defaultLifetime) data.cookie = { originalMaxAge: cookieData.originalMaxAge, expires: cookieData.expires };
+      return data;
+    };
+
     const queueWrite = () => {
       if (destroyed) return;
       dirty = true;
 
-      const data = { ...internalData };
-      if (Object.keys(flashData).length > 0) {
-        data._flash = flashData;
-      }
+      const data = dataToStore();
+      const maxAge = lifetime();
       // Chain writes to ensure they complete in order. The rejection must be handled:
       // an unhandled one ends the process, so a store outage would take the app down.
       const sid = sessionId!;
       pendingWrite = pendingWrite
-        .then(() => (destroyed ? undefined : store.set(sid, data, cookieMaxAge)))
+        .then(() => (destroyed ? undefined : store.set(sid, data, maxAge)))
         .catch((err) => reportStoreError(req, err));
     };
 
     const sess: Session = {
       id: sessionId!,
-      cookie: {
-        maxAge: cookieMaxAge,
-        expires: new Date(Date.now() + cookieMaxAge),
-        secure: cookieSecure,
-        httpOnly: cookieHttpOnly,
-        path: cookiePath,
-        sameSite: cookieSameSite,
-      },
+      cookie: cookieData,
 
       regenerate(callback?: (err?: Error) => void) {
         // Let queued writes land first, or they would recreate the session just destroyed
@@ -441,16 +534,17 @@ export function session(options: SessionOptions): Handler {
           (req as any).sessionID = sessionId;
           Object.keys(internalData).forEach((k) => delete internalData[k]);
           isNew = true;
-          setCookie(res, sessionId);
-          return store.set(sessionId, {}, cookieMaxAge).then(() => callback?.());
+          sendCookie();
+          return store.set(sessionId, {}, lifetime()).then(() => callback?.());
         })
           .catch((err: Error) => callback?.(err));
       },
 
       destroy(callback?: (err?: Error) => void): Promise<void> | void {
         destroyed = true;
-        const promise = store.destroy(sessionId!).then(() => {
-          res.cookie(name, "", { maxAge: 0, path: cookiePath });
+        // A write under way must not bring the session back
+        const promise = pendingWrite.then(() => store.destroy(sessionId!)).then(() => {
+          setCookie("", 0);
           callback?.();
         });
         if (!callback) {
@@ -463,26 +557,23 @@ export function session(options: SessionOptions): Handler {
         store.get(sessionId!).then((data) => {
           if (data) {
             Object.keys(internalData).forEach((k) => delete internalData[k]);
-            Object.assign(internalData, data);
+            const { cookie: _cookie, _flash, ...rest } = data;
+            Object.assign(internalData, rest);
           }
           callback?.();
         }).catch((err: Error) => callback ? callback(err) : reportStoreError(req, err));
       },
 
       save(callback?: (err?: Error) => void) {
-        const data = { ...internalData };
-        if (Object.keys(flashData).length > 0) {
-          data._flash = flashData;
-        }
-        store.set(sessionId!, data, cookieMaxAge)
+        store.set(sessionId!, dataToStore(), lifetime())
           .then(() => callback?.())
           .catch((err: Error) => callback ? callback(err) : reportStoreError(req, err));
       },
 
       touch() {
-        sess.cookie.expires = new Date(Date.now() + cookieMaxAge);
+        cookieData.renew();
         if (store.touch) {
-          store.touch(sessionId!, { ...internalData }).catch((err) => reportStoreError(req, err));
+          store.touch(sessionId!, dataToStore(), lifetime()).catch((err) => reportStoreError(req, err));
         }
       },
 
@@ -513,7 +604,9 @@ export function session(options: SessionOptions): Handler {
         return internalData[prop as string];
       },
       set(target, prop, value) {
-        if (prop === "id" || prop === "cookie") {
+        if (prop === "cookie") {
+          Object.assign(cookieData, value);
+        } else if (prop === "id") {
           (target as any)[prop] = value;
         } else {
           internalData[prop as string] = value;
@@ -547,9 +640,9 @@ export function session(options: SessionOptions): Handler {
     (req as any).sessionStore = store;
 
     if (isNew && saveUninitialized) {
-      setCookie(res, sessionId!);
+      sendCookie();
       try {
-        await store.set(sessionId!, {}, cookieMaxAge);
+        await store.set(sessionId!, {}, lifetime());
       } catch (err) {
         return next(err);
       }
@@ -561,11 +654,26 @@ export function session(options: SessionOptions): Handler {
     const originalToStreaming = res.toStreamingResponse.bind(res);
 
     const postResponse = async (): Promise<void> => {
+      // The handler took the session away: req.session = null
+      if (!destroyed && !(req as { session?: unknown }).session) {
+        destroyed = true;
+        if (options.unset === "destroy") {
+          await pendingWrite.then(() => store.destroy(sessionId!)).catch((err) => reportStoreError(req, err));
+        }
+        return;
+      }
+
+      // The handler changed the cookie: "remember me" and the like
+      if (!destroyed && cookieData.state !== sentState && (!isNew || saveUninitialized || dirty)) {
+        sendCookie();
+        queueWrite();
+      }
+
       // saveUninitialized: false + new session + mutation → session WAS saved by queueWrite,
       // but Set-Cookie was skipped at middleware entry. Send it now so the client can retrieve
       // the session on the next request. Without this, the stored session is unreachable.
       if (!destroyed && isNew && dirty && !saveUninitialized) {
-        setCookie(res, sessionId!);
+        sendCookie();
       }
 
       // resave: true → force-save even if nothing changed (only when data actually differs)
@@ -574,22 +682,22 @@ export function session(options: SessionOptions): Handler {
         if (currentHash !== originalHash) {
           // Data changed but queueWrite was somehow not triggered — save now
           try {
-            await store.set(sessionId!, { ...internalData }, cookieMaxAge);
+            await store.set(sessionId!, dataToStore(), lifetime());
           } catch { /* non-fatal at response time */ }
         } else if (!store.touch) {
           // No touch() available: resave must save to extend the store TTL
           try {
-            await store.set(sessionId!, { ...internalData }, cookieMaxAge);
+            await store.set(sessionId!, dataToStore(), lifetime());
           } catch { /* non-fatal */ }
         }
       }
 
       // rolling: true → re-send Set-Cookie and extend store TTL on every response
       if (!destroyed && !isNew && rolling) {
-        setCookie(res, sessionId!);
+        sendCookie();
         if (store.touch) {
           try {
-            await store.touch(sessionId!, { ...internalData });
+            await store.touch(sessionId!, dataToStore(), lifetime());
           } catch { /* non-fatal */ }
         }
         return;
@@ -597,7 +705,7 @@ export function session(options: SessionOptions): Handler {
 
       if (!destroyed && !isNew && !dirty && store.touch) {
         try {
-          await store.touch(sessionId!, { ...internalData });
+          await store.touch(sessionId!, dataToStore(), lifetime());
         } catch {
           // Non-fatal — session will expire naturally in store
         }

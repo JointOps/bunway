@@ -1,6 +1,7 @@
 import { BunRequest } from "../core/request";
 import type { BunResponse } from "../core/response";
 import type { CookieOptions } from "../types";
+import { warnUnknownOptions } from "../utils/options";
 import { HttpError } from "../core/errors";
 import { jwtSign, jwtDecode, decodeUnsafe, verifyHmac, type JwtPayload } from "./jwt";
 
@@ -167,6 +168,7 @@ async function verifyRefreshToken(token: string, secret: string): Promise<JwtPay
 }
 
 export function tokenVault(options: TokenVaultOptions): TokenVault {
+  warnUnknownOptions("tokenVault", options, { accessSecret: 1, refreshSecret: 1, accessExpiresIn: 1, refreshExpiresIn: 1, store: 1, cookie: 1, revokeOnReuse: 1, onReuse: 1 });
   // ── Guard rails ────────────────────────────────────────────────────────────
   if (!options.accessSecret || options.accessSecret.length < 32) {
     throw new Error("tokenVault: accessSecret must be at least 32 characters");

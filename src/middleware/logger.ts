@@ -1,12 +1,13 @@
 import type { Handler } from "../types";
 import type { BunRequest } from "../core/request";
 import type { BunResponse } from "../core/response";
+import { warnUnknownOptions } from "../utils/options";
 
 // Marks a response that already has a logger
 const LOGGER_APPLIED = Symbol("loggerApplied");
 
-// Token function type
-export type TokenFn = (req: BunRequest, res: BunResponse, meta: RequestMeta) => string;
+/** `argument` is what stands in brackets in a format: `:req[host]`. */
+export type TokenFn = (req: BunRequest, res: BunResponse, argument?: any) => string | null | undefined;
 
 // Request metadata captured during logging
 export interface RequestMeta {
@@ -29,12 +30,13 @@ export type FormatFn = (
   req: BunRequest,
   res: BunResponse,
   meta: RequestMeta
-) => string;
+) => string | null | undefined;
 
 // Pre-compiled format segment
 interface FormatSegment {
   type: "literal" | "token";
   value: string;
+  argument?: string;
 }
 
 // Token registry interface
@@ -55,7 +57,7 @@ export interface TokenRegistry {
 }
 
 // Predefined format strings
-const FORMATS: Record<string, string> = {
+const FORMATS: Record<string, string | FormatFn> = {
   combined:
     ':remote-addr - :remote-user [:date] ":method :url HTTP/:http-version" :status :content-length ":referrer" ":user-agent"',
   common:
@@ -66,9 +68,19 @@ const FORMATS: Record<string, string> = {
   tiny: ":method :url :status :content-length - :response-time ms",
 };
 
+const started = new WeakMap<BunResponse, number>();
+
+const elapsed = (res: BunResponse) => {
+  const start = started.get(res);
+  return start === undefined ? 0 : performance.now() - start;
+};
+const digits = (argument: unknown) => (typeof argument === "string" && /^\d{1,2}$/.test(argument) ? Number(argument) : 3);
+
 // Format date in CLF format
-function formatDateCLF(): string {
+function formatDate(format: unknown): string {
   const now = new Date();
+  if (format === "iso") return now.toISOString();
+  if (format === "web") return now.toUTCString();
   const months = [
     "Jan",
     "Feb",
@@ -91,45 +103,46 @@ function formatDateCLF(): string {
   return `${pad(now.getDate())}/${months[now.getMonth()]}/${now.getFullYear()}:${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())} ${tzSign}${tzHours}${tzMins}`;
 }
 
-// Create token registry with all built-in tokens
-function createTokens(): TokenRegistry {
-  return {
-    method: (req) => req.method,
-    url: (req) => req.originalUrl,
-    path: (req) => req.path,
-    status: (_, res) => (res.headersSent ? String(res.statusCode) : "-"), // "-": no answer (yet)
-    "response-time": (_, __, meta) => meta.responseTime.toFixed(3),
-    "content-length": (_, res) => res.get("content-length") ?? "-",
-    date: () => formatDateCLF(),
-    referrer: (req) => req.get("referer") ?? req.get("referrer") ?? "-",
-    "user-agent": (req) => req.get("user-agent") ?? "-",
-    "remote-addr": (req) => req.ip,
-    "remote-user": (req) => {
-      const auth = req.get("authorization");
-      if (!auth) return "-";
-      try {
-        const decoded = atob(auth.replace("Basic ", ""));
-        return decoded.split(":")[0] || "-";
-      } catch {
-        return "-";
-      }
-    },
-    "http-version": () => "1.1",
-  };
-}
+// Built-in tokens, and those added with logger.token()
+const tokens: TokenRegistry = {
+  method: (req) => req.method,
+  url: (req) => req.originalUrl,
+  path: (req) => req.path,
+  status: (_, res) => (res.headersSent ? String(res.statusCode) : "-"), // "-": no answer (yet)
+  "response-time": (_, res, argument) => (argument?.responseTime ?? elapsed(res)).toFixed(digits(argument)),
+  "total-time": (_, res, argument) => elapsed(res).toFixed(digits(argument)),
+  req: (req, _, name) => req.get(String(name)),
+  res: (_, res, name) => res.get(String(name)),
+  "content-length": (_, res) => res.get("content-length") ?? "-",
+  date: (_, __, format) => formatDate(format),
+  referrer: (req) => req.get("referer") ?? req.get("referrer") ?? "-",
+  "user-agent": (req) => req.get("user-agent") ?? "-",
+  "remote-addr": (req) => req.ip,
+  "remote-user": (req) => {
+    const auth = req.get("authorization");
+    if (!auth) return "-";
+    try {
+      const decoded = atob(auth.replace("Basic ", ""));
+      return decoded.split(":")[0] || "-";
+    } catch {
+      return "-";
+    }
+  },
+  "http-version": () => "1.1",
+};
 
 // Parse format string once at registration time into literal/token segments
 function parseFormatString(format: string): FormatSegment[] {
   const segments: FormatSegment[] = [];
   let last = 0;
-  const re = /:(\w+[-\w]*)/g;
+  const re = /:(\w[-\w]*)(?:\[([^\]]+)\])?/g;
   let match: RegExpExecArray | null;
 
   while ((match = re.exec(format)) !== null) {
     if (match.index > last) {
       segments.push({ type: "literal", value: format.slice(last, match.index) });
     }
-    segments.push({ type: "token", value: match[1]! });
+    segments.push({ type: "token", value: match[1]!, argument: match[2] });
     last = match.index + match[0].length;
   }
   if (last < format.length) {
@@ -143,16 +156,15 @@ function buildLogLine(
   segments: FormatSegment[],
   tokens: TokenRegistry,
   req: BunRequest,
-  res: BunResponse,
-  meta: RequestMeta
+  res: BunResponse
 ): string {
   let line = "";
   for (const seg of segments) {
     if (seg.type === "literal") {
       line += seg.value;
     } else {
-      const token = tokens[seg.value];
-      line += token ? token(req, res, meta) : `:${seg.value}`;
+      const token = Object.hasOwn(tokens, seg.value) ? tokens[seg.value] : undefined;
+      line += token ? (token(req, res, seg.argument) ?? "-") : `:${seg.value}`;
     }
   }
   return line;
@@ -161,7 +173,7 @@ function buildLogLine(
 // Compile format string to format function — regex runs once here, not per-request
 function compileFormat(format: string): FormatFn {
   const segments = parseFormatString(format);
-  return (t, req, res, meta) => buildLogLine(segments, t, req, res, meta);
+  return (t, req, res) => buildLogLine(segments, t, req, res);
 }
 
 // Get ANSI color code for status
@@ -202,10 +214,11 @@ function getStatusColor(status: number): string {
  *   stream: { write: (msg) => appendFileSync('access.log', msg) }
  * }));
  */
-export function logger(
+function createLogger(
   format?: string | FormatFn,
   options: LoggerOptions = {}
 ): Handler {
+  warnUnknownOptions("logger", options, { skip: 1, stream: 1, immediate: 1, useAppLogger: 1 });
   const {
     skip,
     stream,
@@ -225,16 +238,8 @@ export function logger(
     return (msg: string) => console.log(msg.trimEnd());
   };
 
-  const tokens = createTokens();
-
-  let formatFn: FormatFn;
-
-  if (typeof format === "function") {
-    formatFn = format;
-  } else {
-    const formatStr: string = format ? (FORMATS[format] ?? format) : FORMATS.dev!;
-    formatFn = compileFormat(formatStr);
-  }
+  const chosen = typeof format === "string" && Object.hasOwn(FORMATS, format) ? FORMATS[format]! : format || FORMATS.dev!;
+  const formatFn = typeof chosen === "function" ? chosen : compileFormat(chosen);
 
   return (req, res, next) => {
     // Prevent double-wrapping if logger middleware is applied multiple times
@@ -245,6 +250,7 @@ export function logger(
     (res as any)[LOGGER_APPLIED] = true;
 
     const startTime = performance.now();
+    if (!immediate) started.set(res, startTime);
 
     // For immediate logging (on request)
     if (immediate) {
@@ -253,9 +259,8 @@ export function logger(
         responseTime: 0,
         contentLength: null,
       };
-      const line = formatFn(tokens, req, res, meta);
-      const write = getWriter(req);
-      write(line + "\n");
+      const line = skip?.(req, res) ? null : formatFn(tokens, req, res, meta);
+      if (line !== null && line !== undefined) getWriter(req)(line + "\n");
       next();
       return;
     }
@@ -271,6 +276,7 @@ export function logger(
       };
 
       let line = formatFn(tokens, req, res, meta);
+      if (line === null || line === undefined) return;
 
       // Add color for dev format in TTY (only when writing to stdout, not custom streams)
       const isUsingStdout = !stream && !useAppLogger;
@@ -293,4 +299,26 @@ export function logger(
 
     next();
   };
+}
+
+export const logger = Object.assign(createLogger, {
+  /** Define a token for formats: `logger.token("id", (req) => req.id)` is `:id`. */
+  token(name: string, fn: TokenFn) {
+    tokens[name] = fn;
+    return logger;
+  },
+  /** Name a format, given as text or as a function. */
+  format(name: string, format: string | FormatFn) {
+    FORMATS[name] = format;
+    return logger;
+  },
+  /** Turn format text into a function. */
+  compile: compileFormat,
+}) as Logger;
+
+export interface Logger {
+  (format?: string | FormatFn, options?: LoggerOptions): Handler;
+  token(name: string, fn: TokenFn): Logger;
+  format(name: string, format: string | FormatFn): Logger;
+  compile(format: string): FormatFn;
 }

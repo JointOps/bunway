@@ -1,17 +1,21 @@
 import { existsSync, readFileSync } from "fs";
 import type { Handler } from "../types";
+import { warnUnknownOptions } from "../utils/options";
+import { toMilliseconds } from "../utils/duration";
 
 export interface FaviconOptions {
-  maxAge?: number;
+  /** Milliseconds, or text such as "1d". Default: one day. */
+  maxAge?: number | string;
 }
 
 export function favicon(path: string, options: FaviconOptions = {}): Handler {
+  warnUnknownOptions("favicon", options, { maxAge: 1 });
   if (!existsSync(path)) {
     throw new Error(`Favicon not found: ${path}`);
   }
 
   const icon = readFileSync(path);
-  const maxAge = Math.floor((options.maxAge ?? 86_400_000) / 1000);
+  const maxAge = Math.floor(toMilliseconds(options.maxAge ?? 86_400_000, "favicon(): maxAge") / 1000);
   const etag = `"${icon.byteLength.toString(16)}-${Date.now().toString(16)}"`;
 
   const headers = {
