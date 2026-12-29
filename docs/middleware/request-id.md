@@ -19,7 +19,7 @@ app.get("/info", (req, res) => {
 });
 ```
 
-Every response gets `X-Request-Id: <uuid>`. In the [`logger()`](./logger), use it with a format function.
+Every response gets `X-Request-Id: <uuid>`. To log it, define a token for the [`logger()`](./logger): `logger.token("id", (req) => req.id)`.
 
 ## Reusing an upstream ID
 

@@ -10,8 +10,9 @@ description: Set HTTP security headers in bunWay with the built-in helmet() midd
 ::: warning Differences to the `helmet` package
 - `Cross-Origin-Embedder-Policy: require-corp` is on. Images and scripts from other sites that do not allow it are blocked. Turn it off with `crossOriginEmbedderPolicy: false`.
 - `Strict-Transport-Security` lasts 180 days, not 365.
-- CSP directives are written as in the header, `"script-src"`, not `scriptSrc`. Your list replaces the default one completely.
-- The names are `hsts`, `frameguard`, `noSniff` and so on, not `strictTransportSecurity` or `xFrameOptions`.
+- Your CSP directives replace the default ones completely. Set `useDefaults: true` to add to them, as the package does.
+
+Option names of both kinds work (`hsts` and `strictTransportSecurity`, `frameguard` and `xFrameOptions`), and so do both ways to write directives (`scriptSrc` and `"script-src"`).
 
 The `helmet` package itself runs on bunWay too.
 :::
@@ -45,7 +46,7 @@ Helmet sets these headers on every response:
 | Referrer-Policy | `no-referrer` | Control referrer |
 | X-XSS-Protection | `0` | Disable legacy XSS filter |
 
-`X-Powered-By` is set to an empty value; bunWay does not send one by itself. The default content policy is:
+`X-Powered-By` is set to an empty value; bunWay sends one only in [express mode](/guide/express-migration#express-mode), where `helmet()` empties it. The default content policy is:
 
 ```
 default-src 'self';
@@ -83,11 +84,41 @@ app.use(helmet({
 }));
 ```
 
+### Nonces
+
+A directive value may be a function. It runs for each request:
+
+```ts
+app.use((req, res, next) => {
+  res.locals.nonce = crypto.randomUUID();
+  next();
+});
+app.use(helmet({
+  contentSecurityPolicy: {
+    useDefaults: true,
+    directives: { scriptSrc: ["'self'", (req, res) => `'nonce-${res.locals.nonce}'`] },
+  },
+}));
+```
+
+### Permissions-Policy
+
+Say which browser features a page may use. This header is sent only when you set it, and the `helmet` package does not have it:
+
+```ts
+app.use(helmet({
+  permissionsPolicy: {
+    features: { camera: [], microphone: [], geolocation: ["self", "https://maps.example.com"], fullscreen: "*" },
+  },
+}));
+// Permissions-Policy: camera=(), microphone=(), geolocation=(self "https://maps.example.com"), fullscreen=*
+```
+
 ## Options
 
 ```ts
 interface HelmetOptions {
-  contentSecurityPolicy?: boolean | { directives?: Record<string, string[]>, reportOnly?: boolean };
+  contentSecurityPolicy?: boolean | { directives?: Record<string, DirectiveValue>, useDefaults?: boolean, reportOnly?: boolean };
   crossOriginEmbedderPolicy?: boolean | { policy?: string };
   crossOriginOpenerPolicy?: boolean | { policy?: string };
   crossOriginResourcePolicy?: boolean | { policy?: string };
@@ -98,6 +129,7 @@ interface HelmetOptions {
   ieNoOpen?: boolean;
   noSniff?: boolean;
   originAgentCluster?: boolean;
+  permissionsPolicy?: false | { features: Record<string, string[] | '*'> };
   permittedCrossDomainPolicies?: boolean | { permittedPolicies?: string };
   referrerPolicy?: boolean | { policy?: string | string[] };
   xssFilter?: boolean;

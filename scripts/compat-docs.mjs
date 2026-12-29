@@ -5,27 +5,15 @@ import { join } from "node:path";
 const ROOT = join(import.meta.dir, "..");
 const { core, packages } = await Bun.file(join(ROOT, "tests/ecosystem/results.json")).json();
 
-const NEEDS_STREAMS = "needs Node request streams";
-const NEEDS_SERVER = "needs a Node `http.Server`";
 const NOTES = {
-  "body-parser": [NEEDS_STREAMS, "`json()`, `urlencoded()`, `text()`, `raw()`"],
-  multer: [NEEDS_STREAMS, "`upload()`"],
-  "express-fileupload": [NEEDS_STREAMS, "`upload()`"],
-  "http-proxy-middleware": [NEEDS_STREAMS, "`fetch()` in a handler"],
-  "@trpc/server": [NEEDS_STREAMS, "tRPC's fetch adapter with `req.original`"],
-  "graphql-http": [NEEDS_STREAMS, "its fetch handler with `req.original`"],
-  "better-auth": [NEEDS_STREAMS, "`auth.handler(req.original)`"],
-  "req.pipe / stream": [NEEDS_STREAMS, "`req.original.body`, a web stream"],
-  "socket.io": [NEEDS_SERVER, "`app.ws()`"],
-  supertest: [NEEDS_SERVER, "`app.handle(new Request(url))`, or `fetch()` against `app.listen(0)`"],
-  "http.createServer(app)": [NEEDS_SERVER, "`app.listen()`"],
-  ejs: ["engines are not loaded by name", '`app.engine("ejs", ejs.renderFile)`'],
+  "express-ws": ["adds `app.ws(path, handler)`, a name that bunWay has already", "the built-in [`app.ws()`](./websockets)"],
 };
 
 const names = Object.keys(packages);
 const works = names.filter((name) => packages[name].bunway === "PASS");
 const fails = names.filter((name) => packages[name].bunway !== "PASS");
 const same = Object.values(core).filter((check) => check.same).length;
+const sameInExpressMode = Object.values(core).filter((check) => check.sameInExpressMode).length;
 const missing = fails.filter((name) => !NOTES[name]);
 if (missing.length) throw new Error(`Add a note for: ${missing.join(", ")}`);
 
@@ -43,6 +31,7 @@ Every change to bunWay is compared with a real Express 5 app. Both get the same 
 | | Same as Express |
 |---|---|
 | Core behaviour | **${same} of ${Object.keys(core).length}** checks |
+| Core behaviour in [express mode](./express-migration#express-mode) | **${sameInExpressMode} of ${Object.keys(core).length}** checks |
 | npm packages and Node patterns | **${works.length} of ${names.length}** checks |
 
 These are the cases we test, not everything Express can do. Run them yourself with \`bun run compat\`.
@@ -51,9 +40,9 @@ These are the cases we test, not everything Express can do. Run them yourself wi
 
 ${works.map((name) => `\`${name}\``).join(", ")}
 
-## What does not work yet
+Packages that attach to a server, such as \`socket.io\` and \`ws\`, need [\`http.createServer(app)\`](./server-lifecycle#running-on-a-node-server) instead of \`app.listen()\`.
 
-bunWay runs on \`Bun.serve()\`, not on Node's \`http\` module. Packages that read the request as a Node stream, or that need a Node server, do not work.
+## What does not work yet
 
 | Package or pattern | Why | Use instead |
 |---|---|---|
@@ -61,11 +50,13 @@ ${fails.map((name) => `| \`${name}\` | ${NOTES[name][0]} | ${NOTES[name][1]} |`)
 
 ## Deliberate differences
 
+\`app.enable("express mode")\` switches all of them to the behaviour of Express.
+
 | Case | Express | bunWay |
 |---|---|---|
 | Known path, wrong method | \`404\` | \`405\` with an \`Allow\` header |
 | Default error and 404 pages | HTML | JSON |
-| \`X-Powered-By\` | sent by default | never sent |
+| \`X-Powered-By\` | sent by default | not sent |
 | Default \`json()\` limit | 100 KB | 1 MB |
 | Port already in use | \`listen()\` emits an \`error\` event | \`listen()\` throws |
 `;

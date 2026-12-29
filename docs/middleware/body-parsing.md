@@ -8,7 +8,7 @@ description: Understand how to register bunWay's body-parsing middleware for JSO
 Each parser reads one content type into `req.body`. Register it before the routes that read `req.body`. A body with another content type is left alone.
 
 ::: tip Coming from Express?
-These replace `express.json()`, `express.urlencoded()`, `express.text()` and `express.raw()`. The default limit of the first three is 1 MB, where Express has 100 KB. `verify` exists on `raw()` only.
+These replace `express.json()`, `express.urlencoded()`, `express.text()` and `express.raw()`. The options are the same. Two defaults differ, unless you switch on [express mode](/guide/express-migration#express-mode): the limit of the first three is 1 MB, where Express has 100 KB, and `strict` is off.
 :::
 
 ## Quick usage
@@ -60,8 +60,12 @@ Options:
 | --------- | ------------------------------------------------ | -------------------- | -------------------------------------- |
 | `limit`   | `number \| string`                               | 1 MB                 | Largest body, such as `"10mb"`. More gives 413 |
 | `type`    | `string \| RegExp \| function`, or a list of strings and RegExps | `"application/json"` | Which content types to parse |
+| `strict`  | `boolean`                                        | `false`              | Accept only objects and arrays |
+| `reviver` | `(key, value) => any`                            | —                    | Passed to `JSON.parse()` |
+| `inflate` | `boolean`                                        | `true`               | Accept bodies compressed with gzip, deflate or br. `limit` counts the size after decompression |
+| `verify`  | `(req, res, buf, encoding) => void`              | —                    | Check the bytes before they are parsed |
 
-Invalid JSON gives `400`. An empty body gives `{}`. Any JSON value is accepted, also `1` or `"text"`. Types such as `application/vnd.api+json` need the `type` option.
+Invalid JSON gives `400`. An empty body gives `{}`. Unless `strict` is set, any JSON value is accepted, also `1` or `"text"`. Types such as `application/vnd.api+json` need the `type` option.
 
 ## urlencoded()
 
@@ -80,6 +84,8 @@ Options:
 | `depth`    | `number`                                            | `32`                                  | Nesting levels, with `extended`       |
 | `parameterLimit` | `number`                                      | `1000`                                | Most parameters                       |
 | `type`     | as in `json()`                                      | `"application/x-www-form-urlencoded"` | Which content types to parse          |
+| `defaultCharset` | `string`                                      | `"utf-8"`                             | Used when the client names none       |
+| `inflate`, `verify` | as in `json()`                             |                                       |                                       |
 
 With `extended: true`, `a[b]=1&c[]=2` gives `{ a: { b: "1" }, c: ["2"] }`. Deeper nesting or more parameters than allowed gives `400`. Without `extended`, only repeated fields become arrays.
 
@@ -90,7 +96,7 @@ app.use(text());
 app.use(text({ type: /text\/(plain|csv)/ }));
 ```
 
-Reads the body into `req.body` as a string. Default `type`: `text/plain`; `"text/*"` matches every text type. `limit` is as in `json()`.
+Reads the body into `req.body` as a string. Default `type`: `text/plain`; `"text/*"` matches every text type. `limit`, `inflate` and `verify` are as in `json()`, `defaultCharset` as in `urlencoded()`.
 
 ## raw()
 
@@ -117,7 +123,9 @@ Options:
 | `type`   | as in `json()`                                          | `"application/octet-stream"`  | Which content types to read                        |
 | `verify` | `(req, res, buf: Buffer, encoding: string) => void`     | `undefined`                   | Callback to verify the raw body (e.g., signatures) |
 
-The `verify` callback receives the raw Buffer before it's assigned to `req.body`, allowing you to validate webhook signatures. If the callback throws an error, bunWay responds with `403 Forbidden`.
+`inflate` is as in `json()`.
+
+All four parsers take `verify`. It gets the bytes before they are parsed, for example to check a webhook signature. If it throws, or returns a promise that rejects, the request is refused with the error's status, or `403`.
 
 ### Webhook signature verification example
 
@@ -188,7 +196,7 @@ In your own parser, check `req.isBodyParsed()` first. Setting `req.body` marks t
 
 ## Error handling
 
-If parsing fails (invalid JSON, payload too large, a `raw()` `verify` callback throwing), the body parser calls `next(err)` with an `HttpError` carrying the right status (`400`/`413`/`403`) — it never responds directly. With no custom [`errorHandler()`](error-handler.md) mounted, bunway's default error handling produces the same `413`/`400`/`403` response automatically; with one mounted, it sees and can react to body-parsing errors like any other error in the pipeline.
+If parsing fails (invalid JSON, payload too large, a `verify` callback throwing), the body parser calls `next(err)` with an `HttpError` carrying the right status (`400`/`413`/`403`) — it never responds directly. With no custom [`errorHandler()`](error-handler.md) mounted, bunway's default error handling produces the same `413`/`400`/`403` response automatically; with one mounted, it sees and can react to body-parsing errors like any other error in the pipeline.
 
 ---
 

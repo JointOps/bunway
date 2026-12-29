@@ -12,39 +12,31 @@ Every change to bunWay is compared with a real Express 5 app. Both get the same 
 | | Same as Express |
 |---|---|
 | Core behaviour | **35 of 40** checks |
-| npm packages and Node patterns | **27 of 39** checks |
+| Core behaviour in [express mode](./express-migration#express-mode) | **40 of 40** checks |
+| npm packages and Node patterns | **55 of 56** checks |
 
 These are the cases we test, not everything Express can do. Run them yourself with `bun run compat`.
 
 ## What works
 
-`cors`, `helmet`, `morgan`, `compression`, `express-session`, `cookie-parser`, `express-rate-limit`, `express-validator`, `swagger-ui-express`, `serve-static`, `passport`, `connect-timeout`, `response-time`, `method-override`, `express-winston`, `pino-http`, `express-prom-bundle`, `@apollo/server`, `express-openapi-validator`, `express-basic-auth`, `csrf-csrf`, `stream.pipe(res)`, `res.on('finish')`, `async throw to error mw`, `express5 /{*splat}`, `express5 optional {/:id}`, `req.query.foo (plain object)`
+`cors`, `helmet`, `morgan`, `compression`, `express-session`, `cookie-parser`, `express-rate-limit`, `body-parser`, `multer`, `express-fileupload`, `express-validator`, `http-proxy-middleware`, `swagger-ui-express`, `serve-static`, `passport`, `connect-timeout`, `response-time`, `method-override`, `socket.io`, `supertest`, `http.createServer(app)`, `ejs`, `express-winston`, `pino-http`, `express-prom-bundle`, `@trpc/server`, `@apollo/server`, `graphql-http`, `express-openapi-validator`, `better-auth`, `express-basic-auth`, `csrf-csrf`, `req.pipe / stream`, `stream.pipe(res)`, `res.on('finish')`, `async throw to error mw`, `express5 /{*splat}`, `express5 optional {/:id}`, `ws`, `express-slow-down`, `connect-flash`, `cookie-session`, `express-jwt`, `passport-jwt`, `serve-favicon`, `serve-index`, `errorhandler`, `hpp`, `pug`, `express-handlebars`, `vhost`, `express-http-proxy`, `i18next-http-middleware`, `apicache`, `req.query.foo (plain object)`
+
+Packages that attach to a server, such as `socket.io` and `ws`, need [`http.createServer(app)`](./server-lifecycle#running-on-a-node-server) instead of `app.listen()`.
 
 ## What does not work yet
 
-bunWay runs on `Bun.serve()`, not on Node's `http` module. Packages that read the request as a Node stream, or that need a Node server, do not work.
-
 | Package or pattern | Why | Use instead |
 |---|---|---|
-| `body-parser` | needs Node request streams | `json()`, `urlencoded()`, `text()`, `raw()` |
-| `multer` | needs Node request streams | `upload()` |
-| `express-fileupload` | needs Node request streams | `upload()` |
-| `http-proxy-middleware` | needs Node request streams | `fetch()` in a handler |
-| `socket.io` | needs a Node `http.Server` | `app.ws()` |
-| `supertest` | needs a Node `http.Server` | `app.handle(new Request(url))`, or `fetch()` against `app.listen(0)` |
-| `http.createServer(app)` | needs a Node `http.Server` | `app.listen()` |
-| `ejs` | engines are not loaded by name | `app.engine("ejs", ejs.renderFile)` |
-| `@trpc/server` | needs Node request streams | tRPC's fetch adapter with `req.original` |
-| `graphql-http` | needs Node request streams | its fetch handler with `req.original` |
-| `better-auth` | needs Node request streams | `auth.handler(req.original)` |
-| `req.pipe / stream` | needs Node request streams | `req.original.body`, a web stream |
+| `express-ws` | adds `app.ws(path, handler)`, a name that bunWay has already | the built-in [`app.ws()`](./websockets) |
 
 ## Deliberate differences
+
+`app.enable("express mode")` switches all of them to the behaviour of Express.
 
 | Case | Express | bunWay |
 |---|---|---|
 | Known path, wrong method | `404` | `405` with an `Allow` header |
 | Default error and 404 pages | HTML | JSON |
-| `X-Powered-By` | sent by default | never sent |
+| `X-Powered-By` | sent by default | not sent |
 | Default `json()` limit | 100 KB | 1 MB |
 | Port already in use | `listen()` emits an `error` event | `listen()` throws |

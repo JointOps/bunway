@@ -129,6 +129,7 @@ const tokens: TokenRegistry = {
     }
   },
   "http-version": () => "1.1",
+  pid: () => String(process.pid),
 };
 
 // Parse format string once at registration time into literal/token segments

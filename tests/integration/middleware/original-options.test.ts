@@ -603,3 +603,27 @@ describe("unknown options of every middleware", () => {
       "originCheck", "serverTiming", "serveStatic", "session", "upload", "requestId", "responseTime", "sse", "timeout", "validate", "favicon", "tokenVault"]);
   });
 });
+
+describe("the last forms of morgan and response-time", () => {
+  it("logs :pid", async () => {
+    const { bunway, logger } = await import("../../../src");
+    const lines: string[] = [];
+    const app = bunway();
+    app.use(logger(":pid", { stream: { write: (line) => void lines.push(line.trim()) } }));
+    app.get("/", (_req, res) => res.send(""));
+    await app.handle(new Request("http://localhost/"));
+    await Bun.sleep(5);
+    expect(lines).toEqual([String(process.pid)]);
+  });
+
+  it("gives the response time to a function", async () => {
+    const { bunway, responseTime } = await import("../../../src");
+    let measured: unknown;
+    const app = bunway();
+    app.use(responseTime((req, res, time) => { measured = [req.path, res.statusCode, typeof time]; }));
+    app.get("/", (_req, res) => res.status(201).send(""));
+    const response = await app.handle(new Request("http://localhost/"));
+    expect(measured).toEqual(["/", 201, "number"]);
+    expect(response.headers.get("x-response-time")).toBeNull();
+  });
+});

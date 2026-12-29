@@ -32,14 +32,17 @@ app.listen(3000);
 ```ts
 interface SessionOptions {
   secret: string | string[];    // Required: signing secret — array enables rotation (first is active)
-  name?: string;               // Cookie name (default: 'connect.sid')
+  name?: string;               // Cookie name (default: 'connect.sid'). `key` is the same
   cookie?: {
-    maxAge?: number;           // Cookie lifetime in ms (default: 86400000)
-    secure?: boolean;          // HTTPS only (default: false)
+    maxAge?: number | null;    // Lifetime in ms, null until the browser closes (default: 86400000)
+    secure?: boolean | 'auto'; // HTTPS only; 'auto' decides per connection (default: false)
     httpOnly?: boolean;        // HTTP only (default: true)
     path?: string;             // Cookie path (default: '/')
+    domain?: string;           // Cookie domain (default: the host)
     sameSite?: 'strict' | 'lax' | 'none';  // SameSite (default: 'lax')
   };
+  proxy?: boolean;             // For 'auto': believe X-Forwarded-Proto (default: as "trust proxy" says)
+  unset?: 'keep' | 'destroy';  // What req.session = null does to the stored data (default: 'keep')
   store?: SessionStore;        // Custom store (default: MemoryStore)
   resave?: boolean;            // Save unchanged sessions too (default: true)
   saveUninitialized?: boolean; // Save new empty sessions (default: true)
@@ -50,11 +53,11 @@ interface SessionOptions {
 
 For most apps `resave: false, saveUninitialized: false` is better: visitors without data get no cookie and use no storage, and parallel requests overwrite each other less. With `rolling: true` a session ends only after the visitor has been inactive for `maxAge`.
 
-Set `cookie.secure: true` when you serve over HTTPS.
+Set `cookie.secure: true` when you serve over HTTPS, or `'auto'` if the same app also runs without it.
 
 ## Session Object
 
-The session is available on `req.session`:
+The session is available on `req.session`. Its cookie can be changed for one visitor, for example `req.session.cookie.maxAge = 30 * 86400000` for "remember me":
 
 ```ts
 app.get('/user', (req, res) => {

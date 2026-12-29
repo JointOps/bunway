@@ -21,13 +21,13 @@ The `(req, res, next)` signature, the routing and the middleware patterns are th
   <div class="migration-step">
     <span class="step-num">3</span>
     <span class="step-title">Swap npm middleware</span>
-    <span class="step-desc">26 built-ins replace the common packages</span>
+    <span class="step-desc">31 built-ins replace the common packages</span>
   </div>
 </div>
 
 <div class="stats-strip">
   <div class="stat-item">
-    <span class="stat-number">26</span>
+    <span class="stat-number">31</span>
     <span class="stat-label">Built-in middleware</span>
   </div>
   <div class="stat-item">
@@ -74,14 +74,37 @@ app.listen(3000)
 
 1. **ES modules**: use `import`. There is no CommonJS build.
 2. **Bun runtime**: run with `bun server.ts`.
-3. **No Node streams**: `req` is not a Node stream and `listen()` does not return an `http.Server`. Packages that need either do not work yet; the [compatibility page](./compatibility#what-does-not-work-yet) lists them with a replacement.
-4. **Wrong method on a known path**: `405` with an `Allow` header, not `404`.
-5. **Default error pages**: JSON, not HTML.
-6. **`X-Powered-By`**: never sent.
-7. **Default body limit**: 1 MB for `json()`, `urlencoded()` and `text()`, not 100 KB.
-8. **Port in use**: `listen()` throws; Express emits an `error` event.
-9. **Routers** are classes: `new Router()`, not `Router()`.
+3. **`listen()`** returns Bun's server, not an `http.Server`. Packages that attach to a server, such as `socket.io`, need [`http.createServer(app)`](./server-lifecycle#running-on-a-node-server).
+4. **Wrong method on a known path**: `405` with an `Allow` header, not `404`. *
+5. **Default error pages**: JSON, not HTML. *
+6. **`X-Powered-By`**: not sent. *
+7. **Default body limit**: 1 MB for `json()`, `urlencoded()` and `text()`, not 100 KB, and `json()` accepts any JSON value. *
+8. **Port in use**: `listen()` throws; Express emits an `error` event. *
+9. **`req.headers`** works as an object and as `Headers`, but is neither itself: pass `req.original.headers` to code that needs a real `Headers` object, or `{ ...req.headers }` for a plain one.
 10. **Middleware order still matters**: whatever is registered after a route does not run for it, as in Express.
+
+### Express mode
+
+The points with a * are on purpose. If your clients or tests rely on what Express does, switch it on before you add middleware:
+
+```ts
+const app = bunway();
+app.enable("express mode");
+```
+
+| | Default | Express mode |
+|---|---|---|
+| Wrong method on a known path | `405` | `404` |
+| Default error and 404 pages | JSON | HTML, with the stack trace outside production |
+| `X-Powered-By` | not sent | `bunWay`; turn it off with `app.disable("x-powered-by")` |
+| `json()` | 1 MB, any value | 100 KB, objects and arrays only |
+| `urlencoded()`, `text()` | 1 MB | 100 KB |
+| Port in use | `listen()` throws | `error` event, or an error for the callback |
+| `listen()` callback | runs before `listen()` returns | runs after |
+
+A mounted app takes the setting from its parent. A `limit` or `strict` you set yourself always counts.
+
+### Routing
 
 Routing follows Express 5: `/files/*path` gives an array of segments, `/users{/:id}` makes a part optional, and paths ignore case unless you set `"case sensitive routing"`. The Express 4 forms `*`, `/:id?` and `/:id(\d+)`, which Express 5 rejects, work too.
 
@@ -187,6 +210,7 @@ Delete the npm package and update the import. The common options have the same n
 | `res.download()` | <span class="badge-same">same</span> | |
 | `res.attachment()` | <span class="badge-same">same</span> | |
 | `res.end()` | <span class="badge-same">same</span> | |
+| `res.render()` | <span class="badge-same">same</span> | With a callback nothing is sent, as in Express |
 
 </AccordionItem>
 
@@ -197,15 +221,18 @@ Delete the npm package and update the import. The common options have the same n
 | `app.get/post/put/delete()` | <span class="badge-same">same</span> | |
 | `app.use()` | <span class="badge-same">same</span> | Array path mounting supported |
 | `app.route(path)` | <span class="badge-same">same</span> | Chainable route definitions |
-| `new Router()` | <span class="badge-plus">differs</span> | Was `express.Router()`; needs `new` |
-| `mergeParams`, `strict`, `caseSensitive` | <span class="badge-same">same</span> | Options of `new Router()` |
+| `bunway.Router()` | <span class="badge-same">same</span> | Also `import { Router } from "bunway"`, with or without `new` |
+| `mergeParams`, `strict`, `caseSensitive` | <span class="badge-same">same</span> | Options of `Router()` |
 | `req.res` / `res.req` | <span class="badge-same">same</span> | Cross-references set during dispatch |
 | `res.app` | <span class="badge-same">same</span> | |
 | Regex routes | <span class="badge-same">same</span> | `app.get(/\/fly$/, handler)` |
 | `app.all('*', handler)` | <span class="badge-same">same</span> | As in Express 4; Express 5 needs `/*name`, which works too |
 | Sub-app mounting | <span class="badge-same">same</span> | `app.mountpath` + `app.path()` |
 | `app.listen({ tls: opts })` | <span class="badge-plus">differs</span> | No `https.createServer()` |
-| `app.listen()` | <span class="badge-plus">differs</span> | Returns Bun's `Server`, not an `http.Server` |
+| `app.listen()` | <span class="badge-plus">differs</span> | Returns Bun's `Server`. `address()`, `close()` and `on()` work as in Node |
+| `http.createServer(app)` | <span class="badge-same">same</span> | Slower than `app.listen()` |
+| `app.render()`, `app.on("mount")`, `app.request`, `app.response` | <span class="badge-same">same</span> | |
+| `app.set("view engine", "ejs")` | <span class="badge-same">same</span> | Loads the engine by name |
 | `app.close(cb)` | <span class="badge-plus">differs</span> | Express: `server.close(cb)`. Also returns a promise |
 
 </AccordionItem>

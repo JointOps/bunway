@@ -8,7 +8,7 @@ description: Protect bunWay apps against Cross-Site Request Forgery attacks usin
 `csrf()` stops other sites from sending forms in the name of your visitors. Every `POST`, `PUT`, `PATCH` and `DELETE` must carry a valid token, otherwise it gets `403`.
 
 ::: tip Coming from Express?
-Replaces the deprecated `csurf` package, with the same `req.csrfToken()`. The token is always kept in a cookie, and `secret` is required.
+Replaces the deprecated `csurf` package, with the same `req.csrfToken()`. The token is always kept in a cookie, and `secret` is required. `getSessionIdentifier`, `skipCsrfProtection`, `getCsrfTokenFromRequest` and `errorConfig` are named as in `csrf-csrf`.
 :::
 
 ## Quick Start
@@ -82,6 +82,10 @@ interface CsrfOptions {
   headerName?: string;       // Header name (default: 'x-csrf-token')
   bodyField?: string;        // Body field name (default: '_csrf')
   tokenLength?: number;      // Token length in bytes (default: 32)
+  getSessionIdentifier?: (req) => string;  // Tie tokens to a session
+  skipCsrfProtection?: (req) => boolean;   // Let a request through without a token
+  getCsrfTokenFromRequest?: (req) => string | undefined;  // Read the token yourself, never from the cookie
+  errorConfig?: { statusCode?, message?, code? };  // What a refused request gets
 }
 ```
 
@@ -105,11 +109,21 @@ The cookie holds the unsigned value. Clients that copy the cookie into a header,
 ### Skip CSRF for specific routes
 
 ```ts
-const csrfProtection = csrf({ secret: process.env.CSRF_SECRET! });
-app.use((req, res, next) => {
-  if (req.path.startsWith('/webhooks/')) return next();
-  csrfProtection(req, res, next);
-});
+app.use(csrf({
+  secret: process.env.CSRF_SECRET!,
+  skipCsrfProtection: (req) => req.path.startsWith('/webhooks/'),
+}));
+```
+
+### Tie tokens to the session
+
+A token made for one visitor is then of no use to another. Needs `session()` before it:
+
+```ts
+app.use(csrf({
+  secret: process.env.CSRF_SECRET!,
+  getSessionIdentifier: (req) => req.sessionID,
+}));
 ```
 
 ### React / fetch integration
@@ -135,6 +149,8 @@ await fetch('/api/users', {
 ```
 
 ## Related
+
+- [Origin Check](./origin-check) — protection without tokens
 
 - [Security (Helmet)](./security) — security headers for your app
 - [Session](./session) — store session state alongside CSRF tokens

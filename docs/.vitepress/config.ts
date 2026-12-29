@@ -5,7 +5,7 @@ import type { HeadConfig } from "vitepress";
 const CANONICAL_BASE = "https://bunway.jointops.dev/";
 const SITE_TITLE = "bunWay";
 const SITE_DESCRIPTION =
-  "Express-compatible web framework for Bun. Zero dependencies, 26 built-in middleware, the (req, res, next) API you know, tested against Express 5.";
+  "Express-compatible web framework for Bun. Zero dependencies, 31 built-in middleware, the (req, res, next) API you know, tested against Express 5.";
 
 function createCanonicalUrl(relativePath?: string): string {
   const base = CANONICAL_BASE.endsWith("/") ? CANONICAL_BASE : `${CANONICAL_BASE}/`;
@@ -198,6 +198,8 @@ export default defineConfig({
               { text: "CORS",           link: "/middleware/cors" },
               { text: "Helmet",         link: "/middleware/security" },
               { text: "CSRF",           link: "/middleware/csrf" },
+              { text: "Origin Check",   link: "/middleware/origin-check" },
+              { text: "IP Filter",      link: "/middleware/ip-filter" },
               { text: "Rate Limiting",  link: "/middleware/rate-limit" },
               { text: "Session",        link: "/middleware/session" },
               { text: "HPP Protection", link: "/middleware/hpp" },
@@ -210,6 +212,7 @@ export default defineConfig({
               { text: "Logger",        link: "/middleware/logger" },
               { text: "Request ID",    link: "/middleware/request-id" },
               { text: "Response Time", link: "/middleware/response-time" },
+              { text: "Server Timing", link: "/middleware/server-timing" },
             ],
           },
           {
@@ -219,6 +222,8 @@ export default defineConfig({
               { text: "Timeout",         link: "/middleware/timeout" },
               { text: "Validation",      link: "/middleware/validation" },
               { text: "Method Override", link: "/middleware/method-override" },
+              { text: "Trailing Slash",  link: "/middleware/trailing-slash" },
+              { text: "Language",        link: "/middleware/detect-language" },
               { text: "Error Handling",  link: "/middleware/error-handler" },
             ],
           },

@@ -40,6 +40,11 @@ Choosing between JWT, Passport, and Token Vault? See the [Authentication overvie
 | [`requestId()`](request-id.md)               | `express-request-id`  | X-Request-Id generation             |
 | [`methodOverride()`](method-override.md)     | `method-override`     | PUT/DELETE/PATCH from HTML forms    |
 | [`favicon()`](favicon.md)                    | `serve-favicon`       | Serve favicon.ico with ETag         |
+| [`ipFilter()`](ip-filter.md) | `express-ipfilter` | Allow or refuse requests by address |
+| [`originCheck()`](origin-check.md) | — | CSRF protection without tokens |
+| [`serverTiming()`](server-timing.md) | `server-timing` | Times in the browser's developer tools |
+| [`trailingSlash()`](trailing-slash.md) | `express-slash` | One address per page |
+| [`detectLanguage()`](detect-language.md) | — | Choose `req.language` from query, cookie or header |
 | [`errorHandler()`](error-handler.md) | `errorhandler` | Turns errors into JSON responses |
 
 ## Quick Reference

@@ -9,7 +9,6 @@ bunWay suits:
 
 It does not suit:
 - Node.js, Deno or edge runtimes: bunWay runs on Bun only
-- Apps built on packages that need Node streams or a Node http.Server, such as socket.io or http-proxy-middleware
 
 ## Installation
 
@@ -164,7 +163,7 @@ app.listen({
 import { bunway, json, Router } from "bunway"
 
 // User routes
-const users = new Router()
+const users = Router()
 users.get("/", async (req, res) => {
   const allUsers = await db.users.findAll()
   res.json(allUsers)
@@ -180,7 +179,7 @@ users.post("/", async (req, res) => {
 })
 
 // Post routes with merged params
-const posts = new Router({ mergeParams: true })
+const posts = Router({ mergeParams: true })
 posts.get("/", async (req, res) => {
   const userPosts = await db.posts.findByUser(req.params.userId)
   res.json(userPosts)
@@ -439,8 +438,8 @@ res.cookie("name", "value", {
 ```typescript
 import { Router } from "bunway"
 
-const router = new Router()
-const router = new Router({ mergeParams: true }) // Inherit parent params
+const router = Router()
+const router = Router({ mergeParams: true }) // Inherit parent params
 
 // Same routing methods as app:
 router.get(path, ...handlers)
@@ -466,7 +465,7 @@ import { json } from "bunway"
 app.use(json())
 app.use(json({ limit: "10mb" }))
 ```
-Options: `limit` (string|number, default 1 MB), `type` (string|RegExp|function|list, default "application/json")
+Options: `limit` (string|number, default 1 MB), `type` (string|RegExp|function|list, default "application/json"), `strict` (default false: any JSON value), `reviver`, `inflate` (default true), `verify` ((req, res, buf, encoding), throw to answer 403). All four parsers take `inflate` and `verify`.
 
 ### urlencoded(options?)
 Parse URL-encoded form data.
@@ -475,7 +474,7 @@ import { urlencoded } from "bunway"
 app.use(urlencoded())
 app.use(urlencoded({ extended: true, limit: "1mb" }))
 ```
-Options: `extended` (boolean, default false; true gives nested objects), `depth` (default 32), `parameterLimit` (default 1000), `limit` (default 1 MB), `type`
+Options: `extended` (boolean, default false; true gives nested objects), `depth` (default 32), `parameterLimit` (default 1000), `limit` (default 1 MB), `type`, `defaultCharset`
 
 ### text(options?)
 Parse text request bodies.
@@ -509,16 +508,17 @@ CORS handling. `credentials: true` needs an explicit `origin`, otherwise `cors()
 import { cors } from "bunway"
 app.use(cors())
 app.use(cors({
-  origin: "https://example.com",           // String, array, RegExp, or function
+  origin: "https://example.com",           // String, array, RegExp, or function: (origin, req) => boolean or (origin, callback)
   methods: ["GET", "POST", "PUT", "DELETE"],
   allowedHeaders: ["Content-Type", "Authorization"],
   credentials: true,
   maxAge: 86400
 }))
+app.use("/api", cors((req, callback) => callback(null, { origin: "https://example.com" }))) // options per request
 ```
 
 ### helmet(options?)
-Security headers (CSP, HSTS, X-Frame-Options, etc.). Directives are written as in the header and replace the default list. Cross-Origin-Embedder-Policy is on; set `crossOriginEmbedderPolicy: false` to load images from sites that do not allow it.
+Security headers (CSP, HSTS, X-Frame-Options, etc.). Directives may be written "script-src" or scriptSrc and may contain functions (req, res) => string. They replace the default list unless `useDefaults: true`. `permissionsPolicy: { features: { camera: [] } }` sends Permissions-Policy. Cross-Origin-Embedder-Policy is on; set `crossOriginEmbedderPolicy: false` to load images from sites that do not allow it.
 ```typescript
 import { helmet } from "bunway"
 app.use(helmet())
@@ -553,7 +553,7 @@ app.get("/profile", (req, res) => {
 ```
 
 ### jwt(options), jwtSign(), jwtDecode()
-Checks `Authorization: Bearer` tokens. Claims are in `req.user` and `req.auth`.
+Checks `Authorization: Bearer` tokens. Claims are in `req.user` and `req.auth`. `jwt({ … }).unless({ path: ["/login"] })` leaves paths out.
 ```typescript
 import { jwt, jwtSign } from "bunway"
 const token = jwtSign({ sub: "alice", role: "admin" }, process.env.JWT_SECRET!, { expiresIn: 3600 })
@@ -593,7 +593,8 @@ Request logging (morgan-compatible format strings).
 import { logger } from "bunway"
 app.use(logger("dev"))
 app.use(logger("combined"))
-app.use(logger(":method :url :status :response-time ms"))
+app.use(logger(":method :url :status :response-time[1] ms :req[x-request-id]"))
+logger.token("id", (req) => req.id) // your own token :id
 ```
 
 ### csrf(options)
@@ -606,11 +607,12 @@ app.use(csrf({ secret: process.env.CSRF_SECRET! })) // required
 ```
 
 ### compression(options?)
-Brotli, gzip or deflate for text and JSON from `res.json()`, `res.send()`, `res.text()` and `res.html()`. Files, Buffers and streams are not compressed.
+Brotli, gzip or deflate for text, JSON, Buffers, files and streams sent through `res`. Returned `Response` objects are not compressed.
 ```typescript
 import { compression } from "bunway"
-app.use(compression({ level: 6, threshold: 1024 }))
+app.use(compression({ level: 6, threshold: "1kb" }))
 ```
+Options: `filter` ((req, res) => boolean), `brotli` ({ quality } or false), `enforceEncoding`
 
 ### rateLimit(options)
 Rate limiting per IP.
@@ -618,10 +620,12 @@ Rate limiting per IP.
 import { rateLimit } from "bunway"
 app.use(rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100,                  // 100 requests per window
+  limit: 100,                // 100 requests per window, `max` works too
+  standardHeaders: "draft-8", // IETF headers
   message: "Too many requests, please try again later"
 }))
 ```
+Options: `limit`/`max` (number or function), `statusCode`, `message`, `keyGenerator`, `skip`, `skipSuccessfulRequests`, `skipFailedRequests`, `handler`, `store` (also stores for express-rate-limit), `passOnStoreError` (default true), `ipv6Subnet` (default 56). Numbers in `req.rateLimit`.
 
 ### serveStatic(root, options?)
 Static file serving.
@@ -656,6 +660,7 @@ const store = diskStorage({
   destination: "./uploads",
   filename: (req, file, cb) => cb(null, `${crypto.randomUUID()}-${file.originalname}`)
 })
+const simple = upload({ dest: "./uploads" }) // random names
 const configured = upload({ storage: store, limits: { fileSize: 5 * 1024 * 1024 } })
 app.post("/upload", configured.single("file"), handler)
 ```
@@ -710,7 +715,7 @@ app.use(hpp())
 app.use(hpp({ whitelist: ["tags"] }))
 // GET /search?q=a&q=b → req.query.q === "b", req.locals.queryPolluted = { q: ["a", "b"] }
 ```
-Options: `whitelist` (string[], default []), `checkQuery` (boolean, default true), `checkBody` (boolean, default true)
+Options: `whitelist` (string or string[]), `checkBodyOnlyForContentType` (such as "urlencoded"), `checkQuery` (boolean, default true), `checkBody` (boolean, default true)
 
 ### validate(schema, options?)
 Checks body, query and params with rules, or with a Zod, Valibot or ArkType schema. Handlers get the parsed values of a schema, with their types.
@@ -769,6 +774,16 @@ app.use(responseTime())   // X-Response-Time: 1.234ms
 app.use(urlencoded())
 app.use(methodOverride()) // X-HTTP-Method-Override in header, query or form
 app.use(favicon("./public/favicon.ico"))
+```
+
+### originCheck, ipFilter, serverTiming, trailingSlash, detectLanguage
+```typescript
+import { originCheck, ipFilter, serverTiming, trailingSlash, detectLanguage } from "bunway"
+app.use(originCheck({ origin: "https://app.example.com" }))      // refuses requests caused by other sites; no tokens
+app.use("/admin", ipFilter({ allow: ["10.0.0.0/8", "loopback"] })) // or deny: [...]; needs "trust proxy" behind a proxy
+app.use(serverTiming())    // res.startTime("db"), res.endTime("db"), res.setMetric(name, ms)
+app.use(trailingSlash())   // "/about/" → "/about"; trailingSlash("add") the other way round
+app.use(detectLanguage({ languages: ["en", "de"] })) // req.language from ?lang=, cookie, Accept-Language
 ```
 
 ## Advanced Features
@@ -859,7 +874,7 @@ app.listen({
 
 ```typescript
 app.set("trust proxy", 1)          // one proxy in front of the app
-app.set("trust proxy", "10.0.0.5") // or its address, an IPv4 range, "loopback", a list, a function
+app.set("trust proxy", "10.0.0.5") // or its address, a range such as "10.0.0.0/8", "loopback", a list, a function
 // req.ip, req.ips, req.protocol and req.hostname then use the X-Forwarded-* headers.
 // true trusts everyone: clients can then fake req.ip
 ```
@@ -877,15 +892,18 @@ app.set("trust proxy", "10.0.0.5") // or its address, an IPv4 range, "loopback",
 - `res.cookie()`, `res.clearCookie()`, `res.type()`, `res.set()`, `res.get()`
 - `res.sendFile()`, `res.download()`, `res.sendStatus()`
 - `res.jsonp()`, `res.end()`
-- `new Router()`, `new Router({ mergeParams: true })` (`new` is required)
+- `Router()`, `Router({ mergeParams: true })`, also as `bunway.Router()`
+- `req.pipe()`, `req.on("data")`, `stream.pipe(res)`
+- `http.createServer(app)`, supertest
+- `app.set("view engine", "ejs")` and `res.render()`
 - Error handling middleware `(err, req, res, next)`
 - `req.res`, `res.req`, `res.app`
 
 ### What changes
 1. Import from `"bunway"` instead of `"express"`
 2. Call `bunway()` instead of `express()`
-3. Replace packages that need Node streams or a Node http.Server (multer, body-parser, http-proxy-middleware, socket.io, supertest) with the built-ins. Full list: https://bunway.jointops.dev/guide/compatibility.html
-4. Differences: 405 instead of 404 for a wrong method, JSON error pages, no X-Powered-By, 1 MB JSON limit, listen() throws when the port is taken
+3. Packages that attach to a server (socket.io, ws) need `http.createServer(app)` instead of `app.listen()`. Tested packages: https://bunway.jointops.dev/guide/compatibility.html
+4. Differences: 405 instead of 404 for a wrong method, JSON error pages, no X-Powered-By, 1 MB JSON limit, listen() throws when the port is taken. `app.enable("express mode")` switches all of these to what Express does
 
 The handler signature `(req, res, next)` is the same. Middleware and routes run in the order written: put auth before the routes it guards.
 
@@ -928,13 +946,13 @@ app.get("/users/:id", (req, res) => {
 ## FAQ — Frequently Asked Questions
 
 ### Is bunWay production-ready?
-It has 2,500+ tests, is compared with Express 5 in CI and has no production dependencies. Check the compatibility page for the packages you use.
+It has 2,700+ tests, is compared with Express 5 in CI and has no production dependencies. Check the compatibility page for the packages you use.
 
 ### How does bunWay compare to Express?
-The same API with some documented differences, 1.4-1.6x the requests per second of Express on the same Bun runtime in our benchmark, no dependencies, types included, and 26 middleware built in.
+The same API with some documented differences, 1.4-1.6x the requests per second of Express on the same Bun runtime in our benchmark, no dependencies, types included, and 31 middleware built in.
 
 ### Can I use my existing Express middleware with bunWay?
-bunWay includes built-in equivalents for the most common Express middleware. Third-party middleware is tested against bunWay and Express 5: 27 of 39 packages and patterns work. Packages that read the request as a Node stream do not.
+bunWay includes built-in equivalents for the most common Express middleware. Third-party middleware is tested against bunWay and Express 5: 55 of 56 packages and patterns work.
 
 ### Does bunWay support TypeScript?
 Yes, natively. bunWay is written in TypeScript with strict mode. All types are included — no @types packages needed. Types include BunRequest, BunResponse, NextFunction, Router, Handler, and all middleware option types.
@@ -972,9 +990,9 @@ Yes. Pass `tls: { cert, key }` to `app.listen()`. See HTTPS/TLS section above.
 Anywhere Bun runs, for example with the `oven/bun` Docker image. Start with `bun run app.ts` and set `NODE_ENV=production`.
 
 ### What Express features are NOT supported?
-- Node streams: `req.pipe()`, `req.on("data")` — use `req.original.body` or `await req.rawBody()`
-- `http.createServer(app)` — use `app.listen()`
-- `express.Router()` without `new` — use `new Router()` from bunWay instead
+- `app.listen()` returns Bun's server, not an `http.Server`; use `http.createServer(app)` where a package needs one
+- `req.headers` is not a real `Headers` object; pass `req.original.headers` where one is needed
+- `express-ws`: use the built-in `app.ws()`
 
 ## Project Info
 
@@ -985,7 +1003,7 @@ Anywhere Bun runs, for example with the `oven/bun` Docker image. Start with `bun
 - Twitter: https://x.com/JointOps_
 - License: MIT
 - Author: JointOps (https://jointops.dev)
-- Test suite: 2,500+ tests
-- Express compatibility: 35 of 40 core checks, 27 of 39 packages and patterns, measured against Express 5
+- Test suite: 2,700+ tests
+- Express compatibility: 35 of 40 core checks, 55 of 56 packages and patterns, measured against Express 5
 - Production dependencies: 0
-- Built-in middleware: 26
+- Built-in middleware: 31

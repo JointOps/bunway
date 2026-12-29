@@ -660,22 +660,25 @@ export class BunRequest<P = Record<string, string>, B = any, Q = QueryValues> ex
   /** The body after Content-Encoding is undone, for the body parsers. */
   private async readBody(limit: number, options: ReadOptions): Promise<Uint8Array> {
     const raw = await BunRequest.prototype.rawBody.call(this, limit); // verify() callbacks like to replace req.rawBody
-    const bytes = await decompress(raw, this.get("content-encoding"), limit, options.inflate);
-    await options.verify?.(bytes);
+    const encoding = this.get("content-encoding");
+    const bytes = encoding ? await decompress(raw, encoding, limit, options.inflate) : raw;
+    if (options.verify) await options.verify(bytes);
     return bytes;
   }
 
-  private async readText(limit: number, options: ReadOptions): Promise<string> {
+  private async readText(limit: number, options: ReadOptions, charsets?: RegExp): Promise<string> {
     const charset = charsetOf(this.get("content-type")) ?? options.defaultCharset?.toLowerCase() ?? "utf-8";
-    if (options.charsets && !options.charsets.test(charset)) {
+    if (charsets && charset !== "utf-8" && !charsets.test(charset)) {
       throw Object.assign(new Error(`Unsupported charset "${charset}"`), { status: 415 });
     }
-    return decodeText(await this.readBody(limit, options), charset);
+    // One await less for the usual body
+    const plain = !options.verify && this.get("content-encoding") === undefined;
+    return decodeText(plain ? await BunRequest.prototype.rawBody.call(this, limit) : await this.readBody(limit, options), charset);
   }
 
   async parseJson(limit = DEFAULT_BODY_LIMIT, options: JsonReadOptions = {}): Promise<unknown> {
     if (this._bodyParsed) return this._body;
-    const text = await this.readText(limit, { ...options, charsets: /^utf-/ });
+    const text = await this.readText(limit, options, /^utf-/);
     if (!text) {
       this.body = {};
       return this._body;
@@ -723,8 +726,6 @@ export interface ReadOptions {
   verify?: (bytes: Uint8Array) => unknown;
   /** Used when the client names no charset. Default: "utf-8". */
   defaultCharset?: string;
-  /** Internal: charsets this parser accepts. */
-  charsets?: RegExp;
 }
 
 export interface JsonReadOptions extends ReadOptions {

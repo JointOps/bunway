@@ -41,7 +41,10 @@ app.use('/static', serveStatic('assets'));
 interface StaticOptions {
   index?: string | string[] | false;  // Index files (default: 'index.html')
   dotfiles?: 'allow' | 'deny' | 'ignore';  // Dotfile handling (default: 'ignore')
-  maxAge?: number;      // Cache-Control max-age in ms (default: 0)
+  maxAge?: number | string;  // Browser cache time: ms, or '1d' (default: 0)
+  cacheControl?: boolean;    // Send Cache-Control (default: true)
+  acceptRanges?: boolean;    // Answer Range requests (default: true)
+  setHeaders?: (res, path, stat) => void;  // Change the headers of a file
   immutable?: boolean;  // Add immutable to Cache-Control (default: false)
   etag?: boolean;       // Generate ETags (default: true)
   lastModified?: boolean;  // Set Last-Modified header (default: true)
@@ -66,6 +69,16 @@ app.use(serveStatic('public', {
 app.use('/assets', serveStatic('dist/assets', {
   maxAge: 31536000000,  // 1 year
   immutable: true
+}));
+```
+
+### Headers per file
+
+```ts
+app.use(serveStatic('public', {
+  setHeaders: (res, path) => {
+    if (path.endsWith('.html')) res.set('Cache-Control', 'no-cache');
+  }
 }));
 ```
 
@@ -244,7 +257,7 @@ app.use(serveStatic('public', {
 
 ## Migration from express.static()
 
-`maxAge` takes milliseconds only, not a string such as `'1d'`. `setHeaders`, `acceptRanges` and `cacheControl` do not exist; the `serve-static` package runs on bunWay if you need them.
+The options are the same. `statCacheTtl` is an addition of bunWay.
 
 ```js
 // Express
@@ -253,5 +266,5 @@ app.use('/assets', express.static('assets', { maxAge: '1d' }));
 
 // bunWay
 app.use(serveStatic('public'));
-app.use('/assets', serveStatic('assets', { maxAge: 86400000 }));
+app.use('/assets', serveStatic('assets', { maxAge: '1d' }));
 ```

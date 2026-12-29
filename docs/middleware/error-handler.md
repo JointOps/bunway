@@ -112,7 +112,7 @@ app.use((err, req, res, next) => {
 
 ## Development mode
 
-Unless `NODE_ENV` is `"production"`, errors other than `HttpError` are answered with their message, stack trace, type, method and path. Set `NODE_ENV=production` on your server, otherwise visitors see them.
+Unless the app's `env` setting is `"production"` (by default that is `NODE_ENV`), errors other than `HttpError` are answered with their message, stack trace, type, method and path. Set `NODE_ENV=production` on your server, otherwise visitors see them.
 
 ```ts
 app.use(errorHandler({ development: true }));
@@ -169,7 +169,8 @@ In development mode, another error gives:
 | ---------------- | --------------------------------- | --------------------------------- | -------------------------------- |
 | `logger`         | `(error, req) => void`            | –                                 | Custom error logging function    |
 | `useAppLogger`   | `boolean`                         | `false`                           | Log through the `logger()` middleware |
-| `development`    | `boolean`                         | `NODE_ENV !== "production"`       | Enable verbose error responses   |
+| `log`            | `boolean` or `(error, text, req, res) => void` | –                    | As in the `errorhandler` package. `false` logs nothing |
+| `development`    | `boolean`                         | the `env` setting is not `"production"` | Enable verbose error responses   |
 | `includeStack`   | `boolean`                         | `false` (auto in dev)             | Include stack traces             |
 | `showRequestInfo`| `boolean`                         | `false` (auto in dev)             | Include method/path in response  |
 

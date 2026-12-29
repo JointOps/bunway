@@ -1,6 +1,6 @@
 # bunWay
 
-**Express API. Bun speed. Zero dependencies. 26 middleware built in.**
+**Express API. Bun speed. Zero dependencies. 31 middleware built in.**
 
 Keep writing Express on Bun. Most apps change the import and swap a few middleware packages for the built-in ones.
 
@@ -16,7 +16,7 @@ const app = bunway();
 // routes and handlers stay as they are
 ```
 
-Same `(req, res, next)`, tested against Express 5. The [compatibility page](https://bunway.jointops.dev/guide/compatibility.html) lists what works and what does not: packages that need Node streams or a Node `http.Server` do not work yet.
+Same `(req, res, next)`, tested against Express 5. The [compatibility page](https://bunway.jointops.dev/guide/compatibility.html) lists what works and what does not. `app.enable("express mode")` switches off the differences that are on purpose.
 
 ---
 
@@ -97,7 +97,7 @@ app.get(/\/users\/(?<id>\d+)/, (req, res) => {
 });
 
 // Sub-routers with param inheritance
-const posts = new Router({ mergeParams: true });
+const posts = Router({ mergeParams: true });
 posts.get("/", (req, res) => res.json({ userId: req.params.userId }));
 app.use("/users/:userId/posts", posts);
 
@@ -191,8 +191,8 @@ process.on("SIGTERM", () => app.close());
 | | Value |
 |---|---|
 | Production dependencies | **0** |
-| Built-in middleware | **26** |
-| Test suite | **2,500+ tests** |
+| Built-in middleware | **31** |
+| Test suite | **2,700+ tests** |
 | TypeScript | Strict mode, types included |
 
 ---

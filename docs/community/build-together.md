@@ -91,6 +91,9 @@ What has shipped, what may come next, and how to take part.
       <li>Zod, Valibot and ArkType schemas in <code>validate()</code></li>
       <li>Shared stores for <code>rateLimit()</code></li>
       <li>Byte ranges in <code>serveStatic()</code></li>
+      <li>Node request streams and <code>http.createServer(app)</code></li>
+      <li>The options of the Express counterparts, IETF rate limit headers, compression of files and streams</li>
+      <li>An express mode for the few deliberate differences</li>
     </ul>
   </div>
   <div class="timeline__node">
@@ -98,10 +101,6 @@ What has shipped, what may come next, and how to take part.
     <h3>Ideas</h3>
     <p>Not promised, and without a date.</p>
     <ul>
-      <li class="todo">Packages that need Node streams or a Node <code>http.Server</code></li>
-      <li class="todo">Compression of files and streams</li>
-      <li class="todo">More options of the Express counterparts</li>
-      <li class="todo">IETF standard rate limit headers</li>
       <li class="todo">Metrics endpoint (Prometheus)</li>
     </ul>
   </div>

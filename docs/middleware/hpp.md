@@ -8,7 +8,7 @@ description: Prevent HTTP Parameter Pollution attacks in bunWay with the built-i
 `hpp()` keeps one value when a client sends the same parameter twice, so that your code gets the string it expects.
 
 ::: tip Coming from Express?
-Replaces the `hpp` package. Its `whitelist` and `checkQuery` / `checkBody` options exist, `checkBodyOnlyForContentType` does not: every parsed body is checked.
+Replaces the `hpp` package. Its options have the same names. By default every parsed body is checked, not only forms; set `checkBodyOnlyForContentType: "urlencoded"` for that.
 :::
 
 ## The Problem
@@ -41,9 +41,10 @@ Original multi-value params are preserved in `req.locals.queryPolluted` and `req
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `whitelist` | `string[]` | `[]` | Params allowed to have multiple values |
+| `whitelist` | `string \| string[]` | `[]` | Params allowed to have multiple values. `a[b]` names a field in a nested form |
 | `checkQuery` | `boolean` | `true` | Check query parameters |
 | `checkBody` | `boolean` | `true` | Check body parameters |
+| `checkBodyOnlyForContentType` | `string` | every type | Check only bodies of this type, such as `"urlencoded"`, so that lists in JSON stay lists |
 
 ## Examples
 

@@ -8,7 +8,7 @@ description: Allow other origins to call your bunWay app, with allow lists, cred
 `cors()` tells browsers which other origins may read your responses. It does not protect the server: requests from an origin that is not allowed still run your handlers, they only get no CORS headers.
 
 ::: tip Coming from Express?
-Most options have the names of the `cors` package. The differences: a custom `origin` function gets `(origin, req)` and returns its answer instead of calling a callback, `methods` and the header options are lists, `maxAge` defaults to 600 seconds, and `optionsSuccessStatus` does not exist (it is `204`).
+The options are those of the `cors` package, including `cors((req, callback) => …)` and `origin: (origin, callback) => …`. Two differences: `credentials: true` needs an explicit `origin`, and `maxAge` defaults to 600 seconds.
 :::
 
 ## Basic usage
@@ -36,7 +36,8 @@ app.use(cors({ origin: ["https://app.example.com"], credentials: true }));
 
 - `string` – match exact origin
 - `RegExp` – pattern match. Anchor it: `/^https:\/\/(.+\.)?example\.com$/`
-- `(origin, req) => string | false` – custom logic (return the origin to allow, `false` to block)
+- `(origin, req) => string | boolean` – custom logic. Return `true` or the origin to allow it, `false` to block it; a promise works too
+- `(origin, callback) => void` – the same as in the `cors` package: `callback(null, true)`. Which form is meant is told by whether you return something or call the second argument
 - Arrays combine multiple strings/regexes
 
 ```ts
@@ -49,6 +50,16 @@ app.use(
   })
 );
 ```
+
+## Different options per request
+
+```ts
+app.use(cors((req, callback) => {
+  callback(null, req.path.startsWith("/public") ? { origin: "*" } : { origin: "https://app.example.com", credentials: true });
+}));
+```
+
+You can also return the options, or a promise of them.
 
 ## Preflight requests
 
@@ -63,7 +74,7 @@ Preflight (`OPTIONS`) requests are answered automatically with:
 Responses also get `Vary: Origin`, so caches keep them apart.
 
 ::: warning Custom OPTIONS handlers
-`cors()` answers preflight requests from allowed origins with `204`, so an `app.options()` route after it does not see them. Set `preflightContinue: true` to handle them yourself. A preflight from another origin, or an `OPTIONS` request without `Origin`, goes on to your routes.
+`cors()` answers preflight requests from allowed origins with `204` (`optionsSuccessStatus`), so an `app.options()` route after it does not see them. Set `preflightContinue: true` to handle them yourself. A preflight from another origin, or an `OPTIONS` request without `Origin`, goes on to your routes.
 :::
 
 ## Header merging
@@ -79,20 +90,22 @@ app.get("/raw", () => new Response("raw", { status: 202 }));
 
 :::details CORS Options reference
 
-- **`origin`**: `"*"` | `true` | `string` | `RegExp` | `(string | RegExp)[]` | `(origin, req) => string | false`
+- **`origin`**: `"*"` | `true` | `string` | `RegExp` | `(string | RegExp)[]` | function
   - Decide which origins are allowed. With `false` the response gets no CORS headers. The default `"*"` cannot be combined with `credentials: true`.
 - **`credentials`**: `boolean` (default `false`)
   - Allow cookies and `Authorization`. `cors()` throws if `origin` is missing or `"*"`.
-- **`methods`**: `string[]` (default `['GET','HEAD','PUT','PATCH','POST','DELETE','OPTIONS']`)
+- **`methods`**: `string | string[]` (default `['GET','HEAD','PUT','PATCH','POST','DELETE','OPTIONS']`)
   - Methods named in preflight responses.
-- **`allowedHeaders`**: `string[]`
+- **`allowedHeaders`**: `string | string[]`
   - Force a specific allow-list instead of echoing `Access-Control-Request-Headers`.
-- **`exposedHeaders`**: `string[]`
+- **`exposedHeaders`**: `string | string[]`
   - Populate `Access-Control-Expose-Headers`.
 - **`maxAge`**: `number` (default `600`)
   - Cache duration (seconds) for successful preflight responses.
 - **`preflightContinue`**: `boolean` (default `false`)
   - Pass preflight requests to the next handler instead of responding immediately.
+- **`optionsSuccessStatus`**: `number` (default `204`)
+  - Status of the answer to a preflight request.
 
 :::
 

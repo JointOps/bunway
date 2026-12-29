@@ -79,7 +79,7 @@ You can also return a `Response`. Headers set by middleware are added to it.
 ```ts
 import { bunway, Router } from "bunway";
 
-const api = new Router();
+const api = Router();
 api.get("/users", (req, res) => res.json({ users: [] }));
 
 const app = bunway();
@@ -92,7 +92,7 @@ Middleware registered on the app before the router also runs for its routes.
 
 ## Middleware
 
-26 middleware are built in, for example:
+31 middleware are built in, for example:
 
 ```ts
 import bunway, { cors, json, helmet, session, logger } from "bunway";

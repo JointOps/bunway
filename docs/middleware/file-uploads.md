@@ -8,7 +8,7 @@ description: Handle multipart file uploads with bunWay's multer-compatible uploa
 `upload` reads multipart forms with files, into memory or onto disk.
 
 ::: tip Coming from Express?
-The methods, the `limits` and the file objects are those of `multer`. Two differences: errors are [answered directly](#error-handling) instead of going to your error middleware, and there are [default limits](#limits). The `multer` package itself does not run on bunWay.
+The methods, the `limits` and the file objects are those of `multer`. Two differences: errors are [answered directly](#error-handling) instead of going to your error middleware, and there are [default limits](#limits). Storage engines written for `multer` work in `storage`. The `multer` package itself runs on bunWay too.
 :::
 
 ## Quick Start
@@ -409,7 +409,7 @@ app.post('/submit', formUpload.fields([
 
 ## Migration from multer
 
-`multer({ dest })` becomes a `diskStorage`:
+`dest`, `storage`, `fileFilter`, `limits` and `preservePath` are the same:
 
 ```js
 // Express + multer
@@ -418,9 +418,7 @@ const upload = multer({ dest: './uploads' });
 app.post('/upload', upload.single('file'), handler);
 
 // bunWay
-import { upload, diskStorage } from 'bunway';
-const configured = upload({
-  storage: diskStorage({ destination: './uploads' })
-});
+import { upload } from 'bunway';
+const configured = upload({ dest: './uploads' });
 app.post('/upload', configured.single('file'), handler);
 ```

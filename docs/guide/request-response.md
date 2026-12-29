@@ -76,7 +76,7 @@ app.get("/download/:file", (req, res) => {
   res.sendFile(req.params.file, { root: "./files" });
   // Automatically:
   // - Sets Accept-Ranges: bytes
-  // - Returns 206 with Content-Range for range requests (the first range only)
+  // - Returns 206 with Content-Range for range requests (a single range; a list of ranges gets the full file)
   // - Returns 416 for unsatisfiable ranges
   // - Returns 200 with full file when no Range header
 });
@@ -89,7 +89,7 @@ app.get("/download/:file", (req, res) => {
 | Option | Default | Description |
 |---|---|---|
 | `root` | — | Folder the path is relative to and may not leave. Without it, paths are relative to the working directory |
-| `maxAge` | `0` | Browser cache time in **milliseconds** |
+| `maxAge` | `0` | Browser cache time in **milliseconds**, or text such as `"1d"` |
 | `immutable` | `false` | Add `immutable` to `Cache-Control` |
 | `cacheControl` | `true` | Send `Cache-Control` |
 | `lastModified` | `true` | Send `Last-Modified` |
@@ -135,7 +135,7 @@ app.get("/numbers", async (req, res) => {
 });
 ```
 
-The first `write()` sends the headers. For Server-Sent Events use [`sse()`](/middleware/sse). A returned `new Response(stream)` works as well.
+The first `write()` sends the headers. `write()` returns `false` when the client is slow; wait for the `drain` event, or let `stream.pipe(res)` do it. For Server-Sent Events use [`sse()`](/middleware/sse). A returned `new Response(stream)` works as well.
 
 ## Cross-References
 
@@ -164,7 +164,7 @@ Register middleware or routers for multiple paths at once:
 app.use(["/api", "/rest"], corsMiddleware);
 
 // Sub-router on multiple paths
-const apiRouter = new Router();
+const apiRouter = Router();
 apiRouter.get("/health", (req, res) => res.json({ ok: true }));
 app.use(["/v1", "/v2"], apiRouter);
 // Both /v1/health and /v2/health work

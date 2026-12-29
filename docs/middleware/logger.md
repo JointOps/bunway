@@ -98,16 +98,28 @@ app.use(logger('[:date] ":method :url" :status'));
 | `:url` | Path with query string |
 | `:path` | Path without query string |
 | `:status` | Response status code, `-` if there was no answer |
-| `:response-time` | Response time in milliseconds |
+| `:response-time[digits]` | Milliseconds until the headers were sent. Default: 3 digits |
+| `:total-time[digits]` | Milliseconds until the whole answer was sent |
 | `:content-length` | Response content length |
-| `:date` | Date in CLF format |
+| `:date[format]` | `clf` (default), `iso` or `web` |
 | `:referrer` | Referrer header |
 | `:user-agent` | User-Agent header |
 | `:remote-addr` | Client IP address |
 | `:remote-user` | Basic auth username |
 | `:http-version` | Always `1.1` |
+| `:req[header]` / `:res[header]` | A request or response header |
+| `:pid` | Process ID |
 
-Morgan's `:date[format]`, `:req[header]`, `:res[header]`, `:response-time[digits]`, `:total-time` and `:pid` do not exist. For a header, use a function.
+### Your own tokens and formats
+
+As with Morgan, `logger.token()` adds a token and `logger.format()` names a format:
+
+```ts
+logger.token("id", (req) => req.id);
+logger.format("with-id", ":id :method :url :status");
+
+app.use(logger("with-id"));
+```
 
 ## Custom Format Function
 

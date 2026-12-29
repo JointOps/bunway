@@ -21,7 +21,7 @@ Handlers have the `(req, res, next)` signature of Express. The [compatibility pa
 
 - **Express-compatible** – same `(req, res, next)` signature, familiar middleware patterns
 - **Bun-native** – built on Bun's Fetch primitives (`Request`, `Response`, `Bun.serve`)
-- **Batteries included** – 26 middleware covering most production needs
+- **Batteries included** – 31 middleware covering most production needs
 - **Zero dependencies** – nothing else is installed with it
 
 ## Current capabilities
@@ -35,7 +35,8 @@ Handlers have the `(req, res, next)` signature of Express. The [compatibility pa
 - Graceful shutdown via `app.close()`
 - HTTPS through `app.listen({ tls })`
 - WebSocket routes through `app.ws()`
-- Template rendering through `app.engine()` and `res.render()`
+- Template rendering through `res.render()`: EJS, Pug and others by name
+- Runs under `http.createServer(app)` too, for packages such as `socket.io`
 - `trust proxy`, as in Express
 - `req.params` typed from the path, `req.body` and `req.query` from `validate()`
 
@@ -68,6 +69,11 @@ Handlers have the `(req, res, next)` signature of Express. The [compatibility pa
 | `favicon()`        | Serve favicon.ico with ETag        | `serve-favicon`       |
 | `jwt()` / `jwtSign()` / `jwtDecode()` | Bearer JWT verification, signing, decoding | `express-jwt` |
 | `passportInitialize()` / `passportSession()` / `passportAuthenticate()` | Adapters for the real `passport` package | `passport` |
+| `ipFilter()` | Allow or refuse requests by address | `express-ipfilter` |
+| `originCheck()` | CSRF protection without tokens | — |
+| `serverTiming()` | Times in the browser's developer tools | `server-timing` |
+| `trailingSlash()` | One address per page | `express-slash` |
+| `detectLanguage()` | Choose `req.language` from query, cookie or header | — |
 | `tokenVault()`     | Access/refresh token issuance with rotation & reuse detection | Custom |
 
 ## Quick example
@@ -108,7 +114,7 @@ app.listen({ port: 3000 });
 
 ## What's next?
 
-Next is wider compatibility with npm packages that need Node streams. See [Roadmap & Contributions](../community/build-together.md) for the full picture.
+See [Roadmap & Contributions](../community/build-together.md) for the full picture.
 
 ## Philosophy
 

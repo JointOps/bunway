@@ -80,6 +80,8 @@ function parser(
   const { type = defaultType, verify, inflate } = options;
   const limit = options.limit === undefined ? undefined : toBytes(options.limit, DEFAULT_LIMIT);
 
+  const plain: ReadOptions = { inflate };
+
   return (req, res, next) => {
     const contentType = req.isBodyParsed() ? undefined : req.get("content-type");
     if (!contentType || !matchesType(contentType, type, req)) {
@@ -87,8 +89,9 @@ function parser(
       return;
     }
 
-    const read: ReadOptions = { inflate };
+    let read = plain;
     if (verify) {
+      read = { inflate };
       read.verify = async (bytes) => {
         const body = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
         try {
@@ -109,8 +112,10 @@ function parser(
 
 export function json(options: JsonOptions = {}): Handler {
   const { strict, reviver } = options;
-  return parser("json", options, { ...COMMON, strict: 1, reviver: 1 }, "application/json", (req, limit, read) =>
-    req.parseJson(limit, { ...read, reviver, strict: strict ?? req.app?.get("express mode") === true }));
+  return parser("json", options, { ...COMMON, strict: 1, reviver: 1 }, "application/json", (req, limit, read) => {
+    const onlyObjects = strict ?? req.app?.get("express mode") === true;
+    return req.parseJson(limit, onlyObjects || reviver ? { ...read, reviver, strict: onlyObjects } : read);
+  });
 }
 
 export function urlencoded(options: UrlencodedOptions = {}): Handler {

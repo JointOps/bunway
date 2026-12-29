@@ -65,6 +65,8 @@ app.post("/users/:id", (req, res) => {
 | `timedout`     | `boolean`                | Set by `timeout()` |
 | `session`      | `Session`                | Session data (with `session()`)       |
 | `original`     | `Request`                | Original Bun Request object           |
+| `socket`       | object                   | `remoteAddress`, `encrypted` and other members of a Node socket |
+| `language`     | `string`                 | Set by `detectLanguage()` |
 
 ### Methods
 
@@ -92,6 +94,8 @@ await req.parseText();             // Manually parse text body
 await req.rawBody();               // Get raw body as Uint8Array
 await req.rawText();               // Get raw body as string
 ```
+
+`req` is also a Node stream: `req.pipe(file)`, `req.on("data", …)` and `for await (const chunk of req)` work. The body can be read once, by a parser or as a stream.
 
 ::: tip Locals
 Use `req.locals` to pass data from middleware to handlers. Express has only `res.locals`, which also works here and is what templates see. The two are separate objects.
@@ -144,7 +148,7 @@ app.post("/sessions", async (req, res) => {
 | `sendFile(path, opt, cb)` / `download(path, name, cb)` | Send a file |
 | `format({ json, html })` | Choose by the `Accept` header               |
 | `jsonp(data)`       | JSONP                                            |
-| `render(view, data)` | Render a template, after `app.engine()`         |
+| `render(view, data, callback)` | Render a template. With a callback, nothing is sent |
 | `write(chunk)` / `end(chunk)` | Stream                                 |
 | `flushHeaders()`    | Send headers before the body                     |
 | `on("finish", fn)` / `on("close", fn)` | The response is complete / complete or aborted |

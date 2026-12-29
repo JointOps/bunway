@@ -24,7 +24,8 @@ export function decompress(raw: Uint8Array, encoding: string | undefined, limit:
 
 /** The charset a Content-Type names, in lower case. */
 export function charsetOf(contentType: string | undefined): string | undefined {
-  return /;\s*charset\s*=\s*"?([^\s;"]+)/i.exec(contentType ?? "")?.[1]?.toLowerCase();
+  if (!contentType?.includes(";")) return undefined;
+  return /;\s*charset\s*=\s*"?([^\s;"]+)/i.exec(contentType)?.[1]?.toLowerCase();
 }
 
 const decoders = new Map<string, TextDecoder>([["utf-8", new TextDecoder()]]);

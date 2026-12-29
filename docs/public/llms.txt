@@ -1,6 +1,6 @@
 # bunWay
 
-> A web framework for Bun with the Express API. Same (req, res, next), zero dependencies, 26 built-in middleware, tested against Express 5.
+> A web framework for Bun with the Express API. Same (req, res, next), zero dependencies, 31 built-in middleware, tested against Express 5.
 
 ## When it fits
 
@@ -11,11 +11,10 @@ bunWay suits:
 
 It does not suit:
 - Node.js, Deno or edge runtimes: bunWay runs on Bun only
-- Apps built on packages that need Node streams or a Node http.Server, such as socket.io or http-proxy-middleware
 
 ## What is bunWay?
 
-bunWay is a web framework for Bun that implements the Express API. Same `app.get()`, `app.post()`, `req`, `res`, `next`. It includes 26 middleware built-in (CORS, helmet, sessions, file uploads, rate limiting, compression, logging, CSRF, cookies, static files, error handling, request timeout, HPP protection, request validation, SSE, response time, request ID, method override, favicon, JWT auth, Passport auth, token rotation, and 4 body parsers), has zero production dependencies, and provides full TypeScript support.
+bunWay is a web framework for Bun that implements the Express API. Same `app.get()`, `app.post()`, `req`, `res`, `next`. It includes 31 middleware built-in (CORS, helmet, sessions, file uploads, rate limiting, compression, logging, CSRF, cookies, static files, error handling, request timeout, HPP protection, request validation, SSE, response time, request ID, method override, favicon, IP filter, origin check, server timing, trailing slash, language detection, JWT auth, Passport auth, token rotation, and 4 body parsers), has zero production dependencies, and provides full TypeScript support.
 
 ## Installation
 
@@ -76,7 +75,7 @@ app.get("/users/:id", (req, res) => res.json({ id: req.params.id }))
 app.listen(3000)
 ```
 
-## Built-in Middleware (26 total)
+## Built-in Middleware (31 total)
 
 | bunWay Import | Replaces | What It Does |
 |---------------|----------|-------------|
@@ -92,7 +91,7 @@ app.listen(3000)
 | `tokenVault()` | Custom | Access/refresh token issuance with rotation & reuse detection |
 | `logger()` | `morgan` | Request logging |
 | `csrf()` | `csurf` | CSRF protection |
-| `compression()` | `compression` | Brotli, gzip, deflate for text and JSON responses |
+| `compression()` | `compression` | Brotli, gzip, deflate for text, files and streams |
 | `rateLimit()` | `express-rate-limit` | Rate limiting |
 | `serveStatic()` | `express.static()` | Static files |
 | `cookieParser()` | `cookie-parser` | Signed cookies (`req.cookies` works without it) |
@@ -106,6 +105,11 @@ app.listen(3000)
 | `requestId()` | `express-request-id` | X-Request-Id generation |
 | `methodOverride()` | `method-override` | PUT/DELETE/PATCH from HTML forms |
 | `favicon()` | `serve-favicon` | Serve favicon.ico with ETag |
+| `originCheck()` | Custom | CSRF protection without tokens |
+| `ipFilter()` | `express-ipfilter` | Allow or refuse client addresses |
+| `serverTiming()` | `server-timing` | Server-Timing header |
+| `trailingSlash()` | `express-slash` | One address per page |
+| `detectLanguage()` | Custom | `req.language` from query, cookie or header |
 
 ## Good to know
 
@@ -115,7 +119,8 @@ app.listen(3000)
 - `res.send()`: string is HTML, object is JSON, Buffer is application/octet-stream, numbers and booleans are text.
 - `app.mountpath` and `app.path()` are set when an app is mounted in another.
 - `res.sendFile(path, options?, callback?)` answers Range requests. For paths from a client always pass `root`.
-- A wrong method gives 405 with `Allow`, not 404. Errors are JSON.
+- A wrong method gives 405 with `Allow`, not 404. Errors are JSON. `app.enable("express mode")` gives the behaviour of Express for these, the 100 KB body limit, X-Powered-By and a port in use.
+- `req` and `res` are Node streams. Packages that attach to a server (socket.io, ws) need `http.createServer(app)`.
 
 ## Key API Surface
 
@@ -131,7 +136,7 @@ app.all("/{*path}", handler)           // Catch-all
 app.route("/path").get(h1).post(h2).put(h3)
 
 // Sub-routers
-const router = new Router({ mergeParams: true })
+const router = Router({ mergeParams: true })
 router.get("/", handler)
 app.use("/api", router)
 
@@ -176,7 +181,7 @@ app.ws("/chat", { open(ws) {}, message(ws, msg) {}, close(ws) {} })
 - Docs: https://bunway.jointops.dev
 - Discord: https://discord.gg/fTF4qjaMFT
 - License: MIT
-- Test suite: 2,500+ tests
+- Test suite: 2,700+ tests
 - Compatibility with Express packages: https://bunway.jointops.dev/guide/compatibility.html
 
 ## For comprehensive documentation

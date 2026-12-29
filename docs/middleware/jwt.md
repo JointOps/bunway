@@ -62,8 +62,19 @@ interface JwtOptions {
   roleField?: string;               // Payload field to read roles from (default: 'role' or 'roles')
   scopeField?: string;              // Payload field to read scopes from (default: 'scope' or 'scopes')
   requestProperty?: string;         // Where to attach the verified payload (default: 'user')
+  onExpired?: (req: BunRequest, error: JwtError) => unknown; // Decide about an expired token
 }
 ```
+
+To leave paths out, use `unless()` as with `express-jwt`:
+
+```ts
+app.use(jwt({ secret: process.env.JWT_SECRET! }).unless({ path: ["/login", /^\/public\//] }));
+```
+
+`onExpired` is called for a token whose only fault is that it has expired. Throw the error to refuse it; if you return, the request goes on with the token's claims.
+
+Errors are named `UnauthorizedError` and have a `code` such as `credentials_required`, `invalid_token` or `revoked_token`, as with `express-jwt`.
 
 Give either `secret` or `jwksUri`. Without both, `jwt()` throws at startup; with both, `jwksUri` is used.
 

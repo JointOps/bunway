@@ -27,7 +27,7 @@ The file is read at startup. If the file does not exist, `favicon()` throws imme
 
 ```ts
 // Cache for 7 days
-app.use(favicon("./public/favicon.ico", { maxAge: 7 * 24 * 60 * 60 * 1000 }));
+app.use(favicon("./public/favicon.ico", { maxAge: "7d" }));
 
 // Ask the server each time
 app.use(favicon("./public/favicon.ico", { maxAge: 0 }));
@@ -47,6 +47,6 @@ The ETag is made from the file size and the time the server started. Clients tha
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `maxAge` | `number` | `86400000` | `Cache-Control: max-age` in milliseconds. |
+| `maxAge` | `number \| string` | `86400000` | `Cache-Control: max-age` in milliseconds, or text such as `"7d"`. |
 
 For type details see `FaviconOptions` in the API Reference.

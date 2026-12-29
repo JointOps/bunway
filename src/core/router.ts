@@ -63,7 +63,7 @@ type ParamHandler = (
   name: string
 ) => void;
 
-type Middleware = HandlerArgument<Record<string, string>, any, QueryValues> | Router<any> | Middleware[];
+type Middleware = HandlerArgument<Record<string, string>, any, QueryValues> | Middleware[];
 
 const ROUTE_SIGNAL = Symbol("skip route");
 const ROUTER_SIGNAL = Symbol("skip router");
@@ -100,6 +100,12 @@ class Callable {
   }
 }
 Object.setPrototypeOf(Callable.prototype, Function.prototype);
+
+/** Routers and apps are functions: middleware, and the listener of a Node server. */
+export interface RouterClass<Inherited> {
+  (req: BunRequest<any, any, any>, res: BunResponse, next?: (err?: unknown) => void): void;
+  (req: IncomingMessage, res: ServerResponse): void;
+}
 
 /** `Inherited`: parameters a parent router may add. Any name, unless this is the app itself. */
 export class RouterClass<Inherited = Record<string, string>> extends Callable {

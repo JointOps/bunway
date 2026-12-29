@@ -40,7 +40,7 @@ app.patch("/users/:id", async (req, res) => {
 
 The Express 4 forms `*`, `/users/:id?` and `/users/:id(\d+)` work too. Values are URL-decoded.
 
-Paths ignore case and a trailing slash. To change that, use `app.set("case sensitive routing", true)` and `app.set("strict routing", true)`, or `new Router({ caseSensitive: true, strict: true })` for one router.
+Paths ignore case and a trailing slash. To change that, use `app.set("case sensitive routing", true)` and `app.set("strict routing", true)`, or `Router({ caseSensitive: true, strict: true })` for one router.
 
 ### Multiple handlers
 
@@ -168,7 +168,7 @@ Chainable routes work on both `app` and `Router` instances:
 ```ts
 import { Router } from "bunway";
 
-const api = new Router();
+const api = Router();
 api
   .route("/posts")
   .get(listPosts)
@@ -185,7 +185,7 @@ app.use("/api", api);
 ```ts
 import { Router } from "bunway";
 
-const api = new Router();
+const api = Router();
 
 api.group("/users", (r) => {
   r.get("/", listUsers);
@@ -246,7 +246,7 @@ Group related endpoints into sub-routers for better organization:
 ```ts
 import { Router } from "bunway";
 
-const api = new Router();
+const api = Router();
 api.get("/users", listUsers);
 api.get("/users/:id", showUser);
 
@@ -262,7 +262,7 @@ A whole app can be mounted the same way: `app.use("/admin", adminApp)`. `adminAp
 Routers can be nested multiple levels deep:
 
 ```ts
-const admin = new Router();
+const admin = Router();
 admin.use(requireAdmin);
 admin.get("/stats", getStats);
 
@@ -277,7 +277,7 @@ By default, child routers do not have access to route parameters defined in the 
 ```ts
 import { Router } from "bunway";
 
-const userRouter = new Router({ mergeParams: true });
+const userRouter = Router({ mergeParams: true });
 
 userRouter.get("/posts", (req, res) => {
   // req.params.userId is available from the parent mount
@@ -293,8 +293,8 @@ Child params take precedence when the parent and child define the same parameter
 With several levels, each router in the chain needs `mergeParams: true`:
 
 ```ts
-const orgRouter = new Router({ mergeParams: true });
-const teamRouter = new Router({ mergeParams: true });
+const orgRouter = Router({ mergeParams: true });
+const teamRouter = Router({ mergeParams: true });
 
 teamRouter.get("/members", (req, res) => {
   res.json({ orgId: req.params.orgId, teamId: req.params.teamId });
@@ -322,6 +322,8 @@ app.get("/secret", () => {
 ```
 
 ## 404 behaviour
+
+In [express mode](./express-migration#express-mode), both answers below are the HTML 404 page of Express.
 
 Unmatched routes return:
 
@@ -383,7 +385,7 @@ app.use(logger("dev"));
 ```ts
 import { Router, HttpError } from "bunway";
 
-const admin = new Router();
+const admin = Router();
 
 admin.use((req, res, next) => {
   if (req.get("Authorization") !== `Bearer ${process.env.ADMIN_TOKEN}`) {

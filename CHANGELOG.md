@@ -53,8 +53,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `/.well-known` is a dot directory and is no longer served by default; mount it separately (see the static docs)
 - `trust proxy: 1` behind a single proxy now gives the last `X-Forwarded-For` address. If the number had been raised to compensate, set it to the real number of proxies
 - `app.use("/api", …)` matches whole segments, so it no longer applies to `/apikeys`
+- `res.render()` with a callback no longer sends the page, as in Express: call `res.send(html)` in the callback. Without one it sends `text/html; charset=utf-8`
+- **`rateLimit`**: IPv6 clients are counted by their `/56` network. `ipv6Subnet: false` counts single addresses
+- **`compression`**: also compresses Buffers, files and streams. Exclude paths with `filter`, or send `Cache-Control: no-transform`
+- **`jwt`**: errors are named `UnauthorizedError` and have a `code`, as in `express-jwt`
+- **`errorHandler`**: whether details are shown depends on the app's `env` setting, by default `NODE_ENV`
+- `res.sendFile()` sends an `ETag`, and answers a list of ranges with the whole file
+- About 50 file types that were sent as `application/octet-stream` get their own type
+- A path pattern with a back reference such as `\1` throws. Use a RegExp
+- Returning the same `Response` object for a second request gives `500` with an explanation in the log. It sent an empty answer. Return `response.clone()`
+- A misspelled middleware option is reported in the log once
 
 ### Added
+- **Node compatibility**: `req` is a Node stream with a `socket`, `res` accepts `pipe()`, and an app works with `http.createServer(app)`. `multer`, `http-proxy-middleware`, `socket.io`, `supertest` and others now run
+- **Express mode**: `app.enable("express mode")` switches the deliberate differences to the behaviour of Express: `404` for a wrong method, HTML error pages, the 100 KB body limit, `X-Powered-By`, and a port in use as an `error` event
+- **Express API**: `Router()` without `new`, `bunway.Router`, `Route`, `application`, `request` and `response`; `app.request` and `app.response`; `app.on("mount")` with settings taken from the parent; `app.render()`; template engines loaded by name; every HTTP method Node knows; `"subdomain offset"`, `etag` as `"strong"` or a function, `"trust proxy fn"` and the like
+- **New middleware**: `originCheck()` (CSRF protection without tokens), `ipFilter()`, `serverTiming()`, `trailingSlash()` and `detectLanguage()`
+- **Body parsers**: `verify`, `inflate` and compressed bodies, `strict`, `reviver` and `defaultCharset`
+- **`rateLimit`**: `limit`, functions for limit, message and status, IETF headers with `standardHeaders`, `handler`, `skipSuccessfulRequests`, `skipFailedRequests`, `req.rateLimit`, `resetKey()` and stores made for `express-rate-limit`
+- **`cors`**: options per request, `origin` with a callback, `optionsSuccessStatus`, and text instead of lists
+- **`helmet`**: the newer option names, `scriptSrc` besides `"script-src"`, functions in directives, `useDefaults` and `permissionsPolicy`
+- **`session`**: `cookie.secure: "auto"`, `cookie.domain`, `proxy`, `unset`, and a changeable `req.session.cookie`
+- **`static`**: `setHeaders`, `acceptRanges`, `cacheControl`, and `maxAge` as text such as `"1d"`
+- **`compression`**: `brotli`, `enforceEncoding`, `filter(req, res)`, `res.flush()` and zlib options
+- **`logger`**: `logger.token()`, `logger.format()`, `:req[…]`, `:res[…]`, `:total-time`, `:pid` and arguments such as `:date[iso]`
+- **`jwt`**: `unless()` and `onExpired`. **`csrf`**: `getSessionIdentifier`, `skipCsrfProtection`, `getCsrfTokenFromRequest`, `errorConfig`. **`hpp`**: `checkBodyOnlyForContentType`, nested names. **`methodOverride`**: `methods`. **`errorHandler`**: `log`. **`responseTime`**: a function. **`upload`**: `dest` and storage engines made for `multer`
+- `listen()` returns a server with `address()`, `close(callback)` and `on()`
 - `req.params` is typed from the path: `app.get("/users/:id", …)` knows `req.params.id`. Exported as `RouteParams`
 - **`validate`** accepts Zod, Valibot, ArkType and any other Standard Schema, and types `req.body`, `req.query` and `req.params` for the handlers after it
 - `req.headers.authorization`: request headers can be read as properties
@@ -63,9 +87,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Paths support `{/:id}`, `*path`, several parameters in one segment, and arrays of paths
 - `res.on("finish")`, `res.on("close")`, `res.writeHead()`, `res.setHeader()`, `res.statusMessage`, `res.writableEnded` and `req.signal`
 - `"query parser"` setting: `"simple"`, `"extended"` or a function
-- `bun run compat` sends the same requests to bunWay and Express 5; the result is on the new compatibility page. 27 of 39 packages and patterns work, up from 5
+- `bun run compat` sends the same requests to bunWay and Express 5; the result is on the new compatibility page. 55 of 56 packages and patterns work
 
 ### Fixed
+- A path with several parameters in a row, such as `/:a:b:c`, took seconds for a long URL
+- `trust proxy` ranges work for IPv6
+- `next(err)` after `next()` was already called reaches the error handler if there is no answer yet
 - `app.listen()` takes the port as a string, such as `process.env.PORT`, and a hostname as second argument. A string was ignored and the server started on the default port
 - **`sse`**: a quiet stream stays open. Bun closed it after 10 seconds, before the first heartbeat
 - **`logger`**: every request is logged once, also 404s, errors, files, streams, returned `Response` objects and cancelled requests

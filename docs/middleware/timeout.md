@@ -8,7 +8,7 @@ description: Protect your bunWay server from slow or hung requests with the buil
 `timeout()` answers `408` when a handler takes too long, and sets `req.timedout`. The handler itself keeps running: check the flag to stop early.
 
 ::: tip Coming from Express?
-Replaces `connect-timeout`, with the same `req.timedout`. There the status is `503` and the timeout goes to your error middleware; here the answer is sent directly. `haltOnTimedout` and `req.clearTimeout()` are not needed or not available.
+Replaces `connect-timeout`, with the same `req.timedout`. There the status is `503` and the timeout goes to your error middleware; here the answer is sent directly. `haltOnTimedout` and `req.clearTimeout()` do not exist here. The package itself runs on bunWay too.
 :::
 
 ## Quick Start

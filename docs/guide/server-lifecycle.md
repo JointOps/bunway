@@ -39,7 +39,7 @@ app.listen({ port: 3000, hostname: "0.0.0.0" });
 | `maxRequestBodySize` | 128 MB | Upper limit for every route, in bytes |
 | `development` | off in production | Bun's development mode |
 
-`listen()` throws if the port is taken.
+`listen()` throws if the port is taken. In [express mode](./express-migration#express-mode) you get an `error` event instead.
 
 ### Random Port (Testing)
 
@@ -58,7 +58,23 @@ app.server;         // Bun.Server instance
 app.server.port;    // 3000
 ```
 
-`app.server` is `null` before `listen()` and after `close()`. `listen()` returns the same object. It is Bun's server, not a Node `http.Server`.
+`app.server` is `null` before `listen()` and after `close()`. `listen()` returns the same object. It is Bun's server with some members of Node's: `address()`, `close(callback)`, `closeAllConnections()`, `listening` and `on()`.
+
+### Running on a Node server
+
+An app is also a request handler for Node's `http` module. Use that for packages that attach to a server, such as `socket.io` or `ws`, and for `supertest`:
+
+```ts
+import { createServer } from "node:http";
+import { Server } from "socket.io";
+
+const server = createServer(app);
+const io = new Server(server);
+
+server.listen(3000);
+```
+
+Without such a package, prefer `app.listen()`: it handled about twice as many requests in our measurements. `app.ws()` and `app.close()` belong to `app.listen()`.
 
 ## HTTPS / TLS
 
@@ -154,7 +170,7 @@ app.get("/", (req, res) => {
 |---|---|
 | `false` (default) | nobody; forwarded headers are ignored |
 | `1`, `2`, … | that many proxies, counted from the server |
-| `"10.0.0.1"`, `"10.0.0.0/8"`, or a list | these addresses. Ranges work for IPv4 only |
+| `"10.0.0.1"`, `"10.0.0.0/8"`, or a list | these addresses and ranges, IPv4 and IPv6 |
 | `"loopback"`, `"linklocal"`, `"uniquelocal"` | these private ranges, IPv4 and IPv6 |
 | `(ip, hop) => boolean` | what the function accepts |
 | `true` | everyone: clients can then choose their own `req.ip` |
@@ -233,4 +249,4 @@ describe("my app", () => {
 });
 ```
 
-Most tests need no port: `await app.handle(new Request("http://localhost/"))` returns the `Response`.
+Most tests need no port: `await app.handle(new Request("http://localhost/"))` returns the `Response`. `supertest` works as well: `await request(app).get("/")`.
