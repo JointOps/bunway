@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { STATUS_CODES } from "node:http";
+import { ServerResponse, STATUS_CODES, type IncomingMessage } from "node:http";
 
 export type HeaderValue = string | number | readonly string[];
 export type OutgoingHeaders = Record<string, HeaderValue | undefined>;
@@ -178,3 +178,24 @@ export abstract class NodeResponse {
     this.emit("close");
   }
 }
+
+/**
+ * The "cookies" package, and cookie-session with it, sets headers with the setHeader() of
+ * Node's own class. That one keeps them under a private symbol, so here is something
+ * under that symbol which hands them on.
+ */
+const outgoing = new ServerResponse({ method: "GET" } as IncomingMessage);
+for (let level: object | null = outgoing; level; level = Object.getPrototypeOf(level)) {
+  const symbol = Object.getOwnPropertySymbols(level).find((one) => one.description === "kOutHeaders" || one.description === "outHeadersKey");
+  if (!symbol) continue;
+  Object.defineProperty(NodeResponse.prototype, symbol, {
+    configurable: true,
+    get(this: NodeResponse) {
+      return new Proxy({}, {
+        set: (_target, _name, [name, value]: [string, HeaderValue]) => { this.setHeader(name, value); return true; },
+      });
+    },
+  });
+  break;
+}
+Object.defineProperty(NodeResponse.prototype, "_isLenientHeaderValidation", { configurable: true, value: () => false });

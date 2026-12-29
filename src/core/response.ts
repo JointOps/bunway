@@ -136,6 +136,11 @@ export class BunResponse extends NodeResponse {
     listener?.(err);
   }
 
+  /** Internal: give up waiting for the handler that is running, and handle this error. */
+  _fail(err: unknown): void {
+    if (!this.headersSent) this.wakeRouter(err);
+  }
+
   /**
    * Handlers often call `res.sendFile(path)` without using the promise. A failure then goes
    * to the router, as in Express, because an unhandled rejection would end the process.

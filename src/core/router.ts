@@ -781,7 +781,11 @@ export class RouterClass<Inherited = Record<string, string>> extends Callable {
       let error: unknown;
       let wake: (() => void) | undefined;
       const next = (err?: unknown): void => {
-        if (called) return;
+        if (called) {
+          // connect-timeout and the like: next() first, and an error when it takes too long
+          if (err && err !== "route" && err !== "router") res._fail(err);
+          return;
+        }
         called = true;
         error = err;
         wake?.();

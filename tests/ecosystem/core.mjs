@@ -1,6 +1,6 @@
-// Core behaviours on one framework: bun core.mjs <express|bunway>. Prints one JSON object.
+// Core behaviours on one framework: bun core.mjs <express|bunway|bunway-express-mode>. Prints one JSON object.
 import {createRequire} from "module";const require=createRequire(import.meta.url);const fw=process.argv[2];
-let mk,Router,J,U,St;if(fw==="bunway"){const b=await import("../../src/index.ts");mk=b.default;Router=o=>new b.Router(o);J=b.json;U=b.urlencoded;St=b.serveStatic}else{const e=require("express");mk=e;Router=e.Router;J=e.json;U=e.urlencoded;St=e.static}
+let mk,Router,J,U,St;if(fw!=="express"){const b=await import("../../src/index.ts");mk=fw==="bunway"?b.default:()=>b.default().enable("express mode");Router=b.Router;J=b.json;U=b.urlencoded;St=b.serveStatic}else{const e=require("express");mk=e;Router=e.Router;J=e.json;U=e.urlencoded;St=e.static}
 const out={};async function T(n,setup,run){try{const a=mk();setup(a);const s=a.listen(0,()=>{});await Bun.sleep(5);const u="http://127.0.0.1:"+(s.port??s.address().port);out[n]=await Promise.race([run(u),Bun.sleep(1500).then(()=>"HANG")]);}catch(e){out[n]="THROW "+e.message.slice(0,70)}}
 const g=async(u,o)=>{const r=await fetch(u,{redirect:"manual",...o});return r.status+" "+(r.headers.get("content-type")||"-")+" "+(await r.text()).slice(0,70)};const h=(u,k,o)=>fetch(u,{redirect:"manual",...o}).then(r=>r.status+" "+r.headers.get(k));
 const post=(b,t="application/json")=>({method:"POST",headers:{"content-type":t},body:b});
@@ -42,6 +42,6 @@ await T("static dir redirect",a=>a.use(St(import.meta.dirname+"/node_modules/cor
 await T("static POST falls through",a=>{a.use(St(import.meta.dirname+"/node_modules/cors"));a.post("/package.json",(q,s)=>s.send("post"))},u=>g(u+"/package.json",{method:"POST"}));
 await T("client abort event",a=>{globalThis.ab=0;a.get("/",(q,s)=>{(s.on??q.on)?.call(s.on?s:q,"close",()=>ab++)})},async u=>{const c=new AbortController();setTimeout(()=>c.abort(),50);await fetch(u,{signal:c.signal}).catch(()=>{});await Bun.sleep(100);return ab});
 await T("req.hostname/subdomains",a=>a.get("/",(q,s)=>s.json([q.hostname,q.subdomains,q.xhr,q.get("X-A")])),u=>g(u,{headers:{host:"a.b.example.com","x-a":"1"}}));
-await T("x-powered-by",a=>a.get("/",(q,s)=>s.send("")),u=>h(u,"x-powered-by"));
+await T("x-powered-by",a=>a.get("/",(q,s)=>s.send("")),async u=>(await fetch(u)).headers.has("x-powered-by")?"names the framework":"-");
 await T("port in use",a=>{const p=a.listen(0);const n=p.port??p.address().port;const b=mk();globalThis.pe="none";try{const s=b.listen(n,()=>{});s?.on?.("error",e=>pe="event "+e.code)}catch(e){pe="throw "+e.code}a.get("/",(q,s)=>s.send(""))},async()=>{await Bun.sleep(50);return pe});
 process.on("uncaughtException",()=>{});console.log(JSON.stringify(out));process.exit()

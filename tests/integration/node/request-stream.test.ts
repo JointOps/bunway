@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { once } from "node:events";
+import http from "node:http";
 import { createReadStream } from "node:fs";
 import { finished, PassThrough, Readable, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -154,5 +155,29 @@ describe("the response as a Node stream", () => {
   it("breaks the connection off on destroy()", async () => {
     const url = serve((app) => app.get("/", (_req: any, res: any) => { res.write("a"); setTimeout(() => res.destroy(new Error("stop")), 10); }));
     await expect(fetch(url).then((r) => r.text())).rejects.toThrow();
+  });
+
+  it("takes headers set with Node's own setHeader(), as the cookies package does", async () => {
+    const url = serve((app) => app.get("/", (_req: any, res: any) => {
+      http.OutgoingMessage.prototype.setHeader.call(res, "Set-Cookie", ["a=1", "b=2"]);
+      http.OutgoingMessage.prototype.setHeader.call(res, "X-A", "1");
+      res.send(String(res.getHeader("x-a")));
+    }));
+    const response = await fetch(url);
+    expect(response.headers.getSetCookie()).toEqual(["a=1", "b=2"]);
+    expect(await response.text()).toBe("1");
+  });
+
+  it("takes an error that middleware reports after it has called next()", async () => {
+    const url = serve((app) => {
+      app.use((_req: any, _res: any, next: any) => { next(); setTimeout(() => next(new Error("too slow")), 10); });
+      app.get("/", () => {});
+      app.get("/sent", (_req: any, res: any) => res.send("ok"));
+      app.use((err: Error, _req: any, res: any, _next: any) => res.status(503).send(err.message));
+    });
+    const response = await fetch(url);
+    expect([response.status, await response.text()]).toEqual([503, "too slow"]);
+    expect(await (await fetch(url + "/sent")).text()).toBe("ok");
+    await Bun.sleep(20);
   });
 });

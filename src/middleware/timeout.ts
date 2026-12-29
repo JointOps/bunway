@@ -58,9 +58,9 @@ export function timeout(ms: number, options: Omit<TimeoutOptions, "ms"> = {}): H
         } else {
           res.json(message);
         }
+        next(Object.assign(new Error("Request timeout"), { status: statusCode, code: "ETIMEDOUT" }));
       }
-
-      next(Object.assign(new Error("Request timeout"), { status: statusCode, code: "ETIMEDOUT" }));
+      req.emit("timeout", ms);
     }, ms);
 
     const orig = res.toResponse.bind(res);

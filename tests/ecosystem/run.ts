@@ -39,21 +39,23 @@ await Promise.all(Array.from({ length: 4 }, async () => {
   }
 }));
 
-const [express, bunway] = [
-  JSON.parse(await lastLine("core.mjs", "express")),
-  JSON.parse(await lastLine("core.mjs", "bunway")),
-];
+const [express, bunway, expressMode] = (
+  await Promise.all(["express", "bunway", "bunway-express-mode"].map((name) => lastLine("core.mjs", name)))
+).map((line) => JSON.parse(line));
+const sameIn = (answers: Record<string, unknown>) =>
+  Object.keys(express).filter((k) => normalise(express[k]) === normalise(answers[k])).sort();
 
 const passing = {
-  core: Object.keys(express).filter((k) => normalise(express[k]) === normalise(bunway[k])).sort(),
+  core: sameIn(bunway),
+  expressMode: sameIn(expressMode),
   packages: names.filter((n) => packages[n]!.bunway === "PASS").sort(),
 };
 const results = {
-  core: Object.fromEntries(Object.keys(express).map((k) => [k, { same: passing.core.includes(k), express: express[k], bunway: bunway[k] }])),
+  core: Object.fromEntries(Object.keys(express).map((k) => [k, { same: passing.core.includes(k), sameInExpressMode: passing.expressMode.includes(k), express: express[k], bunway: bunway[k] }])),
   packages: Object.fromEntries(names.map((n) => [n, packages[n]])),
 };
 await Bun.write(join(dir, "results.json"), JSON.stringify(results, null, 2) + "\n");
-console.log(`packages ${passing.packages.length}/${names.length}, core ${passing.core.length}/${Object.keys(express).length}`);
+console.log(`packages ${passing.packages.length}/${names.length}, core ${passing.core.length}/${Object.keys(express).length}, in express mode ${passing.expressMode.length}/${Object.keys(express).length}`);
 
 const expectedFile = join(dir, "expected.json");
 if (process.argv.includes("--update")) {
@@ -66,12 +68,12 @@ const problems: string[] = [];
 for (const name of names) {
   if (packages[name]!.express !== "PASS") problems.push(`Express itself fails "${name}": ${packages[name]!.express}`);
 }
-for (const kind of ["core", "packages"] as const) {
+for (const kind of ["core", "expressMode", "packages"] as const) {
   const now = new Set(passing[kind]);
-  const before = new Set<string>(expected[kind]);
+  const before = new Set<string>(expected[kind] ?? []);
   for (const name of before) {
     if (now.has(name)) continue;
-    const detail = kind === "core" ? `express ${express[name]}, bunway ${bunway[name]}` : packages[name]?.bunway;
+    const detail = kind === "packages" ? packages[name]?.bunway : `express ${express[name]}, bunway ${(kind === "core" ? bunway : expressMode)[name]}`;
     problems.push(`${kind}: "${name}" stopped working (${detail})`);
   }
   for (const name of now) if (!before.has(name)) problems.push(`${kind}: "${name}" now works; run bun run compat --update`);
