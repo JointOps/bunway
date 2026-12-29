@@ -38,7 +38,14 @@ function closingParen(path: string, open: number): number {
 }
 
 /** Groups inside a custom pattern must not add captures of their own. */
-const withoutCaptures = (pattern: string) => pattern.replace(/\\.|\((?!\?)/g, (m) => (m === "(" ? "(?:" : m));
+function withoutCaptures(pattern: string): string {
+  return pattern.replace(/\\k<|\\.|\[(?:\\.|[^\]\\])*\]|\((?!\?)|\(\?<(?![=!])\w+>/g, (part) => {
+    if (/^\\(?:k<|[1-9])/.test(part)) {
+      throw new TypeError(`"${pattern}" refers back to a group, which only a path given as a regular expression can do`);
+    }
+    return part[0] === "(" ? "(?:" : part;
+  });
+}
 
 export function compilePath(path: string): PathPattern {
   const keys: string[] = [];
@@ -50,9 +57,12 @@ export function compilePath(path: string): PathPattern {
   // Text since the previous parameter in this segment. A later parameter may not contain
   // it, which keeps "/:a-:b-:c" from backtracking over long URLs.
   let separator: string | null = null;
+  // Whether the previous thing is a parameter that takes any text up to the next "/"
+  let greedy = false;
 
   const addLiteral = (char: string) => {
     source += escapeRegex(char);
+    greedy = false;
     if (literal !== null) literal += char;
     if (char === "/") separator = null;
     else if (separator !== null) separator += char;
@@ -78,8 +88,12 @@ export function compilePath(path: string): PathPattern {
 
     if (char === ":" && name) {
       i += name.length;
-      let value = separator ? `(?:(?!${escapeRegex(separator)})[^/])+` : "[^/]+";
+      // Right after such a parameter, one character is all that is left. Saying so avoids
+      // trying every way to split a long segment.
+      let value = greedy ? "[^/]" : separator ? `(?:(?!${escapeRegex(separator)})[^/])+` : "[^/]+";
+      greedy ||= !separator;
       if (path[i + 1] === "(") {
+        greedy = false;
         const end = closingParen(path, i + 1);
         value = withoutCaptures(path.slice(i + 2, end));
         i = end;

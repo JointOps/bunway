@@ -690,6 +690,9 @@ export class RouterClass<Inherited = Record<string, string>> extends Callable {
 
   /** Add headers set through `res` (CORS, security, cookies) to a Response a handler returned. */
   private withResponseHeaders(response: Response, res: BunResponse): Response {
+    if (response.bodyUsed || response.body?.locked) {
+      throw new TypeError("This Response has been sent before. To send one several times, return response.clone()");
+    }
     // Goes through toResponse() so session() and timeout() hooks run as for any other reply
     res.status(response.status);
     res.end();
