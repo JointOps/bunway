@@ -4,33 +4,41 @@ import { HttpError } from "../core/errors";
 const DEFAULT_LIMIT = 1024 * 1024;
 
 export interface JsonOptions {
-  limit?: number;
-  type?: string | RegExp | ((contentType: string) => boolean);
+  /** Largest body: bytes, or text such as "100kb" or "10mb". Default: 1 MB. */
+  limit?: number | string;
+  type?: BodyType;
 }
 
 export interface UrlencodedOptions {
-  limit?: number;
+  /** Largest body: bytes, or text such as "100kb" or "10mb". Default: 1 MB. */
+  limit?: number | string;
   /** Turn `a[b]=1` into nested objects. Default: false, as in Express 5. */
   extended?: boolean;
   /** Most levels of brackets, for extended forms. Default: 32. */
   depth?: number;
   /** Most fields in a form. Default: 1000. */
   parameterLimit?: number;
-  type?: string | RegExp | ((contentType: string) => boolean);
+  type?: BodyType;
 }
 
 export interface TextOptions {
-  limit?: number;
-  type?: string | RegExp | ((contentType: string) => boolean);
+  /** Largest body: bytes, or text such as "100kb" or "10mb". Default: 1 MB. */
+  limit?: number | string;
+  type?: BodyType;
 }
 
 export interface RawOptions {
+  /** Largest body: bytes, or text such as "100kb" or "10mb". Default: 100 KB. */
   limit?: number | string;
-  type?: string | RegExp | ((contentType: string) => boolean);
+  type?: BodyType;
   verify?: (req: any, res: any, buf: Buffer, encoding: string) => void;
 }
 
-function matchesType(contentType: string, matcher: string | RegExp | ((ct: string) => boolean)): boolean {
+/** What `type` accepts: a media type such as "text/*", a pattern, a function, or a list of media types. */
+export type BodyType = string | string[] | RegExp | ((contentType: string) => boolean);
+
+function matchesType(contentType: string, matcher: BodyType): boolean {
+  if (Array.isArray(matcher)) return matcher.some((type) => matchesType(contentType, type));
   if (typeof matcher === "string") {
     if (!matcher.includes("*")) return contentType.includes(matcher);
     const baseType = contentType.split(";")[0]!.trim();
@@ -64,7 +72,7 @@ function parseLimit(limit: number | string): number {
 }
 
 export function json(options: JsonOptions = {}): Handler {
-  const limit = options.limit ?? DEFAULT_LIMIT;
+  const limit = parseLimit(options.limit ?? DEFAULT_LIMIT);
   const typeMatcher = options.type ?? "application/json";
 
   return (req, _res, next) => {
@@ -87,7 +95,7 @@ export function json(options: JsonOptions = {}): Handler {
 }
 
 export function urlencoded(options: UrlencodedOptions = {}): Handler {
-  const limit = options.limit ?? DEFAULT_LIMIT;
+  const limit = parseLimit(options.limit ?? DEFAULT_LIMIT);
   const typeMatcher = options.type ?? "application/x-www-form-urlencoded";
 
   return (req, _res, next) => {
@@ -110,7 +118,7 @@ export function urlencoded(options: UrlencodedOptions = {}): Handler {
 }
 
 export function text(options: TextOptions = {}): Handler {
-  const limit = options.limit ?? DEFAULT_LIMIT;
+  const limit = parseLimit(options.limit ?? DEFAULT_LIMIT);
   const typeMatcher = options.type ?? "text/plain";
 
   return (req, _res, next) => {

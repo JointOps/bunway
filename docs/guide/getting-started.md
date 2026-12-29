@@ -5,10 +5,10 @@ description: Learn how to install bunWay, wire up middleware, and build your fir
 
 # Getting Started
 
-bunway lets you write Bun HTTP handlers with familiar Express-style ergonomics while staying 100% Bun-native. If you know Express, you already know bunway.
+bunway is a web framework for Bun with the Express API. If you know Express, you already know most of it.
 
 ::: tip Coming from Express?
-bunway uses the exact same `(req, res, next)` signature you're used to. Check out the [Express Migration Guide](./express-migration.md) for a side-by-side comparison.
+The [Express Migration Guide](./express-migration.md) shows what changes, and the [compatibility page](./compatibility.md) which packages work.
 :::
 
 ## Installation
@@ -17,7 +17,7 @@ bunway uses the exact same `(req, res, next)` signature you're used to. Check ou
 bun add bunway
 ```
 
-> bunway is Bun-only. Please do not attempt to use it from Node.js.
+bunway runs on Bun only, not on Node.js.
 
 ## Hello world
 
@@ -30,32 +30,29 @@ const app = bunway();
 
 app.use(cors({ origin: true }));
 app.use(json());
-app.use(errorHandler({ logger: console.error }));
 
 app.get("/", (req, res) => res.text("Hello from bunway"));
+
+app.use(errorHandler()); // after the routes
 
 app.listen({ port: 7070 }, () => {
   console.log("bunway listening on http://localhost:7070");
 });
 ```
 
-::: tip Express patterns, Bun speed
-Notice the familiar `(req, res)` signature? bunway mirrors Express patterns so you can start building immediately.
-:::
-
 ## Requests & responses
 
 Every handler receives `(req, res, next)`:
 
-- `req` (BunRequest) - Express-like request object with `params`, `query`, `body`, `locals`, and more
-- `res` (BunResponse) - Express-like response object with `json()`, `send()`, `status()`, and more
-- `next` (NextFunction) - Call to continue the middleware chain
+- `req` (`BunRequest`): the request, with `params`, `query`, `body`, `cookies` and more
+- `res` (`BunResponse`): the answer, with `json()`, `send()`, `status()` and more
+- `next`: continues with the next middleware or handler
 
 ::: code-group
 
 ```ts [Server]
 app.post("/echo", (req, res) => {
-  return res.json({ received: req.body });
+  res.json({ received: req.body });
 });
 ```
 
@@ -75,12 +72,12 @@ app.use(urlencoded())
 ```
 :::
 
-Want the raw Fetch API? Return a `Response` directly and bunway will still apply middleware headers.
+You can also return a `Response`. Headers set by middleware are added to it.
 
 ## Sub-routers
 
 ```ts
-import { Router } from "bunway";
+import { bunway, Router } from "bunway";
 
 const api = new Router();
 api.get("/users", (req, res) => res.json({ users: [] }));
@@ -90,12 +87,12 @@ app.use("/api", api);
 ```
 
 ::: tip Middleware inheritance
-Mounted routers inherit global middleware (CORS, logging, error handling), so `/api` feels cohesive without extra wiring.
+Middleware registered on the app before the router also runs for its routes.
 :::
 
 ## Middleware
 
-bunway ships with Express-compatible middleware:
+26 middleware are built in, for example:
 
 ```ts
 import bunway, { cors, json, helmet, session, logger } from "bunway";
@@ -132,7 +129,7 @@ describe("health", () => {
 Run tests via `bun test`.
 
 ::: warning Testing tips
-The Bun test runner resets global state between files. Keep fixtures explicit and prefer per-test setup/teardown to avoid surprises.
+Bun runs all test files in one process, so global state and environment variables carry over from file to file. Create the app inside each test or file.
 :::
 
 ## Stopping the Server
@@ -141,15 +138,12 @@ The Bun test runner resets global state between files. Keep fixtures explicit an
 await app.close();
 ```
 
-For HTTPS, signal handling, and testing patterns, see the [Server Lifecycle](/guide/server-lifecycle) guide.
+This waits for running requests. For HTTPS, signals and testing, see the [Server Lifecycle](/guide/server-lifecycle) guide.
 
 ## Next steps
 
 - [Express Migration Guide](./express-migration.md) - Side-by-side comparison
-- [Request & Response](./core-primitives.md) - Deep dive into BunRequest and BunResponse
+- [Request & Response](./core-primitives.md) - What `req` and `res` can do
 - [Router Deep Dive](./router.md) - Middleware, sub-routers, and patterns
 - [Middleware Overview](/middleware/index) - All built-in middleware
 
-::: tip Project scaffolding
-Looking for repo layout, scripts, and contributor workflow? See the repository [README](https://github.com/JointOps/bunway#readme) for setup details beyond runtime usage.
-:::

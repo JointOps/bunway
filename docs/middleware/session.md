@@ -5,7 +5,7 @@ description: Express-session compatible session management for bunWay with memor
 
 # Session Middleware
 
-Session management compatible with `express-session`. Store user data across requests with built-in memory and file stores.
+`session()` keeps data about a visitor between requests. The data stays on the server, the browser gets a cookie with a signed ID.
 
 ## Quick Start
 
@@ -15,8 +15,8 @@ import { bunway, session } from 'bunway';
 const app = bunway();
 
 app.use(session({
-  secret: 'your-secret-key',
-  cookie: { maxAge: 86400000 } // 24 hours
+  secret: process.env.SESSION_SECRET!,
+  cookie: { maxAge: 86400000 } // 24 hours, the default
 }));
 
 app.get('/profile', (req, res) => {
@@ -41,14 +41,16 @@ interface SessionOptions {
     sameSite?: 'strict' | 'lax' | 'none';  // SameSite (default: 'lax')
   };
   store?: SessionStore;        // Custom store (default: MemoryStore)
-  resave?: boolean;            // Force save unchanged sessions
+  resave?: boolean;            // Save unchanged sessions too (default: true)
   saveUninitialized?: boolean; // Save new empty sessions (default: true)
-  rolling?: boolean;           // Reset cookie on each request
+  rolling?: boolean;           // Send the cookie with each response (default: false)
   genid?: (req: BunRequest) => string; // Custom session ID generator
 }
 ```
 
-`resave` force-saves the session to the store when its data hasn't changed (useful for stores without a `touch()` method, to keep the stored TTL fresh). `rolling` re-sends the `Set-Cookie` header and touches the store on every response, extending both the cookie's and the session's lifetime as long as the user stays active.
+For most apps `resave: false, saveUninitialized: false` is better: visitors without data get no cookie and use no storage, and parallel requests overwrite each other less. With `rolling: true` a session ends only after the visitor has been inactive for `maxAge`.
+
+Set `cookie.secure: true` when you serve over HTTPS.
 
 ## Session Object
 
@@ -62,16 +64,21 @@ app.get('/user', (req, res) => {
   // Write session data
   req.session.lastAccess = Date.now();
 
-  // Session methods
-  req.session.regenerate();  // New session ID
-  req.session.destroy();     // Delete session
-  req.session.reload();      // Reload from store
-  req.session.save();        // Force save
-  req.session.touch();       // Update expiration
-
   res.json({ userId });
 });
 ```
+
+Changes are saved when the response is sent. The methods:
+
+| Method | Does |
+|--------|------|
+| `regenerate(callback)` | Deletes the data and gives a new ID |
+| `destroy(callback)` | Ends the session |
+| `reload(callback)` | Reads the data from the store again |
+| `save(callback)` | Saves now, for example before a redirect |
+| `touch()` | Extends the session |
+
+`req.sessionID` is the ID, `req.sessionStore` the store.
 
 ### Flash Messages
 
@@ -81,14 +88,16 @@ Built-in flash message support:
 app.post('/login', (req, res) => {
   if (authFailed) {
     req.session.flash('error', 'Invalid credentials');
-    return res.redirect('/login');
+    res.redirect('/login');
+    return;
   }
   res.redirect('/dashboard');
 });
 
 app.get('/login', (req, res) => {
-  const errors = req.session.flash('error'); // Returns and clears
-  res.render('login', { errors });
+  // Returns and clears: a string, an array if there are several, or undefined
+  const errors = req.session.flash('error');
+  res.json({ errors });
 });
 ```
 
@@ -134,16 +143,16 @@ await store.clear();
 
 ::: warning Production Use
 MemoryStore is not suitable for production:
-- Data lost on server restart
-- Memory grows unbounded with many sessions
-- Not shared across multiple server instances
+- Data is lost when the server restarts
+- Every session uses memory until it expires
+- Not shared between servers
 
 Use FileStore or a custom Redis/database store in production.
 :::
 
 ### FileStore
 
-Persist sessions to the filesystem. Good for single-server production deployments.
+One file per session, for apps on a single server. The file of an expired session is deleted when that session is requested again. Others stay until you remove them.
 
 ```ts
 import { session, FileStore } from 'bunway';
@@ -193,6 +202,16 @@ await store.clear();
 FileStore sanitizes session IDs to prevent directory traversal attacks. Only alphanumeric characters and hyphens are allowed in file names.
 :::
 
+### Stores for express-session
+
+Stores written for `express-session`, such as `connect-redis`, work through `fromExpressStore()`:
+
+```ts
+import { session, fromExpressStore } from 'bunway';
+
+app.use(session({ secret: process.env.SESSION_SECRET!, store: fromExpressStore(expressStore) }));
+```
+
 ### Custom Store
 
 Implement the `SessionStore` interface:
@@ -241,7 +260,7 @@ class RedisStore implements SessionStore {
 ### Login Flow
 
 ```ts
-app.post('/login', async (req, res) => {
+app.post('/login', async (req, res, next) => {
   const { username, password } = req.body;
   const user = await authenticate(username, password);
 
@@ -249,8 +268,9 @@ app.post('/login', async (req, res) => {
     return res.status(401).json({ error: 'Invalid credentials' });
   }
 
-  // Regenerate session to prevent fixation
-  req.session.regenerate(() => {
+  // A new ID, so that one known to somebody else stops working
+  req.session.regenerate((err) => {
+    if (err) return next(err);
     req.session.userId = user.id;
     req.session.username = user.username;
     res.json({ success: true });
@@ -296,8 +316,6 @@ app.use(session({
 
 ## Migration from express-session
 
-The API is the same:
-
 ```js
 // Express
 const session = require('express-session');
@@ -308,4 +326,4 @@ import { session } from 'bunway';
 app.use(session({ secret: 'my-secret' }));
 ```
 
-Same code. Same behavior.
+Differences: `cookie.maxAge` is 24 hours by default (`express-session`: until the browser closes) and `cookie.sameSite` is `'lax'`; `cookie.domain`, `proxy` and `unset` do not exist; `secret` is required. The `express-session` package itself runs on bunWay too.

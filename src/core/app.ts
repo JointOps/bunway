@@ -3,7 +3,7 @@ import { Router } from "./router";
 import { BunRequest } from "./request";
 import { BunResponse } from "./response";
 import type { OwnParamsOnly } from "./route-params";
-import type { Handler, HandlerArgument, RouteMethod, RoutePath, ListenOptions, RouterOptions, WebSocketData, BunWayLogger } from "../types";
+import type { Handler, HandlerArgument, RouteMethod, RoutePath, ListenOptions, RouterOptions, WebSocketData, BunWebSocket, BunWayLogger } from "../types";
 import { BUNWAY_DEFAULT_PORT } from "../types";
 
 export interface BunWayOptions extends RouterOptions {
@@ -49,9 +49,10 @@ const DEFAULT_SETTINGS: AppSettings = {
 
 export class BunWayApp extends Router<OwnParamsOnly> {
   private settings: AppSettings = { ...DEFAULT_SETTINGS };
-  public locals: Record<string, unknown> = {};
+  public locals: Record<string, any> = {};
   private engines: Map<string, (path: string, options: Record<string, unknown>, callback: (err: Error | null, html?: string) => void) => void> = new Map();
   private _server: ReturnType<typeof Bun.serve> | null = null;
+  private readonly sockets = new Set<BunWebSocket>();
   private _mountpath: string = "/";
   private _parent?: BunWayApp;
 
@@ -147,13 +148,22 @@ export class BunWayApp extends Router<OwnParamsOnly> {
     return this._server;
   }
 
+  /**
+   * Stop accepting connections, close WebSockets with code 1001 and wait for running requests.
+   * A response that never ends, such as an open event stream, keeps it waiting:
+   * `server.stop(true)` on what `listen()` returned ends everything at once.
+   */
   async close(callback?: () => void): Promise<void> {
     if (!this._server) {
       if (callback) callback();
       return;
     }
-    this._server.stop();
+    const server = this._server;
     this._server = null;
+    // stop() would wait for open sockets for as long as their clients stay
+    const stopped = server.stop();
+    for (const socket of this.sockets) socket.close(1001, "Server closing");
+    await stopped;
     if (callback) callback();
   }
 
@@ -183,12 +193,14 @@ export class BunWayApp extends Router<OwnParamsOnly> {
       },
       websocket: {
         open(ws) {
+          self.sockets.add(ws);
           ws.data.handlers.open?.(ws);
         },
         message(ws, message) {
           ws.data.handlers.message?.(ws, message);
         },
         close(ws, code, reason) {
+          self.sockets.delete(ws);
           ws.data.handlers.close?.(ws, code, reason);
         },
         drain(ws) {

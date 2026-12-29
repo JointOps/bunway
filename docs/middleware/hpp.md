@@ -5,10 +5,10 @@ description: Prevent HTTP Parameter Pollution attacks in bunWay with the built-i
 
 # HTTP Parameter Pollution (HPP) Protection
 
-`hpp()` prevents attackers from exploiting duplicate HTTP parameters to bypass security checks or cause unexpected behavior.
+`hpp()` keeps one value when a client sends the same parameter twice, so that your code gets the string it expects.
 
 ::: tip Coming from Express?
-Replaces the `hpp` npm package. Same API, zero dependencies.
+Replaces the `hpp` package. Its `whitelist` and `checkQuery` / `checkBody` options exist, `checkBodyOnlyForContentType` does not: every parsed body is checked.
 :::
 
 ## The Problem
@@ -17,14 +17,15 @@ Replaces the `hpp` npm package. Same API, zero dependencies.
 GET /search?role=user&role=admin
 ```
 
-Some frameworks parse duplicate params as arrays. If your code does `req.query.role === 'user'` expecting a string, an attacker can send two `role` params to make it an array — causing the check to silently fail.
+As in Express, `req.query.role` is then the array `["user", "admin"]`. Code that expects a string, such as `if (req.query.role === "admin") deny()`, no longer works as written.
 
 ## Quick Start
 
 ```typescript
-import bunway, { hpp } from "bunway";
+import bunway, { hpp, urlencoded } from "bunway";
 
 const app = bunway();
+app.use(urlencoded()); // body parsers first
 app.use(hpp());
 ```
 

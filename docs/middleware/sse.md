@@ -1,27 +1,31 @@
 ---
 title: SSE Middleware
-description: Server-Sent Events middleware for bunWay — streaming events to clients with heartbeat and clean abort handling.
+description: Server-Sent Events middleware for bunWay — send events to browsers over one open response, with heartbeat.
 ---
 
 # SSE Middleware
 
-`sse()` sets up a response for Server-Sent Events (SSE). It configures the correct headers, starts an optional heartbeat, attaches `res.sendEvent()` for dispatching named events, and cleans up automatically when the client disconnects.
-
-::: tip Coming from Express?
-For the `sse` / `express-sse` pattern. Mount it as route middleware, then call `res.sendEvent()` inside your handler.
-:::
+`sse()` sets up a response for Server-Sent Events (SSE). It sets the headers, adds `res.sendEvent()` and sends a heartbeat.
 
 ## Basic usage
 
 ```ts
 import { sse } from "bunway";
 
-app.get("/events", sse(), (req, res) => {
-  res.sendEvent("update", { count: 1 });
-  res.sendEvent("update", { count: 2 }, "msg-42"); // with id
-  res.end();
+app.get("/time", sse(), (req, res) => {
+  const timer = setInterval(() => res.sendEvent("time", { now: Date.now() }), 1000);
+  res.on("close", () => clearInterval(timer)); // the client has gone
 });
 ```
+
+In the browser:
+
+```js
+const events = new EventSource("/time");
+events.addEventListener("time", (e) => console.log(JSON.parse(e.data)));
+```
+
+The response stays open until you call `res.end()` or the client leaves. After `res.end()` an `EventSource` connects again by itself.
 
 The middleware sets:
 - `Content-Type: text/event-stream`
@@ -40,7 +44,7 @@ data: {"count":1}
 
 ```
 
-`id` is optional. If omitted, the `id:` line is not written.
+`data` is sent as JSON. `id` is optional. After a reconnect the browser sends the last one in the `Last-Event-ID` header.
 
 ## Heartbeat
 
@@ -52,11 +56,11 @@ app.get("/events", sse({ heartbeatInterval: 30_000 }), handler);
 app.get("/events", sse({ heartbeatInterval: 0 }), handler);
 ```
 
-Default: `15000` ms (15 seconds).
+Default: `15000` ms (15 seconds). `idleTimeout` does not apply to these responses. The heartbeat is for proxies: keep it shorter than their timeout.
 
 ## Client disconnects
 
-When the client closes the connection, the abort signal fires, the heartbeat timer is cleared, and `res.end()` is called automatically. No cleanup code needed in your handler.
+When the client leaves, the heartbeat stops and the response ends. Stop your own timers and subscriptions with `res.on("close", …)`, as above.
 
 ## Options reference
 

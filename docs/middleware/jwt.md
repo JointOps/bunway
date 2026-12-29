@@ -8,7 +8,7 @@ description: Verify Bearer JWTs with HMAC secrets or a remote JWKS endpoint, gat
 `jwt()` verifies JSON Web Tokens sent as `Authorization: Bearer <token>` headers. It supports HMAC secrets, asymmetric keys, and remote JWKS endpoints, plus optional role/scope gating. `jwtSign()` and `jwtDecode()` are standalone helpers for issuing and reading tokens without going through the middleware.
 
 ::: tip Coming from Express?
-Replaces `express-jwt`. Same Bearer-token model — verified claims land on `req.user` (and `req.auth`, an `express-jwt`-compatible alias).
+Replaces `express-jwt`. The claims are on `req.auth`, as there, and on `req.user`. `algorithms` defaults to `['HS256']`, and keys from a JWKS address need no extra package.
 :::
 
 ## Quick Start
@@ -65,7 +65,7 @@ interface JwtOptions {
 }
 ```
 
-Exactly one of `secret` or `jwksUri` must be provided — `jwt()` throws synchronously at middleware-creation time if both are missing.
+Give either `secret` or `jwksUri`. Without both, `jwt()` throws at startup; with both, `jwksUri` is used.
 
 `secret` can be a string, a `Buffer`, or an async function `(header) => secret`, letting you select a key per-token (e.g. by inspecting `header.kid`) without a full JWKS setup.
 
@@ -90,7 +90,9 @@ app.use(jwt({
 }));
 ```
 
-Keys are fetched lazily on first use and cached in memory, keyed by `jwksUri`, for `jwksCacheTtl` milliseconds (default 10 minutes). The token's header must include a `kid` (key ID) so `jwt()` can pick the matching key out of the JWKS response — tokens without a `kid` are rejected with `401`.
+Keys are fetched lazily on first use and cached in memory, keyed by `jwksUri`, for `jwksCacheTtl` milliseconds (default 10 minutes). The token's header must include a `kid` (key ID) so `jwt()` can pick the matching key out of the JWKS response — tokens without a `kid` are rejected with `401`. Each key in the response must have an `alg`, as those of the large providers do.
+
+Set `algorithms`: the default accepts only `HS256`.
 
 Supported asymmetric algorithms are `RS256`/`RS384`/`RS512`, `ES256`/`ES384`/`ES512`, and `PS256`/`PS384`/`PS512` (RSA-PSS, using a salt length equal to the hash output size per RFC 7518 §3.5) — for both JWKS-based and PEM-`secret`-based verification.
 
@@ -122,7 +124,7 @@ Scopes are read from `scope` or `scopes` by default; use `scopeField` to read fr
 
 ## Revocation
 
-`isRevoked` is checked after signature and claim validation succeed, letting you maintain a deny-list (e.g. for logged-out tokens) without re-verifying the signature on every check:
+`isRevoked` is asked after the signature and claims have passed. Use it to refuse tokens before they expire, such as after a logout:
 
 ```ts
 const revokedTokens = new Set<string>();
@@ -131,6 +133,7 @@ app.use(jwt({
   secret: SECRET,
   isRevoked: async (payload, token) => revokedTokens.has(token),
 }));
+// In production keep the list in a shared store and drop expired tokens
 
 app.post('/auth/logout', (req, res) => {
   const token = req.get('authorization')?.slice(7);
@@ -175,7 +178,7 @@ Returns `null` if the token isn't well-formed (not three base64url segments, or 
 |---|---|---|
 | No token, `credentialsRequired: true` | 401 | Includes `WWW-Authenticate: Bearer realm="api"` header |
 | No token, `credentialsRequired: false` | — | Request proceeds; `req.user` is left unset |
-| Malformed token (not 3 segments / bad JSON) | 401 | |
+| Malformed token (not 3 segments / bad JSON) | 401 | Errors go to your error middleware, body `{ "error": "…" }` |
 | Algorithm not in `algorithms` list | 401 | |
 | Missing/unknown `kid` (JWKS mode) | 401 | |
 | Invalid signature | 401 | |

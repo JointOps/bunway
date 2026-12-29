@@ -26,7 +26,7 @@ Same `(req, res, next)`, tested against Express 5. The [compatibility page](http
 bun add bunway
 ```
 
-## 30 Seconds to Production-Ready
+## Quick Start
 
 ```ts
 import { bunway, json, cors, helmet, logger, session, rateLimit, hpp } from "bunway";
@@ -35,11 +35,11 @@ const app = bunway();
 
 app.use(cors());
 app.use(helmet());
-app.use(hpp());
 app.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 100 }));
 app.use(logger("dev"));
 app.use(json());
-app.use(session({ secret: "keyboard cat" }));
+app.use(hpp());
+app.use(session({ secret: process.env.SESSION_SECRET! }));
 
 app.get("/users/:id", (req, res) => {
   res.json({ id: req.params.id });
@@ -48,23 +48,21 @@ app.get("/users/:id", (req, res) => {
 app.listen(3000);
 ```
 
-That's CORS, security headers, parameter pollution protection, rate limiting, logging, body parsing, and sessions. **One import. Zero npm packages to install.**
-
-In Express, that's 8 separate `npm install` commands, 8 packages to audit, 8 sets of types to maintain.
+That's CORS, security headers, parameter pollution protection, rate limiting, logging, body parsing, and sessions. In Express it takes seven packages: `express`, `cors`, `helmet`, `hpp`, `express-rate-limit`, `morgan` and `express-session`, each with its own dependencies.
 
 ---
 
-## What Express Takes 8 Packages to Do, bunWay Does With One Import
+## What Replaces What
 
 | What You Need | Express Ecosystem | bunWay |
 |---|---|---|
 | JSON & form parsing | `express.json()` + `express.urlencoded()` | `json()` + `urlencoded()` |
-| Text & binary bodies | `body-parser` | `text()` + `raw()` |
-| File uploads | `multer` | `upload()` — same API |
+| Text & binary bodies | `express.text()` + `express.raw()` | `text()` + `raw()` |
+| File uploads | `multer` | `upload()` — same methods |
 | CORS | `cors` | `cors()` |
 | Security headers | `helmet` | `helmet()` |
 | Sessions | `express-session` | `session()` |
-| Logging | `morgan` | `logger()` — same format strings |
+| Logging | `morgan` | `logger()` — same formats |
 | CSRF protection | `csurf` | `csrf()` |
 | Compression | `compression` | `compression()` |
 | Rate limiting | `express-rate-limit` | `rateLimit()` |
@@ -73,12 +71,12 @@ In Express, that's 8 separate `npm install` commands, 8 packages to audit, 8 set
 | Request timeout | `connect-timeout` | `timeout()` |
 | HPP protection | `hpp` | `hpp()` |
 | Request validation | `express-validator` | `validate()` |
-| Error handling | Custom middleware | `errorHandler()` |
+| Error handling | `errorhandler` | `errorHandler()` |
 | JWT auth | `express-jwt` | `jwt()` / `jwtSign()` / `jwtDecode()` |
 | Passport auth | `passport` | `passportInitialize()` / `passportSession()` / `passportAuthenticate()` |
 | Token rotation | Custom | `tokenVault()` |
 
-**26 middleware. Zero dependencies. One `import` statement.**
+The [docs](https://bunway.jointops.dev/middleware/index.html) list where the options differ. Many of the original packages run on bunWay too.
 
 ---
 
@@ -107,13 +105,12 @@ app.use("/users/:userId/posts", posts);
 app.use(["/v1", "/v2"], apiRouter);
 
 // Catch-all
-app.all("*", (req, res) => res.status(404).json({ error: "Not found" }));
+app.all("/{*path}", (req, res) => res.status(404).json({ error: "Not found" }));
 ```
 
-### Content Negotiation — RFC 7231 Compliant
+### Content Negotiation
 
 ```ts
-// Quality-value parsing, not substring matching
 const best = req.accepts("json", "html", "xml"); // picks highest q-value match
 req.is("text/*");                                 // wildcard MIME matching
 req.acceptsLanguages("en");                       // matches en-US, en-GB
@@ -128,12 +125,10 @@ res.send(buffer);           // → application/octet-stream
 res.status(201).json(data); // chainable
 
 // File serving with range support, caching, and callbacks
-await res.sendFile("./video.mp4", {
-  lastModified: true,
-  cacheControl: true,
-  immutable: true,
-}, (err) => { if (err) console.error(err); });
-// 200 full, 206 partial, 416 unsatisfiable — automatic
+await res.sendFile("./video.mp4", { maxAge: 3600000 }, (err) => {
+  if (err) console.error(err);
+});
+// answers Range requests with 206
 
 res.download("./report.pdf", "Q1-Report.pdf", (err) => { /* ... */ });
 res.attachment("invoice.pdf"); // sets Content-Disposition + Content-Type
@@ -150,7 +145,7 @@ console.log(admin.mountpath); // "/admin"
 console.log(admin.path());    // "/admin"
 ```
 
-### Request Validation — Declarative
+### Request Validation
 
 ```ts
 app.post("/users", validate({
@@ -160,23 +155,23 @@ app.post("/users", validate({
     name:  { required: true, type: "string", min: 2, max: 50 },
   }
 }), createUser);
-// Invalid? → 422 with structured error response. No boilerplate.
+// Invalid? → 422 with the errors as JSON. Zod, Valibot and ArkType schemas work too.
 ```
 
-### Security — Production-Ready Out of the Box
+### Security
 
 ```ts
-app.use(helmet());                                         // 11 security headers
+app.use(helmet());                                         // 13 security headers
 app.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 100 })); // per-IP rate limiting
 app.use(hpp());                                             // parameter pollution protection
-app.use(csrf({ secret: process.env.CSRF_SECRET! }));                                            // CSRF tokens
+app.use(csrf({ secret: process.env.CSRF_SECRET! }));         // CSRF tokens
 app.use(timeout(5000));                                     // 408 on slow requests
 ```
 
 ### Beyond Express
 
 ```ts
-// Native HTTPS — no http.createServer ceremony
+// HTTPS
 app.listen({ port: 443, tls: { cert, key } });
 
 // WebSockets — built in
@@ -198,7 +193,7 @@ process.on("SIGTERM", () => app.close());
 | Production dependencies | **0** |
 | Built-in middleware | **26** |
 | Test suite | **2,500+ tests** |
-| TypeScript | **Strict mode** · no `any` · types included |
+| TypeScript | Strict mode, types included |
 
 ---
 

@@ -5,10 +5,10 @@ description: Automatically record handler duration in a response header with bun
 
 # Response Time Middleware
 
-`responseTime()` measures the time from when the request enters the middleware to when the response is committed, then writes the duration into a response header.
+`responseTime()` writes the time from this middleware until the response headers are ready into a header. The time to send the body is not included.
 
 ::: tip Coming from Express?
-Same behaviour as the `response-time` npm package. Same options, same header.
+Replaces the `response-time` package, with the same options and header. Its form with a function, `responseTime((req, res, time) => …)`, does not exist; use [`logger()`](./logger) with a function.
 :::
 
 ## Basic usage

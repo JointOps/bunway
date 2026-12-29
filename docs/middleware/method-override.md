@@ -8,14 +8,15 @@ description: Support PUT, DELETE, and PATCH from HTML forms using bunWay's metho
 `methodOverride()` lets HTML forms send `PUT`, `DELETE`, and `PATCH` requests by embedding the desired method in a header, query string, or body field. The browser sends a `POST`; the middleware rewrites `req.method` before the router sees it.
 
 ::: tip Coming from Express?
-Replaces the `method-override` npm package. Same header, same query-string, same body field lookup.
+Replaces the `method-override` package. A name is looked up in the header, then the query, then the body. Only `POST` requests are changed.
 :::
 
 ## Basic usage — header
 
 ```ts
-import { methodOverride } from "bunway";
+import { methodOverride, urlencoded } from "bunway";
 
+app.use(urlencoded()); // needed for the form field
 app.use(methodOverride());
 
 app.delete("/items/:id", (req, res) => {
@@ -49,6 +50,7 @@ app.use(methodOverride({ getter: "_method" }));
 ## Body field
 
 ```ts
+app.use(urlencoded()); // first
 app.use(methodOverride({ getter: "_method" }));
 // POST body: _method=PATCH  →  req.method === "PATCH"
 ```
@@ -67,7 +69,9 @@ Only these methods can be set via override: `GET`, `HEAD`, `PUT`, `DELETE`, `PAT
 
 ## Original method
 
-The original `POST` method is preserved on `req._originalMethod` before overriding.
+`req._originalMethod` is `"POST"` after an override.
+
+`csrf()` looks at the original method, so an override cannot get around it.
 
 ## Options reference
 

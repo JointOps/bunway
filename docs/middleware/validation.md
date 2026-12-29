@@ -5,10 +5,10 @@ description: Validate request body, query parameters, and route params in bunWay
 
 # Request Validation
 
-`validate()` enforces schemas on incoming requests — body, query parameters, and route params. Returns 422 with structured error details on failure. No external dependencies.
+`validate()` checks the body, query and route parameters of a request, with simple rules or with a schema from Zod, Valibot or ArkType. Failures get `422` with the details.
 
 ::: tip Coming from Express?
-Replaces `express-validator`. Declarative schema API, same middleware position in the chain.
+An alternative to `express-validator`, with other syntax. That package runs on bunWay too.
 :::
 
 ## Quick Start
@@ -32,6 +32,16 @@ app.post("/users",
   }
 );
 ```
+
+A failure looks like this:
+
+```json
+{ "errors": [{ "field": "age", "source": "body", "message": "age must be of type number", "value": "12" }] }
+```
+
+`value` repeats what the client sent. Use `errorFormatter` to leave it out for fields such as passwords.
+
+Rules only check the fields they name. Other fields stay in `req.body`; a schema removes them.
 
 ## Validation Sources
 
@@ -128,7 +138,7 @@ app.post("/api",
 app.post("/api",
   validate(schema, {
     onError: (errors, req, res, next) => {
-      next(errors);
+      next(new HttpError(400, "Invalid input", { body: { error: "Invalid input", errors } }));
     },
   }),
   handler
@@ -174,6 +184,6 @@ The types reach the handlers when `validate()` directly follows the path. A sche
 
 ## Related
 
-- [Error Handling](./error-handler) — catch validation errors globally
+- [Error Handling](./error-handler)
 - [Body Parsing](./body-parsing) — parse request bodies before validating
 - [Timeout](./timeout) — reject slow requests before validation completes

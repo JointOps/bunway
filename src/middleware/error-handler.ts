@@ -3,7 +3,7 @@ import type { BunRequest } from "../core/request";
 import { errorStatus, explicitBody, isHttpError, publicMessage } from "../core/errors";
 
 export interface ErrorHandlerOptions {
-  logger?: (error: unknown, req: BunRequest) => void;
+  logger?: (error: any, req: BunRequest) => void;
   includeStack?: boolean;
   useAppLogger?: boolean; // When true, uses app.getLogger() for error logging
   development?: boolean; // When true, includes detailed error info (auto-detected from NODE_ENV)
@@ -47,15 +47,15 @@ function formatConsoleError(err: unknown, req: BunRequest): string {
  *
  * @example
  * // Basic usage
- * app.use(bunway.errorHandler());
+ * app.use(errorHandler());
  *
  * @example
  * // Development mode with full details
- * app.use(bunway.errorHandler({ development: true }));
+ * app.use(errorHandler({ development: true }));
  *
  * @example
  * // With app logger integration
- * app.use(bunway.errorHandler({ useAppLogger: true }));
+ * app.use(errorHandler({ useAppLogger: true }));
  */
 export function errorHandler(options: ErrorHandlerOptions = {}): ErrorHandler {
   const {

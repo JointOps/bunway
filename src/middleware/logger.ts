@@ -2,7 +2,7 @@ import type { Handler } from "../types";
 import type { BunRequest } from "../core/request";
 import type { BunResponse } from "../core/response";
 
-// Symbol to mark response as already wrapped by logger
+// Marks a response that already has a logger
 const LOGGER_APPLIED = Symbol("loggerApplied");
 
 // Token function type
@@ -97,7 +97,7 @@ function createTokens(): TokenRegistry {
     method: (req) => req.method,
     url: (req) => req.originalUrl,
     path: (req) => req.path,
-    status: (_, res) => String(res.statusCode),
+    status: (_, res) => (res.headersSent ? String(res.statusCode) : "-"), // "-": no answer (yet)
     "response-time": (_, __, meta) => meta.responseTime.toFixed(3),
     "content-length": (_, res) => res.get("content-length") ?? "-",
     date: () => formatDateCLF(),
@@ -183,23 +183,23 @@ function getStatusColor(status: number): string {
  *
  * @example
  * // Using predefined format
- * app.use(bunway.logger('dev'));
+ * app.use(logger('dev'));
  *
  * @example
  * // Using custom format string
- * app.use(bunway.logger(':method :url :status :response-time ms'));
+ * app.use(logger(':method :url :status :response-time ms'));
  *
  * @example
  * // Using custom format function
- * app.use(bunway.logger((tokens, req, res, meta) => {
+ * app.use(logger((tokens, req, res, meta) => {
  *   return `${req.method} ${req.path} ${res.statusCode} ${meta.responseTime}ms`;
  * }));
  *
  * @example
  * // With options
- * app.use(bunway.logger('combined', {
+ * app.use(logger('combined', {
  *   skip: (req) => req.path === '/health',
- *   stream: { write: (msg) => Bun.write('access.log', msg, { append: true }) }
+ *   stream: { write: (msg) => appendFileSync('access.log', msg) }
  * }));
  */
 export function logger(
@@ -260,20 +260,7 @@ export function logger(
       return;
     }
 
-    // Store original methods to intercept response
-    const originalJson = res.json.bind(res);
-    const originalSend = res.send.bind(res);
-    const originalText = res.text.bind(res);
-    const originalHtml = res.html.bind(res);
-    const originalRedirect = res.redirect.bind(res);
-    const originalSendStatus = res.sendStatus.bind(res);
-
-    let logged = false;
-
     const logRequest = () => {
-      if (logged) return;
-      logged = true;
-
       if (skip && skip(req, res)) return;
 
       const endTime = performance.now();
@@ -301,38 +288,8 @@ export function logger(
       write(line + "\n");
     };
 
-    // Wrap response methods
-    res.json = (data: unknown): BunResponse => {
-      originalJson(data);
-      logRequest();
-      return res;
-    };
-
-    res.send = (body?: unknown): BunResponse => {
-      originalSend(body);
-      logRequest();
-      return res;
-    };
-
-    res.text = (data: string) => {
-      originalText(data);
-      logRequest();
-    };
-
-    res.html = (data: string) => {
-      originalHtml(data);
-      logRequest();
-    };
-
-    res.redirect = (urlOrStatus: string | number, url?: string) => {
-      originalRedirect(urlOrStatus as string, url);
-      logRequest();
-    };
-
-    res.sendStatus = (code: number) => {
-      originalSendStatus(code);
-      logRequest();
-    };
+    // Comes after every kind of answer, and when the client leaves before there is one
+    res.once("close", logRequest);
 
     next();
   };

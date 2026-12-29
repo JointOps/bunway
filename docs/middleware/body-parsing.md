@@ -1,16 +1,14 @@
 ---
 title: Body Parsing Middleware
-description: Understand how to register bunWay's body-parsing middleware for JSON, urlencoded, and text payloads.
+description: Understand how to register bunWay's body-parsing middleware for JSON, urlencoded, text and raw payloads.
 ---
 
 # Body Parsing Middleware
 
-bunway includes lightweight helpers for parsing common content types, just like Express. Each helper exposes the same signature and respects router-level or per-request overrides.
-
-Register the appropriate middleware before any route that reads `req.body`.
+Each parser reads one content type into `req.body`. Register it before the routes that read `req.body`. A body with another content type is left alone.
 
 ::: tip Coming from Express?
-These work exactly like `express.json()`, `express.urlencoded()`, and `body-parser.text()`.
+These replace `express.json()`, `express.urlencoded()`, `express.text()` and `express.raw()`. The default limit of the first three is 1 MB, where Express has 100 KB. `verify` exists on `raw()` only.
 :::
 
 ## Quick usage
@@ -33,7 +31,7 @@ app.post("/echo", (req, res) => res.json(req.body));
 ```
 
 ```bash [Client]
-curl -X POST http://localhost:7070/echo \
+curl -X POST http://localhost:3000/echo \
   -H "Content-Type: application/json" \
   -d '{"name":"Ada"}'
 ```
@@ -41,10 +39,8 @@ curl -X POST http://localhost:7070/echo \
 :::
 
 ::: tip Cached parsing
-`req.body` caches its value for the rest of the request. Bun's zero-copy buffers keep things fast without re-reading the stream.
+The body is read once. After `json()` you can still get the text with `await req.rawText()`.
 :::
-
-Behind the scenes each helper calls the matching `BunRequest.parse*` method (`parseJson`, `parseUrlencoded`, `parseText`). Parsed bodies land on `req.body`.
 
 ## json()
 
@@ -53,7 +49,7 @@ app.use(json());
 app.use(
   json({
     limit: 1 * 1024 * 1024,
-    type: [/json$/, "application/vnd.api+json"],
+    type: ["application/json", "application/vnd.api+json"],
   })
 );
 ```
@@ -62,10 +58,10 @@ Options:
 
 | Option    | Type                                             | Default              | Description                            |
 | --------- | ------------------------------------------------ | -------------------- | -------------------------------------- |
-| `limit`   | `number`                                         | 1 MiB                | Max payload size before returning 413  |
-| `type`    | `string \| RegExp \| ((contentType) => boolean)` | `"application/json"` | Match strategy for enabling the parser |
+| `limit`   | `number \| string`                               | 1 MB                 | Largest body, such as `"10mb"`. More gives 413 |
+| `type`    | `string \| RegExp \| function`, or a list of strings and RegExps | `"application/json"` | Which content types to parse |
 
-If the payload exceeds the limit or JSON parsing fails, bunway returns a `413` or `400` response automatically.
+Invalid JSON gives `400`. An empty body gives `{}`. Any JSON value is accepted, also `1` or `"text"`. Types such as `application/vnd.api+json` need the `type` option.
 
 ## urlencoded()
 
@@ -73,19 +69,19 @@ If the payload exceeds the limit or JSON parsing fails, bunway returns a `413` o
 app.use(urlencoded({ limit: 64 * 1024 }));
 ```
 
-Parses `application/x-www-form-urlencoded` payloads (HTML forms) and converts them to plain objects via `Object.fromEntries(new URLSearchParams(...))`.
-
-Options mirror `json()` (limit, type). Invalid content types are skipped gracefully.
+Parses HTML form data into a plain object.
 
 Options:
 
 | Option     | Type                                                | Default                               | Description                           |
 | ---------- | --------------------------------------------------- | ------------------------------------- | ------------------------------------- |
-| `limit`    | `number`                                            | 1 MiB                                 | Max payload size before returning 413 |
+| `limit`    | `number \| string`                                  | 1 MB                                  | Largest body. More gives 413          |
 | `extended` | `boolean`                                           | `false`                               | Parse nested objects (qs-style)       |
-| `type`     | `string \| RegExp \| ((contentType) => boolean)`    | `"application/x-www-form-urlencoded"` | Match strategy for enabling the parser |
+| `depth`    | `number`                                            | `32`                                  | Nesting levels, with `extended`       |
+| `parameterLimit` | `number`                                      | `1000`                                | Most parameters                       |
+| `type`     | as in `json()`                                      | `"application/x-www-form-urlencoded"` | Which content types to parse          |
 
-With `extended: true`, `a[b]=1&c[]=2` gives `{ a: { b: "1" }, c: ["2"] }`. `depth` (default 32) and `parameterLimit` (default 1000) bound what a client can send; more gives `400`. Without it, only repeated fields become arrays.
+With `extended: true`, `a[b]=1&c[]=2` gives `{ a: { b: "1" }, c: ["2"] }`. Deeper nesting or more parameters than allowed gives `400`. Without `extended`, only repeated fields become arrays.
 
 ## text()
 
@@ -94,7 +90,7 @@ app.use(text());
 app.use(text({ type: /text\/(plain|csv)/ }));
 ```
 
-Reads the body as text and stores it on `req.body`. Useful when accepting raw string payloads or when you want to handle serialization manually.
+Reads the body into `req.body` as a string. Default `type`: `text/plain`; `"text/*"` matches every text type. `limit` is as in `json()`.
 
 ## raw()
 
@@ -111,51 +107,53 @@ app.use(
 );
 ```
 
-Parses request bodies as raw binary data (Buffer). This is essential for webhook endpoints that require signature verification, such as Stripe, GitHub, or PayPal webhooks.
+Reads the body into `req.body` as a `Buffer`. Use it where you need the exact bytes, such as webhooks with a signature.
 
 Options:
 
 | Option   | Type                                                    | Default                       | Description                                        |
 | -------- | ------------------------------------------------------- | ----------------------------- | -------------------------------------------------- |
 | `limit`  | `number \| string`                                      | `"100kb"`                     | Max payload size (supports "kb", "mb", "gb" units) |
-| `type`   | `string \| RegExp \| ((contentType) => boolean)`        | `"application/octet-stream"`  | Match strategy for enabling the parser             |
+| `type`   | as in `json()`                                          | `"application/octet-stream"`  | Which content types to read                        |
 | `verify` | `(req, res, buf: Buffer, encoding: string) => void`     | `undefined`                   | Callback to verify the raw body (e.g., signatures) |
 
 The `verify` callback receives the raw Buffer before it's assigned to `req.body`, allowing you to validate webhook signatures. If the callback throws an error, bunWay responds with `403 Forbidden`.
 
 ### Webhook signature verification example
 
+GitHub signs the body with HMAC-SHA256:
+
 ```ts
-import crypto from "crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import bunway, { raw } from "bunway";
 
 const app = bunway();
 
 app.post(
-  "/webhook/stripe",
+  "/webhook/github",
   raw({
-    type: "application/json", // Stripe sends JSON but needs raw body
+    type: "application/json",
+    limit: "25mb",
     verify: (req, res, buf) => {
-      const signature = req.get("stripe-signature");
-      const secret = process.env.STRIPE_WEBHOOK_SECRET!;
-
-      const expectedSig = crypto
-        .createHmac("sha256", secret)
-        .update(buf)
-        .digest("hex");
-
-      if (signature !== expectedSig) {
+      const sent = Buffer.from(req.get("x-hub-signature-256") ?? "");
+      const expected = Buffer.from(
+        "sha256=" + createHmac("sha256", process.env.GITHUB_WEBHOOK_SECRET!).update(buf).digest("hex"),
+      );
+      if (sent.length !== expected.length || !timingSafeEqual(sent, expected)) {
         throw new Error("Invalid signature");
       }
     },
   }),
   (req, res) => {
-    // req.body is a Buffer containing the raw payload
-    const event = JSON.parse(req.body.toString());
+    const event = JSON.parse((req.body as Buffer).toString());
     res.json({ received: true });
   }
 );
 ```
+
+Other services sign differently. For Stripe, pass `req.body` from `raw({ type: "application/json" })` to the `stripe` package's `webhooks.constructEventAsync()`.
+
+If you also use `app.use(json())`, register the webhook route before it. Otherwise `json()` has already parsed the body.
 
 ### Size limit with string format
 
@@ -170,17 +168,12 @@ app.use(
 ### Custom content-type matching
 
 ```ts
-// Match multiple webhook providers
-app.use(
-  raw({
-    type: /^application\/(webhook|stripe|github)/,
-  })
-);
+app.use(raw({ type: /^image\// }));
 
 // Function-based matching
 app.use(
   raw({
-    type: (ct) => ct.startsWith("application/") && ct.includes("webhook"),
+    type: (ct) => ct.startsWith("application/") && !ct.includes("json"),
   })
 );
 ```
@@ -189,15 +182,9 @@ app.use(
 Unlike `json()` or `urlencoded()`, `raw()` sets `req.body` to a `Buffer` instance. Convert to string with `req.body.toString()` or parse as JSON with `JSON.parse(req.body.toString())` if needed.
 :::
 
-## Middleware pipeline
+## Custom parsers
 
-Body-parsing middleware fits into the standard middleware chain like any other `app.use()` call:
-
-1. Global middleware you registered (`cors()`, logging, etc.).
-2. Body-parsing middleware (`json()`, `urlencoded()`, etc.) populates `req.body` for matching content types.
-3. Your route-specific middleware/handlers run with the parsed payload.
-
-Skip redundant work by calling `req.isBodyParsed()` inside custom middleware to avoid duplicate parsing.
+In your own parser, check `req.isBodyParsed()` first. Setting `req.body` marks the body as parsed, so later parsers skip it.
 
 ## Error handling
 

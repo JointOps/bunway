@@ -1,18 +1,21 @@
 ---
 title: Rate Limiting
-description: Protect your bunWay application from abuse with built-in rate limiting or hitlimit-bun for advanced use cases.
+description: Limit how many requests a client can make, in one process or shared between servers.
 ---
 
 # Rate Limiting
 
-bunWay provides two rate limiting options:
+`rateLimit()` answers `429` when a client sends too many requests in a time window. Clients are told apart by `req.ip`.
 
-1. **Built-in `rateLimit()`** - Simple, zero-config, Express-compatible
-2. **[hitlimit-bun](https://github.com/JointOps/hitlimit-bun)** - Advanced rate limiting with Redis support
+::: tip Coming from Express?
+Replaces `express-rate-limit`. The common options have the same names; `limit` is only called `max` here, `X-RateLimit-Reset` is in seconds from now instead of a timestamp, and the stores of `express-rate-limit` do not fit. The package itself runs on bunWay too.
+:::
 
-## Built-in Rate Limiter
+::: warning Behind a proxy
+Set [`trust proxy`](/guide/server-lifecycle) to the number of your proxies. Without it every visitor has the proxy's address and shares one limit. With `true`, clients can choose their address and avoid the limit.
+:::
 
-The simplest way to add rate limiting. Works exactly like `express-rate-limit`.
+## Usage
 
 ```ts
 import bunway, { rateLimit } from 'bunway';
@@ -36,7 +39,7 @@ Rate limit info is included in response headers:
 ```
 X-RateLimit-Limit: 100
 X-RateLimit-Remaining: 95
-X-RateLimit-Reset: 60
+X-RateLimit-Reset: 60    (seconds until the window ends)
 Retry-After: 60  (only when rate limited)
 ```
 
@@ -52,7 +55,7 @@ interface RateLimitOptions {
   headers?: boolean;    // Include rate limit headers (default: true)
   keyGenerator?: (req) => string;  // Custom key function
   skip?: (req) => boolean;         // Skip certain requests
-  onLimitReached?: (req) => void;  // Callback when limit hit
+  onLimitReached?: (req) => void;  // Called for every refused request
 }
 ```
 
@@ -70,7 +73,7 @@ app.use(rateLimit({
 // By API key
 app.use(rateLimit({
   max: 1000,
-  keyGenerator: (req) => req.get('x-api-key') || req.ip
+  keyGenerator: (req) => req.locals.apiKey || req.ip // set by your key check
 }));
 ```
 
@@ -98,17 +101,19 @@ const limiter = rateLimit({ windowMs: 60000, max: 100 });
 
 app.use(limiter);
 
-// Number of IPs currently tracked
+// Number of clients in memory
 console.log(limiter.size);
 
-// Clear all tracked IPs and reset the interval timer
+// Forget all clients, for example between tests
 limiter.reset();
 ```
 
 | Member | Type | Description |
 |--------|------|-------------|
-| `size` | `number` | Number of IPs currently being tracked |
-| `reset()` | `() => void` | Clears all tracked IPs and resets the window interval |
+| `size` | `number` | Number of clients in memory |
+| `reset()` | `() => void` | Forgets all clients and stops the cleanup timer. Limits still work, but old entries are no longer removed |
+
+Both concern the built-in memory only, not your own `store`.
 
 ### Per-Route Limits
 
@@ -149,138 +154,49 @@ const store: RateLimitStore = {
 app.use(rateLimit({ store, max: 100 }));
 ```
 
-## hitlimit-bun (Advanced)
+## More Algorithms and Stores
 
-For production applications needing distributed rate limiting, Redis support, or advanced features, use [hitlimit-bun](https://github.com/JointOps/hitlimit-bun).
-
-### Installation
+The built-in limiter counts in fixed windows. For sliding windows, token buckets or ready-made stores (Redis, Valkey, Postgres, SQLite and others), use [`@joint-ops/hitlimit`](https://github.com/JointOps/hitlimit-monorepo), a separate package from the makers of bunWay. Its Express middleware runs on bunWay:
 
 ```bash
-bun add hitlimit-bun
+bun add @joint-ops/hitlimit
 ```
-
-### Basic Usage
 
 ```ts
-import bunway from 'bunway';
-import { rateLimit } from 'hitlimit-bun';
+import { hitlimit } from '@joint-ops/hitlimit';
 
-const app = bunway();
-
-app.use(rateLimit({
-  windowMs: 60 * 1000,
-  max: 100
-}));
-
-app.listen(3000);
+app.use(hitlimit({ limit: 100, window: '1m', algorithm: 'sliding-window' }));
 ```
-
-### Redis Store (Distributed)
-
-For multi-server deployments where rate limits need to be shared:
 
 ```ts
-import { rateLimit, RedisStore } from 'hitlimit-bun';
+import { redisStore } from '@joint-ops/hitlimit/stores/redis'; // also needs: bun add ioredis
 
-const limiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 100,
-  store: new RedisStore({
-    url: process.env.REDIS_URL
-  })
-});
-
-app.use(limiter);
+app.use(hitlimit({ limit: 100, window: '1m', store: redisStore({ url: process.env.REDIS_URL }) }));
 ```
-
-### Sliding Window Algorithm
-
-More accurate rate limiting that prevents burst traffic at window boundaries:
-
-```ts
-import { rateLimit } from 'hitlimit-bun';
-
-app.use(rateLimit({
-  windowMs: 60 * 1000,
-  max: 100,
-  algorithm: 'sliding-window'  // vs 'fixed-window' (default)
-}));
-```
-
-### Multiple Rate Limits
-
-Apply different limits for different scenarios:
-
-```ts
-import { rateLimit } from 'hitlimit-bun';
-
-// Global limit
-app.use(rateLimit({ windowMs: 60000, max: 1000 }));
-
-// Strict limit for auth endpoints
-app.use('/auth', rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 5,
-  message: { error: 'Too many attempts. Try again in 15 minutes.' }
-}));
-
-// Higher limit for authenticated users
-app.use('/api', (req, res, next) => {
-  const limit = req.session?.userId
-    ? rateLimit({ max: 500 })
-    : rateLimit({ max: 100 });
-  limit(req, res, next);
-});
-```
-
-### Features Comparison
-
-| Feature | Built-in `rateLimit()` | hitlimit-bun |
-|---------|:----------------------:|:------------:|
-| Basic rate limiting | Yes | Yes |
-| Custom key generator | Yes | Yes |
-| Skip function | Yes | Yes |
-| Memory store | Yes | Yes |
-| Redis store | No | Yes |
-| Sliding window | No | Yes |
-| Token bucket | No | Yes |
-| Cluster support | No | Yes |
-
-### When to Use Which?
-
-**Use built-in `rateLimit()`** when:
-- Single server deployment
-- Simple rate limiting needs
-- Getting started quickly
-
-**Use hitlimit-bun** when:
-- Multiple servers/instances
-- Need Redis for distributed state
-- Need sliding window algorithm
-- High-traffic production apps
 
 ---
 
-## Rate Limiting Best Practices
+## Tips
 
 ### 1. Layer Your Limits
 
 ```ts
-// Global: prevent total abuse
+// Everything
 app.use(rateLimit({ windowMs: 60000, max: 1000 }));
 
-// API: normal usage
+// API
 app.use('/api', rateLimit({ windowMs: 60000, max: 100 }));
 
-// Auth: prevent brute force
+// Login attempts
 app.use('/auth', rateLimit({ windowMs: 900000, max: 5 }));
 ```
 
 ### 2. Use Appropriate Keys
 
 ```ts
-// For APIs: use API key
-keyGenerator: (req) => req.get('x-api-key') || req.ip
+// For APIs: the key, once you have checked that it is valid.
+// An unchecked header lets a client pick a new key for each request.
+keyGenerator: (req) => req.locals.apiKey || req.ip
 
 // For authenticated users: use user ID
 keyGenerator: (req) => req.session?.userId || req.ip
@@ -309,7 +225,3 @@ app.use(rateLimit({
   skip: (req) => req.path === '/health' || req.path === '/ready'
 }));
 ```
-
----
-
-For more details, see the [hitlimit-bun documentation](https://github.com/JointOps/hitlimit-bun).

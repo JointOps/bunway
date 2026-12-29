@@ -4,6 +4,9 @@ import { logger } from "../../../src/middleware/logger";
 import { errorHandler } from "../../../src/middleware/error-handler";
 import type { BunWayLogger } from "../../../src";
 
+/** The line is written once the response is complete, one turn of the event loop later. */
+const written = () => Bun.sleep(1);
+
 describe("unified logger", () => {
   it("uses default console logger when no logger is configured", async () => {
     const app = bunway();
@@ -54,6 +57,7 @@ describe("unified logger", () => {
 
     await app.handle(new Request("http://localhost/test"));
 
+    await written();
     expect(logs.length).toBe(1);
     expect(logs[0]).toContain("INFO:");
     expect(logs[0]).toContain("GET /test 200");
@@ -83,6 +87,7 @@ describe("unified logger", () => {
 
     await app.handle(new Request("http://localhost/test"));
 
+    await written();
     expect(appLogs.length).toBe(0);
     expect(streamLogs.length).toBe(1);
     expect(streamLogs[0]).toContain("GET /test 200");
@@ -210,6 +215,7 @@ describe("unified logger", () => {
 
     await app.handle(new Request("http://localhost/api/users"));
 
+    await written();
     expect(pinoLogs.length).toBe(1);
     expect(pinoLogs[0].level).toBe("info");
     expect(pinoLogs[0].msg).toContain("GET /api/users 200");

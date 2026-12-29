@@ -24,9 +24,11 @@ function createAdminRouter(): RouterInstance {
   const router = new RouterCtor();
   router.use((req, res, next) => {
     const auth = req.headers.get("authorization");
-    if (auth !== "super-secret") {
+    // Set ADMIN_TOKEN and send "Authorization: Bearer <token>"
+    const token = Bun.env.ADMIN_TOKEN;
+    if (!token || auth !== `Bearer ${token}`) {
       throw new HttpError(401, "Admin authorization required", {
-        headers: { "WWW-Authenticate": "Basic realm=admin" },
+        headers: { "WWW-Authenticate": "Bearer" },
       });
     }
     next();
@@ -85,11 +87,7 @@ export function createApp(): ReturnType<typeof bunway> {
 
   app.use(
     cors({
-      origin: (origin) => {
-        if (!origin) return "*";
-        if (origin.startsWith("http://localhost")) return origin;
-        return false;
-      },
+      origin: /^http:\/\/localhost(:\d+)?$/,
       credentials: true,
     })
   );
@@ -100,25 +98,18 @@ export function createApp(): ReturnType<typeof bunway> {
       return;
     }
     const start = performance.now();
-    res.locals.requestStart = start;
+    res.on("finish", () => {
+      const duration = performance.now() - start;
+      console.log(
+        `${req.method} ${req.originalUrl} -> ${res.statusCode} (${duration.toFixed(1)}ms)`
+      );
+    });
     next();
-    const duration = performance.now() - start;
-    console.log(
-      `${req.method} ${req.path} -> ${res.statusCode} (${duration.toFixed(1)}ms)`
-    );
   });
 
   app.use(json());
   app.use(urlencoded());
   app.use(text());
-
-  app.use(
-    errorHandler({
-      logger: (err, req) => {
-        console.error("Unhandled error", req.method, req.path, err);
-      },
-    })
-  );
 
   app.use("/admin", createAdminRouter());
   app.use("/api", createApiRouter());
@@ -127,6 +118,14 @@ export function createApp(): ReturnType<typeof bunway> {
   app.post("/echo", (req, res) => {
     res.ok({ body: req.body });
   });
+
+  app.use(
+    errorHandler({
+      logger: (err, req) => {
+        console.error("Error", req.method, req.originalUrl, err);
+      },
+    })
+  );
 
   return app;
 }

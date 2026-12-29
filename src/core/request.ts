@@ -81,7 +81,7 @@ function payloadTooLarge(): Error {
   return Object.assign(new Error("Payload Too Large"), { status: 413 });
 }
 
-export class BunRequest<P = Record<string, string>, B = unknown, Q = QueryValues> {
+export class BunRequest<P = Record<string, string>, B = any, Q = QueryValues> {
   private _original: Request;
   private _url: URL | null = null; // Lazy - only parsed when needed
   private _pathname: string; // Pre-computed or extracted
@@ -106,7 +106,7 @@ export class BunRequest<P = Record<string, string>, B = unknown, Q = QueryValues
   private _acceptEncodingCache: Map<string, string | false> | null = null;
   private _acceptLanguageCache: Map<string, string | false> | null = null;
 
-  locals: Record<string, unknown> = {};
+  locals: Record<string, any> = {};
   timedout: boolean = false;
   private _baseUrl: string = "";
 
@@ -123,6 +123,8 @@ export class BunRequest<P = Record<string, string>, B = unknown, Q = QueryValues
   declare isUnauthenticated: () => boolean;
   declare login: (user: AuthUser, options?: Record<string, unknown>) => Promise<void>;
   declare logout: (options?: Record<string, unknown>) => Promise<void>;
+  // Populated by requestId() middleware
+  declare id: string;
   // Populated by csrf() middleware
   declare csrfToken: () => string;
 
@@ -357,11 +359,12 @@ export class BunRequest<P = Record<string, string>, B = unknown, Q = QueryValues
   }
 
   get hostname(): string {
-    return this.parsedUrl.hostname;
+    const forwarded = this.trustsPeer() && this.get("x-forwarded-host")?.split(",")[0]!.trim();
+    return forwarded ? forwarded.replace(/:\d+$/, "") : this.parsedUrl.hostname;
   }
 
   get subdomains(): string[] {
-    const hostname = this.parsedUrl.hostname;
+    const hostname = this.hostname;
     // Skip IP addresses
     if (/^\d+\.\d+\.\d+\.\d+$/.test(hostname) || hostname === "localhost") {
       return [];

@@ -5,16 +5,14 @@ description: Parse and sign cookies like cookie-parser with bunWay.
 
 # Cookie Middleware
 
-Parse cookies from requests and sign/verify them for security.
+`req.cookies` and `res.cookie()` work without any middleware. `cookieParser()` adds signed cookies.
 
 ## Quick Start
 
 ```ts
-import { bunway, cookieParser } from 'bunway';
+import { bunway } from 'bunway';
 
 const app = bunway();
-
-app.use(cookieParser());
 
 app.get('/preferences', (req, res) => {
   const theme = req.cookies.theme || 'light';
@@ -22,7 +20,7 @@ app.get('/preferences', (req, res) => {
 });
 
 app.post('/preferences', (req, res) => {
-  res.cookie('theme', 'dark', { maxAge: 86400 });
+  res.cookie('theme', 'dark', { maxAge: 24 * 60 * 60 * 1000 }); // 1 day
   res.json({ saved: true });
 });
 
@@ -49,11 +47,11 @@ Use `res.cookie()` to set cookies:
 ```ts
 app.post('/login', (req, res) => {
   res.cookie('token', 'abc123', {
-    maxAge: 86400,        // 1 day in seconds
+    maxAge: 86400000,     // 1 day in milliseconds
     httpOnly: true,       // Not accessible via JavaScript
     secure: true,         // HTTPS only
-    sameSite: 'strict',   // CSRF protection
-    path: '/'             // Available on all paths
+    sameSite: 'strict',   // Not sent with requests from other sites
+    path: '/'             // Sent for all paths
   });
 
   res.json({ loggedIn: true });
@@ -64,24 +62,27 @@ app.post('/login', (req, res) => {
 
 ```ts
 interface CookieOptions {
-  maxAge?: number;      // Lifetime in seconds
+  maxAge?: number;      // Lifetime in milliseconds
   expires?: Date;       // Expiration date
   httpOnly?: boolean;   // HTTP only (default: false)
   secure?: boolean;     // HTTPS only (default: false)
   sameSite?: 'strict' | 'lax' | 'none';
   path?: string;        // Cookie path (default: '/')
   domain?: string;      // Cookie domain
+  signed?: boolean;     // Sign the value, needs cookieParser(secret)
 }
 ```
 
+An object as value is stored as JSON and comes back as an object.
+
 ## Signed Cookies
 
-Sign cookies to detect tampering:
+Signing detects changes. It does not hide the value: the client can read it.
 
 ```ts
 import { cookieParser } from 'bunway';
 
-app.use(cookieParser({ secret: 'my-secret-key' }));
+app.use(cookieParser(process.env.COOKIE_SECRET!));
 ```
 
 ### Setting Signed Cookies
@@ -110,7 +111,7 @@ app.get('/profile', (req, res) => {
 });
 ```
 
-If a signed cookie has been tampered with, it won't appear in `signedCookies`.
+If a signed cookie was changed, its value in `req.signedCookies` is `false`.
 
 ### Multiple Secrets
 
@@ -126,11 +127,12 @@ app.use(cookieParser({
 
 ```ts
 app.post('/logout', (req, res) => {
-  res.cookie('token', '', { maxAge: 0 });
-  // Or use clearCookie if available
+  res.clearCookie('token');
   res.json({ loggedOut: true });
 });
 ```
+
+If the cookie was set with a `path` or `domain`, pass the same ones: `res.clearCookie('token', { path: '/app' })`.
 
 ## Examples
 
@@ -141,8 +143,8 @@ app.post('/login', (req, res) => {
   const { username, password, rememberMe } = req.body;
 
   const maxAge = rememberMe
-    ? 30 * 24 * 60 * 60  // 30 days
-    : 24 * 60 * 60;      // 1 day
+    ? 30 * 24 * 60 * 60 * 1000  // 30 days
+    : 24 * 60 * 60 * 1000;      // 1 day
 
   res.cookie('session', sessionToken, {
     maxAge,
@@ -169,7 +171,7 @@ app.get('/api/preferences', (req, res) => {
 app.post('/api/preferences', (req, res) => {
   const { theme, language, fontSize } = req.body;
 
-  const options = { maxAge: 365 * 24 * 60 * 60, path: '/' };
+  const options = { maxAge: 365 * 24 * 60 * 60 * 1000, path: '/' };
 
   if (theme) res.cookie('theme', theme, options);
   if (language) res.cookie('language', language, options);
@@ -186,13 +188,14 @@ const isProduction = process.env.NODE_ENV === 'production';
 
 app.post('/login', (req, res) => {
   res.cookie('auth', token, {
-    maxAge: 86400,
-    httpOnly: true,          // Always
+    maxAge: 86400000,
+    httpOnly: true,
     secure: isProduction,    // HTTPS in production
-    sameSite: 'strict',      // CSRF protection
+    sameSite: 'strict',
     path: '/',
-    // domain: '.example.com' // For subdomains
+    // domain: 'example.com' // Also sends it to all subdomains
   });
+  res.json({ success: true });
 });
 ```
 
@@ -205,12 +208,14 @@ import { signCookie, unsignCookie } from 'bunway';
 
 const signed = signCookie('value', 'secret');
 const original = unsignCookie(signed, 'secret');
-// original === 'value' or false if tampered
+// 'value', or false if it was changed
 ```
+
+`unsignCookie()` also takes a list of secrets.
 
 ## Migration from cookie-parser
 
-The API is the same:
+Only the import changes:
 
 ```js
 // Express
@@ -219,7 +224,5 @@ app.use(cookieParser('my-secret'));
 
 // bunWay
 import { cookieParser } from 'bunway';
-app.use(cookieParser({ secret: 'my-secret' }));
+app.use(cookieParser('my-secret'));
 ```
-
-Same behavior.

@@ -115,7 +115,7 @@ describe("serveStatic middleware", () => {
 
   it("sets Cache-Control header", async () => {
     const app = bunway();
-    app.use(serveStatic(TEST_DIR, { maxAge: 3600 }));
+    app.use(serveStatic(TEST_DIR, { maxAge: 3_600_000 }));
 
     const response = await app.handle(buildRequest("/style.css"));
 
@@ -124,7 +124,7 @@ describe("serveStatic middleware", () => {
 
   it("sets immutable Cache-Control when configured", async () => {
     const app = bunway();
-    app.use(serveStatic(TEST_DIR, { maxAge: 31536000, immutable: true }));
+    app.use(serveStatic(TEST_DIR, { maxAge: 31_536_000_000, immutable: true }));
 
     const response = await app.handle(buildRequest("/style.css"));
 

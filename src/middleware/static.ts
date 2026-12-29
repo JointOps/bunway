@@ -45,6 +45,7 @@ function isPathSafe(filePath: string, rootPath: string): boolean {
 export interface StaticOptions {
   index?: string | string[] | false;
   dotfiles?: "allow" | "deny" | "ignore";
+  /** How long browsers may cache a file, in milliseconds. Default: 0. */
   maxAge?: number;
   immutable?: boolean;
   etag?: boolean;
@@ -141,7 +142,7 @@ export function serveStatic(root: string, options: StaticOptions = {}): Handler 
       }
     }
 
-    let cacheControl = `max-age=${maxAge}`;
+    let cacheControl = `max-age=${Math.floor(maxAge / 1000)}`;
     if (immutable) {
       cacheControl += ", immutable";
     }

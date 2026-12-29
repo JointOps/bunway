@@ -2,6 +2,9 @@ import { describe, expect, it } from "bun:test";
 import bunway from "../../../src";
 import { logger } from "../../../src/middleware/logger";
 
+/** The line is written once the response is complete, one turn of the event loop later. */
+const written = () => Bun.sleep(1);
+
 describe("logger middleware", () => {
   it("logs requests in dev format", async () => {
     const logs: string[] = [];
@@ -17,6 +20,7 @@ describe("logger middleware", () => {
 
     await app.handle(new Request("http://localhost/test"));
 
+    await written();
     expect(logs.length).toBe(1);
     expect(logs[0]).toMatch(/GET \/test 200/);
     expect(logs[0]).toMatch(/ms/);
@@ -36,6 +40,7 @@ describe("logger middleware", () => {
 
     await app.handle(new Request("http://localhost/api/users"));
 
+    await written();
     expect(logs.length).toBe(1);
     expect(logs[0]).toMatch(/GET \/api\/users 200/);
   });
@@ -58,6 +63,7 @@ describe("logger middleware", () => {
       })
     );
 
+    await written();
     expect(logs[0]).toContain("TestAgent/1.0");
     expect(logs[0]).toContain("GET /test");
     expect(logs[0]).toContain("200");
@@ -77,6 +83,7 @@ describe("logger middleware", () => {
 
     await app.handle(new Request("http://localhost/test"));
 
+    await written();
     expect(logs.length).toBe(1);
     expect(logs[0]).toMatch(/GET \/test HTTP\/1\.1/);
     expect(logs[0]).toContain("200");
@@ -96,6 +103,7 @@ describe("logger middleware", () => {
 
     await app.handle(new Request("http://localhost/test"));
 
+    await written();
     expect(logs.length).toBe(1);
     expect(logs[0]).toContain("GET /test");
     expect(logs[0]).toContain("ms");
@@ -118,6 +126,7 @@ describe("logger middleware", () => {
     await app.handle(new Request("http://localhost/health"));
     await app.handle(new Request("http://localhost/api"));
 
+    await written();
     expect(logs.length).toBe(1);
     expect(logs[0]).toContain("/api");
   });
@@ -141,6 +150,7 @@ describe("logger middleware", () => {
 
     await app.handle(new Request("http://localhost/test"));
 
+    await written();
     expect(logs[0]).toBe("CUSTOM: GET /test 200");
   });
 
@@ -160,6 +170,7 @@ describe("logger middleware", () => {
       new Request("http://localhost/users", { method: "POST" })
     );
 
+    await written();
     expect(logs[0]).toBe("POST /users 201");
   });
 
@@ -180,6 +191,7 @@ describe("logger middleware", () => {
 
     await app.handle(new Request("http://localhost/slow"));
 
+    await written();
     const timeMatch = logs[0].match(/(\d+\.\d+) ms/);
     expect(timeMatch).toBeDefined();
     const time = parseFloat(timeMatch![1]);
@@ -206,6 +218,7 @@ describe("logger middleware", () => {
     await app.handle(new Request("http://localhost/not-found"));
     await app.handle(new Request("http://localhost/error"));
 
+    await written();
     expect(logs[0]).toContain("200");
     expect(logs[1]).toContain("201");
     expect(logs[2]).toContain("404");
@@ -226,6 +239,7 @@ describe("logger middleware", () => {
 
     await app.handle(new Request("http://localhost/text"));
 
+    await written();
     expect(logs.length).toBe(1);
     expect(logs[0]).toContain("GET /text 200");
   });
@@ -244,6 +258,7 @@ describe("logger middleware", () => {
 
     await app.handle(new Request("http://localhost/html"));
 
+    await written();
     expect(logs.length).toBe(1);
     expect(logs[0]).toContain("GET /html 200");
   });
@@ -262,6 +277,7 @@ describe("logger middleware", () => {
 
     await app.handle(new Request("http://localhost/old"));
 
+    await written();
     expect(logs.length).toBe(1);
     expect(logs[0]).toContain("GET /old 302");
   });
@@ -282,6 +298,7 @@ describe("logger middleware", () => {
       new Request("http://localhost/resource/123", { method: "DELETE" })
     );
 
+    await written();
     expect(logs.length).toBe(1);
     expect(logs[0]).toContain("DELETE /resource/123 204");
   });
@@ -307,6 +324,7 @@ describe("logger middleware", () => {
       })
     );
 
+    await written();
     expect(logs[0]).toContain("MyBrowser/1.0");
     expect(logs[0]).toContain("http://example.com");
   });
@@ -325,6 +343,7 @@ describe("logger middleware", () => {
 
     await app.handle(new Request("http://localhost/test"));
 
+    await written();
     expect(logs[0]).toBe("- -");
   });
 
@@ -347,6 +366,7 @@ describe("logger middleware", () => {
 
     await app.handle(new Request("http://localhost/test"));
 
+    await written();
     expect(logs.length).toBe(1);
     // In immediate mode, response time is 0
     expect(logs[0]).toContain("0.000 ms");
@@ -366,6 +386,7 @@ describe("logger middleware", () => {
 
     await app.handle(new Request("http://localhost/test"));
 
+    await written();
     expect(logs[0]).toContain("127.0.0.1 GET /test");
   });
 });

@@ -66,7 +66,7 @@ export interface AppContext {
   get(setting: string): unknown;
   getLogger?(): BunWayLogger;
   getEngine(ext: string): ((path: string, options: Record<string, unknown>, callback: (err: Error | null, html?: string) => void) => void) | undefined;
-  locals: Record<string, unknown>;
+  locals: Record<string, any>;
 }
 
 export type FormatHandlers = {
@@ -84,6 +84,9 @@ export class BunResponse extends NodeResponse {
   private _acceptHeader?: string;
   private _req?: BunRequest;
 
+  /** Added by the sse() middleware: send one event. `data` is written as JSON. */
+  declare sendEvent: (event: string, data: unknown, id?: string) => void;
+
   // Compression support (internal only — not in public API)
   _compressionEncoding: string | null = null;
   _compressionThreshold = 1024;
@@ -95,7 +98,7 @@ export class BunResponse extends NodeResponse {
   private _streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
   private _streamPromise: Promise<ReadableStream<Uint8Array>> | null = null;
 
-  locals: Record<string, unknown> = {};
+  locals: Record<string, any> = {};
 
   private get _sent(): boolean {
     return this._isSent;

@@ -2,7 +2,7 @@
 
 [![npm version](https://img.shields.io/npm/v/bunway.svg?logo=npm&label=npm)](https://www.npmjs.com/package/bunway)
 [![CI](https://github.com/JointOps/bunway/actions/workflows/ci.yml/badge.svg)](https://github.com/JointOps/bunway/actions/workflows/ci.yml)
-[![bun only](https://img.shields.io/badge/runtime-bun%201.0+-1e7c73?logo=bun&logoColor=white)](https://bun.sh)
+[![bun only](https://img.shields.io/badge/runtime-bun-1e7c73?logo=bun&logoColor=white)](https://bun.sh)
 [![zero deps](https://img.shields.io/badge/dependencies-0-brightgreen)](https://www.npmjs.com/package/bunway)
 [![tests](https://img.shields.io/badge/tests-2500%2B%20passing-brightgreen)]()
 [![docs](https://img.shields.io/badge/docs-bunway.jointops.dev-3fc5b7)](https://bunway.jointops.dev/)
@@ -44,7 +44,7 @@ If you've written Express before, this is familiar.
 
 ### The problem
 
-Building a production Express app means installing 15-30 packages: `cors`, `helmet`, `express-session`, `morgan`, `compression`, `express-rate-limit`, `multer`, `cookie-parser`, `csurf`, `hpp`, `express-validator`, `connect-timeout`... each with its own version, its own types, its own maintenance burden.
+A production Express app needs a separate package for each job: `cors`, `helmet`, `express-session`, `morgan`, `compression`, `express-rate-limit`, `multer`, `cookie-parser`, `csurf`, `hpp`, `express-validator`, `connect-timeout`... each with its own version, its own types, its own maintenance burden.
 
 bunWay ships all of that in a single import with zero dependencies.
 
@@ -52,13 +52,13 @@ bunWay ships all of that in a single import with zero dependencies.
 
 | | Express + ecosystem | bunWay |
 |---|---|---|
-| **Runtime** | Node.js | Bun (native speed) |
-| **Production dependencies** | 30+ packages for a real app | **0** |
+| **Runtime** | Node.js or Bun | Bun |
+| **Production dependencies** | About 100 installed packages for Express and the 12 above | **0** |
 | **Middleware** | Install, configure, and maintain separately | **26 built-in**, one import |
 | **TypeScript** | `@types/express` + build step | Native. Strict types included. |
 | **TLS/HTTPS** | `https.createServer(opts, app)` | `app.listen({ tls: { cert, key } })` |
 | **API compatibility** | — | Tested against Express 5: [35 of 40 core checks, 27 of 39 packages and patterns](https://bunway.jointops.dev/guide/compatibility.html) |
-| **Speed** | 1× (Express on Bun) | 1.4–2× in [our benchmark](./benchmark), same machine and runtime |
+| **Speed** | 1× (Express on Bun) | 1.4–1.6× in [our benchmark](./benchmark), same machine and runtime |
 
 ### By the numbers
 
@@ -94,8 +94,6 @@ app.listen(3000, () => {
 });
 ```
 
-That's it. No boilerplate. No config files. No dependency tree.
-
 ---
 
 ## Express Compatibility
@@ -110,8 +108,8 @@ bunWay implements the Express API on `Bun.serve()`. CI sends the same requests t
 | `app.patch()`, `options()`, `head()` | Same | Additional HTTP methods |
 | `app.use(middleware)` | Same | Middleware chains |
 | `app.route('/path').get().post()` | Same | Chainable routes |
-| `app.all('*', handler)` | Same | Catch-all routes |
-| `express.Router()` | `bunway.Router()` | Sub-routers |
+| `app.all('/{*path}', handler)` | Same | Catch-all routes; `'*'` works too |
+| `express.Router()` | `new Router()` | Sub-routers. `import { Router } from "bunway"`, and `new` is required |
 | `Router({ mergeParams: true })` | Same | Param inheritance |
 | `app.use('/api', subApp)` | Same | Sub-app mounting |
 | `app.mountpath` / `app.path()` | Same | Mount introspection |
@@ -119,7 +117,7 @@ bunWay implements the Express API on `Bun.serve()`. CI sends the same requests t
 | `app.get(setting)` | Same | Read app settings |
 | `app.enable(setting)` / `app.disable(setting)` | Same | Boolean settings |
 | `app.enabled(setting)` / `app.disabled(setting)` | Same | Boolean settings check |
-| `app.getSettings()` | New | Returns a read-only snapshot of all app settings |
+| `app.getSettings()` | New | All app settings |
 | `app.locals` | Same | App-level shared data |
 | `app.engine(ext, fn)` | Same | Template engine registration |
 | `app.getEngine(ext)` | New | Look up the registered engine for an extension |
@@ -162,7 +160,7 @@ if (app.enabled("strict routing")) { /* ... */ }
 | Express | bunWay | Notes |
 |---------|--------|-------|
 | `req.params`, `req.query`, `req.body` | Same | Core data access |
-| `req.cookies`, `req.signedCookies` | Same | Parsed by `cookieParser()` |
+| `req.cookies`, `req.signedCookies` | Same | `req.cookies` works without `cookieParser()`; signed cookies need its secret |
 | `req.session`, `req.sessionID`, `req.sessionStore` | Same | Populated by `session()` |
 | `req.file`, `req.files` | Same | Populated by `upload` middleware |
 | `req.ip` | Same | Proxy-aware client IP |
@@ -173,7 +171,7 @@ if (app.enabled("strict routing")) { /* ... */ }
 | `req.acceptsCharsets()` | Same | Charset negotiation |
 | `req.acceptsEncodings()` | Same | Encoding negotiation |
 | `req.acceptsLanguages('en')` | Same | Language range matching (`en` matches `en-US`) |
-| `req.param('name')` | Same | Checks params → body → query |
+| `req.param('name')` | Express 4 only | Checks params → body → query. Express 5 removed it |
 | `req.protocol`, `req.secure`, `req.hostname` | Same | Proxy-aware |
 | `req.fresh`, `req.stale` | Same | ETag + Last-Modified validation |
 | `req.range(size)` | Same | Range header parsing |
@@ -182,13 +180,13 @@ if (app.enabled("strict routing")) { /* ... */ }
 | `req.url`, `req.originalUrl`, `req.baseUrl` | Same | URL variants |
 | `req.method` | Same | HTTP method (may be overridden by `methodOverride()`) |
 | `req.route` | Same | `{ path, method }` of matched route |
-| `req.locals` | Same | Per-request shared data |
+| `req.locals` | bunWay | Per-request shared data |
 | `req.timedout` | Same | Set to `true` by `timeout()` |
 | `req.id` | Same | Set by `requestId()` |
 | `req.csrfToken()` | Same | Set by `csrf()` |
 | `req.res`, `res.req`, `res.app` | Same | Cross-references |
-| `req.rawBody()` | Async | Returns raw `Uint8Array` before body parsing |
-| `req.rawText()` | Async | Returns raw body as string |
+| `await req.rawBody()` | bunWay | The body as `Uint8Array` |
+| `await req.rawText()` | bunWay | The body as string |
 | `req.user` | Same | Populated by `jwt()` or `passport.initialize()` |
 | `req.auth` | Same | `express-jwt`-compatible alias for `req.user` |
 | `req.isAuthenticated()`, `req.isUnauthenticated()` | Same | Set by `passport.initialize()` |
@@ -199,7 +197,7 @@ if (app.enabled("strict routing")) { /* ... */ }
 | Express | bunWay | Notes |
 |---------|--------|-------|
 | `res.json()` | Same | Returns `this` for chaining |
-| `res.send('hello')` | Same | Auto-detects Content-Type (string→html, object→JSON, buffer→octet-stream) |
+| `res.send('hello')` | Same | Auto-detects Content-Type (string→html, object→JSON, buffer→octet-stream). Numbers and booleans are sent as text, not JSON |
 | `res.text(data)` | bunWay | Sends `text/plain` |
 | `res.html(data)` | bunWay | Sends `text/html` |
 | `res.status(201).json({...})` | Same | Chainable |
@@ -238,12 +236,11 @@ if (app.enabled("strict routing")) { /* ... */ }
 | Express | bunWay | Notes |
 |---------|--------|-------|
 | `app.get('/users/:id', handler)` | Same | Parameterized routes |
-| `app.get(/\/fly$/, handler)` | Same | Regex routes with named capture groups |
-| `app.all('*', handler)` | Same | Catch-all |
+| `app.get(/\/fly$/, handler)` | Same | Regex routes, named and numbered groups |
 | `/files/*path`, `/users{/:id}` | Same | Express 5 wildcards (an array of segments) and optional parts |
 | `app.route('/path').get().post()` | Same | Chainable |
 | `app.use(['/v1', '/v2'], router)` | Same | Array path mounting |
-| `app.use('/api', express())` | Same | Sub-app mounting with `mountpath` |
+| `app.use('/api', subApp)` | Same | Sub-app mounting with `mountpath` |
 | `app.use('/users/:uid', router)` | Same | Dynamic prefix on mount |
 | `router.group(prefix, cb)` | bunWay | Inline sub-router grouping |
 | `next('route')` | Same | Skip remaining handlers in current route |
@@ -268,18 +265,18 @@ if (app.enabled("strict routing")) { /* ... */ }
 
 ## Built-in Middleware (26)
 
-Every middleware Express developers reach for is built in. One import. No version conflicts. No supply chain risk.
+All in the one package, with nothing else to install:
 
 ```ts
 import {
   // Body parsing
   json,           // JSON body parsing (express.json())
   urlencoded,     // URL-encoded form data (express.urlencoded())
-  text,           // Text body parsing (body-parser.text())
+  text,           // Text body parsing (express.text())
   raw,            // Raw binary bodies — webhook signature verification
 
   // File handling
-  upload,         // File uploads — multer-compatible API
+  upload,         // File uploads (multer's methods)
   serveStatic,    // Static file serving (express.static())
 
   // Security
@@ -292,7 +289,7 @@ import {
 
   // Session & Auth
   session,        // Session management (memory + file stores)
-  cookieParser,   // Cookie parsing
+  cookieParser,   // Signed cookies
 
   // Authentication
   jwt,                   // Bearer JWT verification (HMAC, JWKS/RS, role/scope gating)
@@ -321,26 +318,35 @@ import {
 ### Middleware in Action
 
 ```ts
-// Production-ready security stack — one line each
+// Log every request
+app.use(logger("dev"));
+
+// Security
 app.use(helmet());
 app.use(cors({ origin: "https://myapp.com" }));
 app.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 100 }));
-app.use(hpp());
-app.use(csrf({ secret: process.env.CSRF_SECRET! }));
+
+// Webhook with a signature: before json(), which would read the body
+app.post("/webhook/github", raw({
+  type: "application/json",
+  verify: (req, res, buf) => {
+    if (!validSignature(buf, req.get("x-hub-signature-256"))) throw new Error("Bad signature");
+  },
+}), handleWebhook);
 
 // Body parsing
 app.use(json({ limit: "10mb" }));
 app.use(urlencoded({ extended: true }));
 
+// These read the parsed body, so they come after it
+app.use(hpp());
+app.use(csrf({ secret: process.env.CSRF_SECRET! }));
+
 // Request timeout — returns 408 if handler takes too long
 app.use(timeout(5000));
 
 // Sessions & auth
-app.use(session({ secret: "my-secret", cookie: { maxAge: 86400000 } }));
-
-// Logging (morgan format strings work)
-app.use(logger("dev"));
-app.use(logger(":method :url :status :response-time ms"));
+app.use(session({ secret: process.env.SESSION_SECRET!, cookie: { maxAge: 86400000 } }));
 
 // Request validation — declarative schema
 app.post("/users", validate({
@@ -350,18 +356,9 @@ app.post("/users", validate({
   }
 }), createUser);
 
-// Webhook signature verification
-app.post("/webhook/stripe", raw({
-  type: "application/json",
-  verify: (req, res, buf) => {
-    const sig = req.get("stripe-signature");
-    if (!verifySignature(buf, sig)) throw new Error("Bad signature");
-  },
-}), handleWebhook);
-
 // File uploads (multer API)
 app.post("/upload", upload.single("avatar"), (req, res) => {
-  res.json({ file: req.file.originalname, size: req.file.size });
+  res.json({ file: req.file?.originalname, size: req.file?.size });
 });
 
 // Static files
@@ -378,7 +375,7 @@ app.use(requestId());
 app.use(responseTime());
 
 // Method override — PUT/DELETE from HTML forms
-app.use(methodOverride()); // reads X-HTTP-Method-Override header
+app.use(methodOverride()); // X-HTTP-Method-Override in header, query or form
 
 // Server-Sent Events
 app.get("/events", sse({ heartbeatInterval: 15_000 }), (req, res) => {
@@ -398,7 +395,7 @@ Parses `application/json` request bodies.
 | Option | Default | Description |
 |--------|---------|-------------|
 | `limit` | `1mb` | Maximum body size (number of bytes or string like `"10mb"`) |
-| `type` | `"application/json"` | Content-Type to match (string, RegExp, or function) |
+| `type` | `"application/json"` | Content-Type to match (string, RegExp, function, or a list of strings and RegExps) |
 
 ### `urlencoded(options?)`
 
@@ -407,7 +404,9 @@ Parses `application/x-www-form-urlencoded` request bodies.
 | Option | Default | Description |
 |--------|---------|-------------|
 | `limit` | `1mb` | Maximum body size |
-| `extended` | — | Accepted for compatibility; bunWay always uses `URLSearchParams` |
+| `extended` | `false` | `true`: `a[b]=1` gives nested objects |
+| `depth` | `32` | Nesting levels, with `extended` |
+| `parameterLimit` | `1000` | Most parameters |
 | `type` | `"application/x-www-form-urlencoded"` | Content-Type to match |
 
 ### `text(options?)`
@@ -433,7 +432,7 @@ Parses raw binary bodies into `req.body` as a `Buffer`.
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `origin` | `"*"` | Required with `credentials`. `"*"`, `true` (reflect), string, RegExp, array, or `(origin, req) => string \| false` |
+| `origin` | `"*"` | Must be set, and not to `"*"`, with `credentials`. `"*"`, `true` (reflect), string, RegExp, array, or `(origin, req) => string \| false` |
 | `methods` | All standard | Allowed HTTP methods |
 | `allowedHeaders` | — | Allowed request headers (mirrors request headers if omitted) |
 | `exposedHeaders` | — | Headers exposed to the browser |
@@ -464,7 +463,7 @@ Sets 13 security headers by default. All can be individually disabled or configu
 | `crossOriginResourcePolicy` | `"same-origin"` | `Cross-Origin-Resource-Policy` |
 | `dnsPrefetchControl` | `"off"` | `X-DNS-Prefetch-Control` |
 | `frameguard` | `"sameorigin"` | `X-Frame-Options` |
-| `hidePoweredBy` | on | Removes `X-Powered-By` |
+| `hidePoweredBy` | on | Empties `X-Powered-By` |
 | `hsts` | `max-age=15552000; includeSubDomains` | `Strict-Transport-Security` |
 | `ieNoOpen` | on | `X-Download-Options: noopen` |
 | `noSniff` | on | `X-Content-Type-Options: nosniff` |
@@ -499,11 +498,11 @@ app.use(helmet({
 | `keyGenerator` | `req.ip` | `(req) => string` — custom key |
 | `skip` | — | `(req) => boolean` — return `true` to bypass |
 | `store` | in memory | A `RateLimitStore`, to share limits between servers |
-| `onLimitReached` | — | `(req) => void` — fired when limit is hit |
+| `onLimitReached` | — | `(req) => void` — called for every refused request |
 
-The returned handler has two extra properties: `.reset()` clears the store, `.size` returns current store size.
+The returned handler has two extra properties: `.reset()` forgets all clients, `.size` is their number. Both concern the built-in memory store.
 
-Response headers set when `headers: true`: `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, `Retry-After` (on rejection).
+Response headers set when `headers: true`: `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` (seconds until the window ends), `Retry-After` (on rejection).
 
 ### `session(options)`
 
@@ -522,11 +521,13 @@ Response headers set when `headers: true`: `X-RateLimit-Limit`, `X-RateLimit-Rem
 | `rolling` | `false` | Re-send Set-Cookie on every response to extend TTL |
 | `genid` | `() => uuid` | Custom session ID generator `(req) => string` |
 
+For most apps set `resave: false` and `saveUninitialized: false`.
+
 **Session methods** — available on `req.session`:
 
 ```ts
 req.session.userId = 42;                     // auto-persisted
-req.session.regenerate(cb?);                 // new ID, same data reset
+req.session.regenerate(cb?);                 // new ID, data deleted
 req.session.destroy(cb?);                    // delete session + clear cookie
 req.session.reload(cb?);                     // reload from store
 req.session.save(cb?);                       // force-save now
@@ -552,9 +553,11 @@ const store = fromExpressStore(expressCompatibleStore);
 app.use(session({ secret: "s3cr3t", store }));
 ```
 
-> **Warning**: `MemoryStore` logs a warning in `NODE_ENV=production`. Use `FileStore` or a Redis-backed store for production.
+> **Warning**: `MemoryStore` logs a warning in `NODE_ENV=production`. Use `FileStore` on a single server, or a store such as `connect-redis` through `fromExpressStore()`.
 
 ### `cookieParser(secretOrOptions?)`
+
+Needed only for signed cookies and a custom `decode`.
 
 ```ts
 app.use(cookieParser());                         // no signing
@@ -582,18 +585,18 @@ const original = unsignCookie(signed, "secret"); // "value" or false
 | `secret` | _required_ | Signing secret for token generation |
 | `cookie.name` | `"_csrf"` | Cookie that stores the token |
 | `cookie.secure` | `true` | HTTPS-only |
-| `cookie.httpOnly` | `false` | Readable by JS (needed for SPA form submission) |
+| `cookie.httpOnly` | `false` | `true` hides the cookie from scripts |
 | `cookie.sameSite` | `"strict"` | SameSite attribute |
 | `ignoreMethods` | `["GET","HEAD","OPTIONS"]` | Methods that skip CSRF check |
 | `headerName` | `"x-csrf-token"` | Request header to read token from |
 | `bodyField` | `"_csrf"` | Request body field to read token from |
 | `tokenLength` | `32` | Token byte length |
 
-`req.csrfToken()` returns the current token. Submit it via the `x-csrf-token` header or `_csrf` body field.
+`req.csrfToken()` returns the token. Send it in the `x-csrf-token` header or the `_csrf` body field; for the field, put `urlencoded()` or `json()` before `csrf()`.
 
 ### `jwt(options)`
 
-Verifies `Authorization: Bearer <token>` JWTs. Exactly one of `secret` or `jwksUri` is required.
+Verifies `Authorization: Bearer <token>` JWTs. Needs `secret` or `jwksUri`; with both, `jwksUri` is used.
 
 | Option | Default | Description |
 |--------|---------|-------------|
@@ -623,7 +626,7 @@ app.use("/api", jwt({ secret: process.env.JWT_SECRET! }));
 
 ### `passportInitialize(passport)` / `passportSession(passport)` / `passportAuthenticate(passport, strategy, options?)`
 
-Adapters for the real `passport` npm package — bunWay does not reimplement Passport, it bridges its `req`/`res` expectations onto `BunRequest`/`BunResponse`. `passportInitialize()` must run before `passportAuthenticate()`; `passportSession()` (after `session()`) restores `req.user` from a saved session.
+Adapters for the real `passport` npm package — strategies work unchanged. `passportInitialize()` must run before `passportAuthenticate()`; `passportSession()` (after `session()`) restores `req.user` from a saved session.
 
 ```ts
 import passport from "passport";
@@ -637,7 +640,7 @@ app.post("/login", passportAuthenticate(passport, "local", { session: false }), 
 });
 ```
 
-Adds `req.login()`/`req.logOut()`/`req.isAuthenticated()`/`req.isUnauthenticated()`. The `keepSessionInfo` logout option is accepted for Express compatibility but is currently a no-op.
+Adds `req.login()`, `req.logout()`, `req.isAuthenticated()` and `req.isUnauthenticated()`. Other session data always survives a logout, as with Passport's `keepSessionInfo: true`.
 
 [Full documentation →](https://bunway.jointops.dev/middleware/passport.html)
 
@@ -667,23 +670,21 @@ const vault = tokenVault({
 const { accessToken, refreshToken } = await vault.issue({ sub: "alice" });
 ```
 
-> **Note**: `VaultMemoryStore` starts a background GC interval in its constructor — call `.dispose()` on it when discarding an instance (e.g. in tests) to stop the timer.
-
 [Full documentation →](https://bunway.jointops.dev/middleware/token-vault.html)
 
 ### `compression(options?)`
 
-Negotiates `Accept-Encoding` and compresses string responses. Encoding priority: `br` (Brotli) → `gzip` → `deflate`.
+Compresses text sent with `res.json()`, `res.send()`, `res.text()` or `res.html()`. Files, Buffers, streams and returned `Response` objects are not compressed. Encoding priority: `br` (Brotli) → `gzip` → `deflate`.
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `level` | `6` | Compression level (0–9) |
+| `level` | `6` | Compression level for gzip and deflate (0–9) |
 | `threshold` | `1024` | Minimum byte size to compress |
 | `filter` | text/html, json, js, xml, svg | `(contentType) => boolean` |
 
 ### `logger(format?, options?)`
 
-Morgan-compatible request logger.
+Request logger with Morgan's formats. Writes one line when the response is finished. A second `logger()` in the same app is ignored.
 
 **Predefined format names:** `combined`, `common`, `dev`, `short`, `tiny`
 
@@ -692,7 +693,7 @@ Morgan-compatible request logger.
 | Option | Default | Description |
 |--------|---------|-------------|
 | `skip` | — | `(req, res) => boolean` — return `true` to skip logging |
-| `stream` | `process.stdout` | Object with `.write(msg)` — write to file, etc. |
+| `stream` | `console.log` | Object with `.write(msg)` — write to file, etc. |
 | `immediate` | `false` | Log on request instead of response |
 | `useAppLogger` | `false` | Use `app.getLogger()` instead of `stream` |
 
@@ -707,7 +708,7 @@ app.use(logger("combined", { skip: (req) => req.path === "/health" }));
 
 // Write to file
 app.use(logger("combined", {
-  stream: { write: (msg) => Bun.write("access.log", msg, { append: true }) },
+  stream: createWriteStream("access.log", { flags: "a" }), // from "node:fs"
 }));
 ```
 
@@ -722,16 +723,16 @@ app.use(logger("combined", {
 | `respond` | `true` | If `false`, sets `req.timedout` but does not send a response |
 | `skip` | — | `(req) => boolean` — bypass timeout for certain requests |
 
-Sets `req.timedout = true` when the timer fires. Calls `next(error)` with `code: "ETIMEDOUT"`.
+Sets `req.timedout = true` when the timer fires. The handler keeps running: check the flag to stop early.
 
 ### `upload`
 
-Multer-compatible multipart/form-data parser. Defaults to in-memory storage.
+Reads multipart/form-data with the methods of `multer`, into memory by default. Errors are answered directly as JSON, with 400 or 413; they do not reach your error middleware.
 
 ```ts
 // Default (memory storage)
 upload.single("avatar")       // req.file
-upload.array("photos", 5)     // req.files (array)
+upload.array("photos", 5)     // req.files (array), 10 files by default
 upload.fields([{ name: "avatar", maxCount: 1 }, { name: "docs", maxCount: 3 }])
 upload.none()                 // fields only, reject any file
 upload.any()                  // accept all files, req.files (array)
@@ -825,9 +826,9 @@ Protects against HTTP Parameter Pollution.
 |--------|---------|-------------|
 | `whitelist` | `[]` | Parameter names that may have multiple values |
 | `checkQuery` | `true` | Sanitize `req.query` |
-| `checkBody` | `true` | Sanitize `req.body` (urlencoded) |
+| `checkBody` | `true` | Sanitize `req.body` |
 
-Polluted values are stored in `req.locals.queryPolluted` and `req.locals.bodyPolluted` for inspection.
+The last value is kept. The original lists are in `req.locals.queryPolluted` and `req.locals.bodyPolluted` for inspection.
 
 ### `responseTime(options?)`
 
@@ -845,7 +846,7 @@ Polluted values are stored in `req.locals.queryPolluted` and `req.locals.bodyPol
 | `generator` | `crypto.randomUUID` | Custom ID generator `() => string` |
 | `setHeader` | `true` | Write the ID to the response header |
 
-If the incoming request already has the header, its value is used (passthrough).
+If the incoming request already has the header, its value is used. Clients can send any value.
 
 ### `methodOverride(options?)`
 
@@ -869,9 +870,10 @@ The `getter` string is checked in order: request header → query parameter → 
 | `etag` | `true` | Generate and validate `ETag` |
 | `lastModified` | `true` | Set and validate `Last-Modified` |
 | `fallthrough` | `true` | Pass to `next()` on 404 instead of responding |
-| `statCacheTtl` | `5000` | Stat cache TTL in ms. Set `0` to disable. |
+| `redirect` | `true` | Redirect `/dir` to `/dir/` |
+| `statCacheTtl` | `5000` | How long to remember file details, in ms. Set `0` to disable. |
 
-Path traversal attacks are blocked using `realpathSync` in addition to prefix checking.
+Paths and symlinks that leave the directory are not served. `Range` requests are answered.
 
 ### `favicon(path, options?)`
 
@@ -883,13 +885,13 @@ The favicon is read into memory at startup. `If-None-Match` / ETag cache validat
 
 ### `errorHandler(options?)`
 
-4-argument error handling middleware. Must be registered last.
+Error handling middleware. Register it after your routes, as in Express.
 
 | Option | Default | Description |
 |--------|---------|-------------|
 | `development` | `NODE_ENV !== "production"` | Include stack trace and request info |
 | `includeStack` | `false` | Always include stack trace |
-| `showRequestInfo` | `false` | Include `method` and `path` in response |
+| `showRequestInfo` | `false` | Include `method`, `path` and `timestamp` in response |
 | `logger` | — | `(error, req) => void` custom logging function |
 | `useAppLogger` | `false` | Use `app.getLogger()` for error logging |
 
@@ -898,7 +900,7 @@ When `development` is `true` and output is a TTY, errors are printed with ANSI c
 `HttpError` status, headers and body are used, and `err.status` on other errors. In production the message of a 5xx error is replaced by the standard text, unless the error has `expose: true`.
 
 ```ts
-app.use(errorHandler({ development: true }));
+app.use(errorHandler());
 
 // Custom logger
 app.use(errorHandler({
@@ -914,7 +916,7 @@ app.use(errorHandler({
 
 Sets `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `Connection: keep-alive`, `X-Accel-Buffering: no`.
 
-Adds `res.sendEvent(event, data, id?)` to the response object. Automatically cleans up the heartbeat timer when the client disconnects.
+Adds `res.sendEvent(event, data, id?)` to the response object. The heartbeat stops when the client leaves; stop your own timers with `res.on("close", …)`.
 
 ```ts
 app.get("/events", sse(), (req, res) => {
@@ -1017,7 +1019,7 @@ app.use("/users/:userId/posts", posts);
 ```ts
 const comments = new Router({ mergeParams: true });
 comments.get("/", (req, res) => {
-  // req.params.postId from parent, req.params.commentId from own route
+  // req.params.postId from the parent
   res.json(req.params);
 });
 app.use("/posts/:postId/comments", comments);
@@ -1045,7 +1047,7 @@ const admin = bunway();
 admin.get("/dashboard", (req, res) => {
   res.json({
     mountpath: admin.mountpath,  // "/admin"
-    fullPath: admin.path(),      // "/admin"
+    fullPath: admin.path(),      // "/admin", with the paths of parent apps
   });
 });
 
@@ -1059,12 +1061,11 @@ app.use("/admin", admin);
 app.get("/users/:id",
   (req, res, next) => {
     if (req.params.id === "me") return next("route");
-    // handle numeric IDs
     next();
   },
-  (req, res) => res.json({ type: "numeric" })
+  (req, res) => res.json({ type: "user" })
 );
-app.get("/users/:id", (req, res) => res.json({ type: "alias" }));
+app.get("/users/:id", (req, res) => res.json({ type: "me" }));
 
 // next("router") — skip the rest of this router entirely
 router.use((req, res, next) => {
@@ -1113,14 +1114,10 @@ app.get("/data", (req, res) => {
   res.json({ data: "expensive computation" });
 });
 
-// sendFile handles Range headers automatically
+// sendFile answers Range requests: 200, 206 or 416
 app.get("/video/:id", async (req, res) => {
-  await res.sendFile(`./videos/${req.params.id}`, {
-    lastModified: true,
-    cacheControl: true,
-    immutable: true,
-  });
-  // 200 full file, 206 partial content, 416 unsatisfiable — all automatic
+  // With a path from the client, always set root: nothing outside it is sent
+  await res.sendFile(req.params.id, { root: "./videos", maxAge: 3600000 });
 });
 ```
 
@@ -1141,7 +1138,7 @@ app.listen({
 
 ```ts
 process.on("SIGTERM", async () => {
-  await app.close();
+  await app.close(); // waits for running requests, closes WebSockets
   process.exit(0);
 });
 ```
@@ -1181,13 +1178,13 @@ app.ws("/rooms/:roomId", {
 
 ### `HttpError`
 
-Throw an `HttpError` anywhere in a handler or middleware — the router catches it and responds correctly.
+Throw an `HttpError` in a handler or middleware, also an `async` one:
 
 ```ts
 import { HttpError, isHttpError } from "bunway";
 
 app.get("/admin", (req, res, next) => {
-  if (!req.session.user?.isAdmin) {
+  if (!req.session.isAdmin) {
     throw new HttpError(403, "Forbidden");
   }
   res.json({ ok: true });
@@ -1218,7 +1215,7 @@ app.use((err, req, res, next) => {
 });
 
 // Or use the built-in errorHandler
-app.use(errorHandler({ development: process.env.NODE_ENV !== "production" }));
+app.use(errorHandler());
 ```
 
 ---
@@ -1228,15 +1225,17 @@ app.use(errorHandler({ development: process.env.NODE_ENV !== "production" }));
 Register a template engine and use `res.render()`:
 
 ```ts
-import Eta from "eta";
+import { Eta } from "eta";
+
+const eta = new Eta();
 
 app.set("view engine", "eta");
 app.set("views", "./views");
 
 app.engine("eta", (path, options, callback) => {
-  Eta.renderFile(path, options)
-    .then(html => callback(null, html))
-    .catch(err => callback(err));
+  Bun.file(path).text()
+    .then((template) => eta.renderStringAsync(template, options))
+    .then((html) => callback(null, html), callback);
 });
 
 // app.locals is merged into every render call
@@ -1258,7 +1257,7 @@ app.locals.version = "1.0.0";
 
 // res.locals — per-request, available in middleware chain and templates
 app.use((req, res, next) => {
-  res.locals.user = req.session.user;
+  res.locals.userId = req.session.userId;
   next();
 });
 
@@ -1277,7 +1276,7 @@ Configure `trust proxy` to correctly resolve `req.ip`, `req.protocol`, and `req.
 
 ```ts
 app.set("trust proxy", 1);                  // one proxy in front of the app; req.ip is the address it reported
-app.set("trust proxy", true);               // trust all (development only)
+app.set("trust proxy", true);               // trust all: clients can fake their address
 app.set("trust proxy", "loopback");         // 127.x.x.x, ::1
 app.set("trust proxy", "linklocal");        // 169.254.x.x, fe80:
 app.set("trust proxy", "uniquelocal");      // 10.x, 172.16–31.x, 192.168.x, fc00::/7
@@ -1323,7 +1322,7 @@ Client Request
     ▼
 ┌──────────────────────────────────────┐
 │            Bun.serve()               │
-│  (native HTTP, no Node.js polyfills) │
+│            (native HTTP)             │
 └──────────────┬───────────────────────┘
                │
                ▼
@@ -1342,9 +1341,8 @@ Client Request
                ▼
 ┌──────────────────────────────────────┐
 │         Router (fast-matcher)        │
-│  - Static routes (O(1) lookup)       │
-│  - Parameterized routes (:id)        │
-│  - Regex routes (/pattern/)          │
+│  - in the order of registration      │
+│  - static, :param and RegExp paths   │
 │  - Sub-routers with mergeParams      │
 └──────────────┬───────────────────────┘
                │
@@ -1363,13 +1361,13 @@ Client Request
 
 ### Key Design Decisions
 
-- **No Node.js polyfills** — Uses `Bun.serve()`, `Bun.file()`, native `Request`/`Response`
+- **Built on Bun's own APIs** — `Bun.serve()`, `Bun.file()`, native `Request`/`Response`
 - **Mutable response pattern** — `BunResponse` collects headers/status/body, builds native `Response` at the end
-- **Zero-copy file serving** — `res.sendFile()` uses `Bun.file()` for kernel-level efficiency
-- **Three-tier route matching** — Static routes (hash lookup) → parameterized → regex, fastest match wins
+- **Files from disk** — `res.sendFile()` and `serveStatic()` hand a `Bun.file()` to Bun instead of reading it into memory
+- **Order as in Express** — the first registered route that matches runs, whatever its kind
 - **Range request support** — `res.sendFile()` automatically handles `Range` headers (206 Partial Content)
 - **405 Method Not Allowed** — Router distinguishes "path exists, wrong method" from "path not found"
-- **Auto ETag** — Weak ETag generated automatically for 200 string responses (controlled by `etag` setting)
+- **Auto ETag** — Weak ETag for `200` text and JSON responses (`etag` setting)
 
 ### Project Structure
 
@@ -1383,13 +1381,20 @@ src/
 │   ├── request.ts        # BunRequest — Express-compatible request object
 │   ├── response.ts       # BunResponse — mutable response builder
 │   ├── route.ts          # Chainable route definitions
-│   ├── fast-matcher.ts   # Three-tier route pattern matching
+│   ├── fast-matcher.ts   # Finds the routes for a path
+│   ├── path-pattern.ts   # Compiles path patterns
+│   ├── route-params.ts   # Types of req.params from the path
+│   ├── header-view.ts    # req.headers as object and Headers
+│   ├── node-compat.ts    # Node request/response members that packages use
 │   └── errors.ts         # HttpError class + isHttpError guard
 ├── utils/
 │   ├── content-negotiation.ts  # RFC 7231 quality-value parsing
 │   ├── crypto.ts               # HMAC signing, ETag generation
 │   ├── mime.ts                 # MIME type lookup
-│   ├── url.ts                  # Fast pathname extraction
+│   ├── path.ts                 # Path containment checks
+│   ├── qs.ts                   # Nested query and form parsing
+│   ├── standard-schema.ts      # Zod, Valibot and ArkType support
+│   ├── url.ts                  # Pathname extraction
 │   └── index.ts                # Util re-exports
 └── middleware/
     ├── body-parser.ts    # json(), urlencoded(), text(), raw()
@@ -1421,15 +1426,15 @@ src/
 
 ## TypeScript
 
-bunWay ships complete TypeScript types. All public types are importable:
+`req.params` is typed from the path, and `req.body`, `req.query` and `req.params` from a schema in `validate()`. These types are exported:
 
 ```ts
 import type {
-  Handler,            // (req, res, next) => void
-  ErrorHandler,       // (err, req, res, next) => void
+  Handler,            // (req, res, next) => …
+  ErrorHandler,       // (err, req, res, next) => …
   NextFunction,       // (err?: unknown) => void
   RouterOptions,      // { caseSensitive?, strict?, mergeParams? }
-  ListenOptions,      // { port?, hostname?, tls? }
+  ListenOptions,      // { port?, hostname?, tls?, idleTimeout?, maxRequestBodySize?, … }
   TlsOptions,         // { key, cert, ca?, passphrase? }
   CookieOptions,      // { domain?, expires?, httpOnly?, maxAge?, path?, sameSite?, secure?, signed? }
   SendFileOptions,    // { maxAge?, root?, headers?, dotfiles?, lastModified?, cacheControl?, immutable?, acceptRanges? }
@@ -1442,9 +1447,9 @@ import type {
   UploadedFile,       // { fieldname, originalname, encoding, mimetype, size, buffer?, path?, ... }
 
   // Middleware option types
-  JsonOptions, UrlencodedOptions, TextOptions, RawOptions,
+  JsonOptions, UrlencodedOptions, TextOptions, RawOptions, BodyType,
   CorsOptions, StaticOptions, CookieParserOptions, CompressionOptions,
-  HelmetOptions, RateLimitOptions, CsrfOptions,
+  HelmetOptions, RateLimitOptions, RateLimitStore, CsrfOptions,
   SessionOptions, SessionStore, SessionData, Session, FileStoreOptions, LegacySessionStore,
   LoggerOptions, FormatFn, TokenFn, RequestMeta, TokenRegistry,
   UploadOptions, UploadLimits, DiskStorageOptions, FieldSpec, StorageEngine, UploadInstance,
@@ -1474,7 +1479,7 @@ Test categories:
 - **Unit tests** — Every method on BunRequest, BunResponse, Router, and all middleware
 - **Integration tests** — Full HTTP round-trips through `Bun.serve()`
 - **Acceptance tests** — End-to-end feature validation
-- **Express compatibility tests** — Behavior parity with Express.js
+- **Express compatibility tests** — Behaviour that Express code relies on
 
 ```bash
 bun test                    # Run all tests
@@ -1507,12 +1512,12 @@ bun run benchmark     # Performance benchmarks
 bunWay is open source and community-driven. All contributions are welcome.
 
 **Guidelines:**
-1. **Stay Bun-native** — No Node.js-only dependencies
-2. **Test everything** — Add tests for new features, maintain coverage
-3. **Keep Express compatibility** — Same patterns, same API signatures
-4. **TypeScript strict** — Full type safety; avoid `any` except at necessary third-party boundaries
+1. No runtime dependencies
+2. Every change comes with a test
+3. Behave like Express, unless there is a good reason
+4. Strict TypeScript, `any` only where it cannot be avoided
 
-See the [Contributing Guide](https://bunway.jointops.dev/community/build-together.html) for details.
+See [CONTRIBUTING.md](./CONTRIBUTING.md).
 
 ---
 

@@ -5,7 +5,7 @@ description: Use the real passport.js strategies and ecosystem with bunWay via p
 
 # Passport Authentication
 
-bunWay doesn't reimplement Passport — it adapts the real [`passport`](https://www.npmjs.com/package/passport) package (and any Passport strategy, like `passport-local`) to run on top of bunWay's request/response objects. You bring your own `passport` instance and strategies; bunWay provides the three middleware functions that wire them into the request pipeline.
+You use the real [`passport`](https://www.npmjs.com/package/passport) package and its strategies, such as `passport-local`. bunWay provides three middleware functions that connect them to its requests and sessions.
 
 ::: tip Coming from Express?
 `passportInitialize`/`passportSession`/`passportAuthenticate` are bunWay's equivalents of `passport.initialize()`/`passport.session()`/`passport.authenticate()`. They take a `passport` instance as their first argument instead of being methods on it — `bunway` does not export a callable `passport()` factory.
@@ -14,14 +14,18 @@ bunWay doesn't reimplement Passport — it adapts the real [`passport`](https://
 ## Quick Start
 
 ```ts
-import { bunway, passportInitialize, passportAuthenticate, session } from 'bunway';
+import { bunway, passportInitialize, passportSession, passportAuthenticate, session } from 'bunway';
 import passport from 'passport';
 import { Strategy as LocalStrategy } from 'passport-local';
 
-passport.use(new LocalStrategy((username, password, done) => {
-  const user = findUser(username);
-  if (!user || user.password !== password) return done(null, false);
-  done(null, user);
+passport.use(new LocalStrategy(async (username, password, done) => {
+  try {
+    const user = await findUser(username);
+    const ok = user && (await Bun.password.verify(password, user.passwordHash));
+    done(null, ok ? user : false);
+  } catch (err) {
+    done(err);
+  }
 }));
 
 passport.serializeUser((user, done) => done(null, user.id));
@@ -29,10 +33,12 @@ passport.deserializeUser((id, done) => done(null, findUserById(id)));
 
 const app = bunway();
 app.use(bunway.json());
+app.use(session({ secret: process.env.SESSION_SECRET! }));
 app.use(passportInitialize(passport));
+app.use(passportSession(passport));
 
 app.post('/login',
-  passportAuthenticate(passport, 'local', { session: false }),
+  passportAuthenticate(passport, 'local'),
   (req, res) => res.json({ id: req.user?.id })
 );
 
@@ -54,7 +60,6 @@ Add app.use(bunway.passportInitialize(passport)) before your route handlers.
 If you're using session-based (rather than stateless) authentication, mount [`session()`](./session) and `passportSession()` before any route that needs `req.user` restored from a previous login — `passportSession()` reads `req.session.passport.user` and calls `passport.deserializeUser()` to populate `req.user`:
 
 ```ts
-app.use(bunway.cookieParser());
 app.use(session({ secret: process.env.SESSION_SECRET! }));
 app.use(passportInitialize(passport));
 app.use(passportSession(passport));
@@ -64,11 +69,8 @@ The conventional order is: `passportInitialize` → `passportSession` → your r
 
 ## `passportInitialize(passportInstance)`
 
-Adapts the request/response objects so Passport's internals (which expect a Node.js-style `req`/`res`) work against bunWay's `BunRequest`/`BunResponse`. Specifically, it:
+Prepares the request for Passport:
 
-- Proxies `req.headers` so case-insensitive header lookups (`req.headers['content-type']` or `req.headers['Content-Type']`) work the way Passport strategies expect
-- Sets `req.connection`/`req.socket` shims exposing `remoteAddress` and `encrypted`
-- Adds `res.setHeader()`, `res.writeHead()`, and a writable `res.statusCode` to `res`
 - Adds `req.login()` / `req.logIn()` (aliases of each other)
 - Adds `req.logout()` / `req.logOut()` (aliases of each other)
 - Adds `req.isAuthenticated()` and `req.isUnauthenticated()`
@@ -104,6 +106,7 @@ app.post('/login', (req, res, next) => {
 ## `req.login()` / `req.logout()`
 
 ```ts
+// Signatures
 req.login(user: AuthUser, options?: { session?: boolean }): Promise<void>;
 req.login(user: AuthUser, callback: (err?: unknown) => void): Promise<void>;
 req.login(user: AuthUser, options: { session?: boolean }, callback: (err?: unknown) => void): Promise<void>;
@@ -112,12 +115,12 @@ req.logout(options?: { keepSessionInfo?: boolean }): Promise<void>;
 req.logout(callback: (err?: unknown) => void): Promise<void>;
 ```
 
-`req.login()` sets `req.user`/`req.auth` and, unless `{ session: false }` is passed, serializes the user into `req.session.passport.user` via `passport.serializeUser()` and saves the session. `req.logout()` clears `req.user`/`req.auth` and removes `req.session.passport` if present.
+`req.login()` sets `req.user`/`req.auth` and, unless `{ session: false }` is passed, serializes the user into `req.session.passport.user` via `passport.serializeUser()` and saves the session. `req.logout()` clears `req.user`/`req.auth` and removes `req.session.passport` if present. Both give the session a new ID, so an ID that somebody else knew stops working.
 
-Both return a Promise and also accept an optional Node-style `(err?) => void` callback for drop-in compatibility with Express Passport code — call whichever form fits your code.
+Both return a Promise and accept a callback. **Errors reach only the callback**: `await req.login(user)` does not reject when the session cannot be saved. Use the callback where that matters.
 
 ::: warning `keepSessionInfo` is a no-op
-`req.logout()`'s `keepSessionInfo` option is accepted for Express API compatibility but is not read anywhere — session data outside of `req.session.passport` is never specially preserved or cleared based on this flag.
+Other session data, such as a shopping cart, always survives login and logout. Passport itself clears it by default. To remove everything at logout, call `req.session.destroy()`.
 :::
 
 ## `req.isAuthenticated()` / `req.isUnauthenticated()`

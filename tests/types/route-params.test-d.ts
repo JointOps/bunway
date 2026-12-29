@@ -58,8 +58,7 @@ app.post("/u/:id", validate({ params: z.object({ id: z.coerce.number() }), query
 });
 app.post("/rules", validate({ body: { email: { type: "email" } } }), (req) => { req.body satisfies unknown; });
 app.post("/late", (req) => {
-  // @ts-expect-error the body has no type without a schema
-  req.body.email;
+  req.body.email satisfies string; // any without a schema, as in Express
 });
 
 // A router can be mounted under a path with parameters of its own

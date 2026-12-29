@@ -60,7 +60,7 @@ type ParamHandler = (
   name: string
 ) => void;
 
-type Middleware = HandlerArgument<Record<string, string>, unknown, QueryValues> | Router<any> | Middleware[];
+type Middleware = HandlerArgument<Record<string, string>, any, QueryValues> | Router<any> | Middleware[];
 
 const ROUTE_SIGNAL = Symbol("skip route");
 const ROUTER_SIGNAL = Symbol("skip router");

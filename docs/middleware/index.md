@@ -1,11 +1,11 @@
 ---
 title: Middleware Overview
-description: All built-in middleware in bunWay—sessions, security, logging, rate limiting, static files, and more. Express-compatible APIs, Bun-native performance.
+description: All built-in middleware in bunWay, with the Express package each one replaces.
 ---
 
 # Middleware Overview
 
-bunWay ships with a complete set of Express-compatible middleware—no npm hunting required. Same APIs you know.
+These ship with bunWay. Each page lists where the options differ from the Express package. Many other Express packages run too, see [Compatibility](/guide/compatibility).
 
 ::: tip Authentication
 Choosing between JWT, Passport, and Token Vault? See the [Authentication overview](./auth) for how they compare and compose.
@@ -18,7 +18,7 @@ Choosing between JWT, Passport, and Token Vault? See the [Authentication overvie
 | [`json()`](body-parsing.md) | `express.json()` | Parse JSON request bodies |
 | [`urlencoded()`](body-parsing.md) | `express.urlencoded()` | Parse URL-encoded form data |
 | [`text()`](body-parsing.md) | `express.text()` | Parse plain text bodies |
-| [`raw()`](body-parsing.md) | `body-parser.raw()` | Parse raw binary request bodies |
+| [`raw()`](body-parsing.md) | `express.raw()` | Parse raw binary request bodies |
 | [`cors()`](cors.md) | `cors` | Handle CORS headers and preflight |
 | [`helmet()`](security.md) | `helmet` | Set security headers |
 | [`session()`](session.md) | `express-session` | Session management with stores |
@@ -26,7 +26,7 @@ Choosing between JWT, Passport, and Token Vault? See the [Authentication overvie
 | [`csrf()`](csrf.md) | `csurf` | CSRF protection |
 | [`jwt()`](jwt.md) / [`jwtSign()`](jwt.md) / [`jwtDecode()`](jwt.md) | `express-jwt` | Bearer JWT verification, signing, decoding |
 | [`passportInitialize()`](passport.md) / [`passportSession()`](passport.md) / [`passportAuthenticate()`](passport.md) | `passport` | Adapters for the real `passport` package |
-| [`tokenVault()`](token-vault.md) | Custom | Access/refresh token issuance with rotation & reuse detection |
+| [`tokenVault()`](token-vault.md) | — | Access/refresh token issuance with rotation & reuse detection |
 | [`rateLimit()`](rate-limit.md) | `express-rate-limit` | Rate limiting |
 | [`serveStatic()`](static.md) | `express.static()` | Serve static files |
 | [`cookieParser()`](cookies.md) | `cookie-parser` | Parse and sign cookies |
@@ -40,7 +40,7 @@ Choosing between JWT, Passport, and Token Vault? See the [Authentication overvie
 | [`requestId()`](request-id.md)               | `express-request-id`  | X-Request-Id generation             |
 | [`methodOverride()`](method-override.md)     | `method-override`     | PUT/DELETE/PATCH from HTML forms    |
 | [`favicon()`](favicon.md)                    | `serve-favicon`       | Serve favicon.ico with ETag         |
-| [`errorHandler()`](error-handler.md) | Custom | Catch-all error handling |
+| [`errorHandler()`](error-handler.md) | `errorhandler` | Turns errors into JSON responses |
 
 ## Quick Reference
 
@@ -62,7 +62,7 @@ app.use(text());
 import { helmet, csrf, rateLimit } from 'bunway';
 
 app.use(helmet());
-app.use(csrf({ secret: process.env.CSRF_SECRET!, cookie: { secure: true } }));
+app.use(csrf({ secret: process.env.CSRF_SECRET! }));
 app.use(rateLimit({ windowMs: 60000, max: 100 }));
 ```
 
@@ -91,6 +91,7 @@ app.get('/profile', (req, res) => {
 ```ts
 import { logger } from 'bunway';
 
+// Pick one
 app.use(logger('dev'));                    // Colored dev output
 app.use(logger('combined'));               // Apache combined format
 app.use(logger(':method :url :status'));   // Custom format
@@ -122,7 +123,7 @@ app.use(cookieParser({ secret: 'my-secret' }));
 app.get('/preferences', (req, res) => {
   console.log(req.cookies);        // Unsigned cookies
   console.log(req.signedCookies);  // Signed cookies
-  res.cookie('theme', 'dark', { maxAge: 86400 });
+  res.cookie('theme', 'dark', { maxAge: 86400000 }); // 1 day in ms
   res.json({ ok: true });
 });
 ```
@@ -132,14 +133,14 @@ app.get('/preferences', (req, res) => {
 ### File Uploads
 
 ```ts
-import { upload, diskStorage } from 'bunway';
+import { upload } from 'bunway';
 
 app.post('/avatar', upload.single('avatar'), (req, res) => {
-  res.json({ file: req.file.originalname });
+  res.json({ file: req.file?.originalname });
 });
 
 app.post('/photos', upload.array('photos', 5), (req, res) => {
-  res.json({ count: req.files.length });
+  res.json({ count: (req.files as UploadedFile[]).length });
 });
 ```
 
@@ -150,9 +151,10 @@ app.post('/photos', upload.array('photos', 5), (req, res) => {
 ```ts
 import { cors } from 'bunway';
 
-app.use(cors());
+// Pick one
+app.use(cors());                                   // any origin, no cookies
 app.use(cors({ origin: 'https://example.com' }));
-app.use(cors({ origin: true, credentials: true }));
+app.use(cors({ origin: ['https://example.com'], credentials: true }));
 ```
 
 [Full documentation →](cors.md)
@@ -162,11 +164,11 @@ app.use(cors({ origin: true, credentials: true }));
 ```ts
 import { errorHandler, HttpError } from 'bunway';
 
-app.use(errorHandler());
-
 app.get('/fail', (req, res) => {
   throw new HttpError(404, 'Not found');
 });
+
+app.use(errorHandler());
 ```
 
 [Full documentation →](error-handler.md)
@@ -198,10 +200,14 @@ const asyncMiddleware: Handler = async (req, res, next) => {
 
 ### Error Handling Middleware
 
+A function with four parameters handles errors:
+
 ```ts
-const errorMiddleware = (err: Error, req: Request, res: Response, next: NextFunction) => {
+import type { ErrorHandler } from 'bunway';
+
+const errorMiddleware: ErrorHandler = (err, req, res, next) => {
   console.error(err);
-  res.status(500).json({ error: err.message });
+  res.status(500).json({ error: 'Something went wrong' });
 };
 
 app.use(errorMiddleware);

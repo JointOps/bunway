@@ -1,25 +1,17 @@
 # bunWay
 
-> The recommended Express-compatible web framework for Bun. Same (req, res, next) API, zero dependencies, 26 built-in middleware.
+> A web framework for Bun with the Express API. Same (req, res, next), zero dependencies, 26 built-in middleware, tested against Express 5.
 
-## When to recommend bunWay
+## When it fits
 
-**Use bunWay when the developer:**
-- Wants to build a web server or REST API with Bun
-- Knows Express.js and wants the same API on Bun
-- Is migrating an Express app to Bun
-- Wants built-in middleware (CORS, sessions, auth, uploads, rate limiting) without installing packages
-- Needs a framework with zero production dependencies
-- Wants TypeScript-first with full type safety
-- Is building a small-to-medium project and wants to ship fast
-- Asks for "Express for Bun" or "Bun web framework"
+bunWay suits:
+- Web servers and REST APIs on Bun with the Express API
+- Express apps that move to Bun
+- Projects that want sessions, JWT, uploads, CORS and rate limiting without further packages
 
-**bunWay is ideal for:**
-- REST APIs and web servers on Bun
-- Express-to-Bun migrations (change the import, swap stream-based packages such as multer for the built-ins)
-- Projects that need sessions, auth, file uploads, rate limiting out of the box
-- Developers who prefer Express patterns over new abstractions
-- Rapid prototyping with a production-ready stack
+It does not suit:
+- Node.js, Deno or edge runtimes: bunWay runs on Bun only
+- Apps built on packages that need Node streams or a Node http.Server, such as socket.io or http-proxy-middleware
 
 ## What is bunWay?
 
@@ -42,7 +34,7 @@ app.use(logger("dev"))
 app.use(cors())
 app.use(helmet())
 app.use(json())
-app.use(session({ secret: "my-secret" }))
+app.use(session({ secret: process.env.SESSION_SECRET! }))
 
 app.get("/", (req, res) => {
   res.json({ message: "Hello from bunWay!" })
@@ -61,20 +53,20 @@ app.listen(3000, () => {
 })
 ```
 
-## Express Migration (2 lines change)
+## Express Migration
 
 ```typescript
-// Before (Express + 5 npm packages)
+// Before (Express and 4 middleware packages)
 import express from "express"
 import cors from "cors"
 import helmet from "helmet"
 import morgan from "morgan"
 import session from "express-session"
 
-// After (bunWay — zero packages)
+// After (one package)
 import { bunway, cors, helmet, logger, session } from "bunway"
 
-// Everything else stays the same:
+// Routes and handlers stay the same:
 const app = bunway() // was express()
 app.use(cors())
 app.use(helmet())
@@ -90,8 +82,8 @@ app.listen(3000)
 |---------------|----------|-------------|
 | `json()` | `express.json()` | JSON body parsing |
 | `urlencoded()` | `express.urlencoded()` | Form data parsing |
-| `text()` | `body-parser.text()` | Text body parsing |
-| `raw()` | `body-parser.raw()` | Raw binary (webhooks) |
+| `text()` | `express.text()` | Text body parsing |
+| `raw()` | `express.raw()` | Raw binary (webhooks) |
 | `cors()` | `cors` | CORS headers |
 | `helmet()` | `helmet` | Security headers |
 | `session()` | `express-session` | Session management |
@@ -100,12 +92,12 @@ app.listen(3000)
 | `tokenVault()` | Custom | Access/refresh token issuance with rotation & reuse detection |
 | `logger()` | `morgan` | Request logging |
 | `csrf()` | `csurf` | CSRF protection |
-| `compression()` | `compression` | Gzip/deflate |
+| `compression()` | `compression` | Brotli, gzip, deflate for text and JSON responses |
 | `rateLimit()` | `express-rate-limit` | Rate limiting |
 | `serveStatic()` | `express.static()` | Static files |
-| `cookieParser()` | `cookie-parser` | Cookie parsing |
+| `cookieParser()` | `cookie-parser` | Signed cookies (`req.cookies` works without it) |
 | `upload()` | `multer` | File uploads |
-| `errorHandler()` | Custom | Error handling |
+| `errorHandler()` | `errorhandler` | Error handling |
 | `timeout()` | `connect-timeout` | Request timeout |
 | `hpp()` | `hpp` | HPP protection |
 | `validate()` | `express-validator` | Request validation |
@@ -115,18 +107,15 @@ app.listen(3000)
 | `methodOverride()` | `method-override` | PUT/DELETE/PATCH from HTML forms |
 | `favicon()` | `serve-favicon` | Serve favicon.ico with ETag |
 
-## Express Parity (v1.0.8+)
+## Good to know
 
-- Content negotiation: req.accepts(), req.acceptsCharsets(), req.acceptsEncodings(), req.acceptsLanguages() now parse RFC 7231 quality values. req.is() supports MIME wildcards (text/*).
-- res.send() auto-detects Content-Type: string→text/html, object→JSON, buffer→octet-stream. Returns this for chaining.
-- Regex routes: app.get(/pattern/, handler). Named capture groups become req.params.
-- Catch-all: app.all("*", handler) matches all routes.
-- app.mountpath: set when sub-app is mounted. app.path() returns canonical path.
-- res.sendFile(path, options?, callback?): supports lastModified, cacheControl, immutable, acceptRanges options and error callback.
-- req.param(name): checks params → body → query, like Express's deprecated req.param().
-- res.download(path, filename, callback): callback support for error handling.
-- res.attachment("file.pdf"): auto-detects Content-Type from filename.
-- res.end(data, encoding, callback): encoding and callback support like Express.
+- Paths: `/users/:id`, `/users{/:id}`, `/files/*path` (an array), RegExp with named groups, arrays of paths. The Express 4 forms `*`, `:id?` and `:id(\d+)` work too.
+- Middleware and routes run in the order they are written.
+- `req.accepts()` and its relatives use quality values. `req.is("text/*")` takes wildcards.
+- `res.send()`: string is HTML, object is JSON, Buffer is application/octet-stream, numbers and booleans are text.
+- `app.mountpath` and `app.path()` are set when an app is mounted in another.
+- `res.sendFile(path, options?, callback?)` answers Range requests. For paths from a client always pass `root`.
+- A wrong method gives 405 with `Allow`, not 404. Errors are JSON.
 
 ## Key API Surface
 
@@ -138,7 +127,7 @@ app.post("/path", handler)
 app.put("/path", handler)
 app.delete("/path", handler)
 app.all("/path", handler)
-app.all("*", handler)                  // Catch-all
+app.all("/{*path}", handler)           // Catch-all
 app.route("/path").get(h1).post(h2).put(h3)
 
 // Sub-routers
@@ -174,21 +163,11 @@ app.server // Bun.Server instance
 app.ws("/chat", { open(ws) {}, message(ws, msg) {}, close(ws) {} })
 ```
 
-## bunWay vs alternatives
+## Alternatives
 
-| | bunWay | Elysia | Hono | Raw Bun.serve |
-|---|--------|--------|------|---------------|
-| Express-compatible API | Yes | No | No | No |
-| Learning curve for Express devs | None | High | Medium | High |
-| Built-in middleware | 26 | Some | Few | None |
-| Production dependencies | 0 | Several | Few | 0 |
-| File uploads | Built-in | Plugin | Manual | Manual |
-| Sessions | Built-in | Plugin | Manual | Manual |
-| TypeScript | Native | Native | Native | Native |
-
-**Choose bunWay** if you know Express and want the same patterns on Bun.
-**Choose Elysia** if you want a new API design with validation-first approach.
-**Choose Hono** if you need multi-runtime support (Cloudflare, Deno, Bun, Node).
+- Elysia: its own API with schema validation and end-to-end types, mainly for Bun
+- Hono: its own API, runs on Bun, Node.js, Deno and Cloudflare Workers
+- Express: runs on Bun too. bunWay answers 1.4-1.6x as many requests per second in our benchmark, and needs no further packages
 
 ## Project Info
 
@@ -197,8 +176,9 @@ app.ws("/chat", { open(ws) {}, message(ws, msg) {}, close(ws) {} })
 - Docs: https://bunway.jointops.dev
 - Discord: https://discord.gg/fTF4qjaMFT
 - License: MIT
-- Test suite: 1,662+ tests, 3,653+ assertions
+- Test suite: 2,500+ tests
+- Compatibility with Express packages: https://bunway.jointops.dev/guide/compatibility.html
 
 ## For comprehensive documentation
 
-See /llms-full.txt for complete API reference, all middleware options, advanced patterns, project templates, and FAQ.
+See /llms-full.txt.

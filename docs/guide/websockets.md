@@ -5,7 +5,7 @@ description: Real-time communication with WebSockets in bunWay, built on Bun's n
 
 # WebSockets
 
-bunWay provides native WebSocket support built directly on Bun's WebSocket primitives. Define WebSocket routes alongside HTTP routes with the same familiar API.
+`app.ws()` adds WebSocket routes next to your HTTP routes. They use Bun's own WebSocket server.
 
 ## Quick Start
 
@@ -61,7 +61,7 @@ interface WebSocketHandlers {
 
 ## Route Parameters
 
-WebSocket routes support the same parameter syntax as HTTP routes:
+Parameters work as in HTTP routes:
 
 ```ts
 app.ws('/room/:roomId', {
@@ -108,6 +108,18 @@ app.ws('/protected', authMiddleware, {
 app.listen(3000);
 ```
 
+Middleware registered with `app.use()` before the route runs too, including middleware with a path and that of routers and groups.
+
+| What the middleware does | The client gets |
+|---|---|
+| calls `next()` | the connection |
+| answers, such as `res.status(401)` | that answer |
+| throws, or calls `next(err)` | `403 Upgrade rejected`, whatever the error's status |
+
+A path without a WebSocket route gives `404`. A session created during the upgrade cannot set its cookie, so log in over HTTP first.
+
+Browsers send cookies with cross-site WebSocket requests, and CORS does not apply to them. If you authenticate with cookies, compare `req.get("origin")` with your own site in the middleware.
+
 ## WebSocket Data
 
 Each WebSocket connection has associated data accessible via `ws.data`:
@@ -135,7 +147,7 @@ app.ws('/user', {
 
 ## BunWebSocket API
 
-`BunWebSocket` wraps Bun's `ServerWebSocket` with your route data:
+`BunWebSocket` is Bun's `ServerWebSocket` with `ws.data` typed:
 
 ```ts
 // Send a message
@@ -153,74 +165,53 @@ if (ws.readyState === 1) {
   ws.send('Ready!');
 }
 
-// Get buffered amount
-console.log(ws.bufferedAmount);
+// Bytes waiting to be sent
+console.log(ws.getBufferedAmount());
+
+// Publish and subscribe
+ws.subscribe('news');
+ws.publish('news', 'Hello');        // everyone subscribed, except this socket
+app.server?.publish('news', 'Hello'); // everyone subscribed
+ws.unsubscribe('news');
 ```
+
+All methods are in the [Bun documentation](https://bun.sh/docs/api/websockets).
 
 ## Examples
 
 ### Chat Room
 
 ```ts
-const rooms = new Map<string, Set<BunWebSocket>>();
-
 app.ws('/chat/:room', {
   open(ws) {
-    const room = ws.data.params.room;
-
-    if (!rooms.has(room)) {
-      rooms.set(room, new Set());
-    }
-    rooms.get(room)!.add(ws);
-
-    // Notify others
-    broadcast(room, `User joined`, ws);
+    const room = ws.data.params.room!;
+    ws.subscribe(room);
+    ws.publish(room, 'User joined'); // to the others
   },
 
   message(ws, message) {
-    const room = ws.data.params.room;
-    broadcast(room, message.toString(), ws);
+    ws.publish(ws.data.params.room!, message);
   },
 
   close(ws) {
-    const room = ws.data.params.room;
-    rooms.get(room)?.delete(ws);
-    broadcast(room, `User left`);
+    app.server?.publish(ws.data.params.room!, 'User left');
   }
 });
-
-function broadcast(room: string, message: string, exclude?: BunWebSocket) {
-  for (const client of rooms.get(room) || []) {
-    if (client !== exclude) {
-      client.send(message);
-    }
-  }
-}
 ```
 
 ### Real-time Notifications
 
 ```ts
-const userConnections = new Map<string, BunWebSocket>();
-
+// authMiddleware has checked that session.userId is set
 app.ws('/notifications', authMiddleware, {
   open(ws) {
-    const userId = ws.data.req.session.userId;
-    userConnections.set(userId, ws);
-  },
-
-  close(ws) {
-    const userId = ws.data.req.session.userId;
-    userConnections.delete(userId);
+    ws.subscribe(`user:${ws.data.req.session.userId}`);
   }
 });
 
-// Send notification from anywhere
+// Reaches every open tab of the user
 function notifyUser(userId: string, notification: object) {
-  const ws = userConnections.get(userId);
-  if (ws) {
-    ws.send(JSON.stringify(notification));
-  }
+  app.server?.publish(`user:${userId}`, JSON.stringify(notification));
 }
 
 // Use in HTTP routes
@@ -236,33 +227,17 @@ app.post('/api/order', async (req, res) => {
 
 ### Heartbeat / Keep-alive
 
+Bun sends ping frames itself and closes a socket after 120 seconds without traffic, so you need no code for this. If something between you and the client needs messages it can see, send your own:
+
 ```ts
+const timers = new WeakMap<BunWebSocket, Timer>();
+
 app.ws('/stream', {
   open(ws) {
-    // Send ping every 30 seconds
-    const interval = setInterval(() => {
-      if (ws.readyState === 1) {
-        ws.send(JSON.stringify({ type: 'ping' }));
-      } else {
-        clearInterval(interval);
-      }
-    }, 30000);
-
-    // Store interval for cleanup
-    (ws as any).pingInterval = interval;
+    timers.set(ws, setInterval(() => ws.send('ping'), 30_000));
   },
-
-  message(ws, message) {
-    const data = JSON.parse(message.toString());
-    if (data.type === 'pong') {
-      // Client is alive
-      return;
-    }
-    // Handle other messages
-  },
-
   close(ws) {
-    clearInterval((ws as any).pingInterval);
+    clearInterval(timers.get(ws));
   }
 });
 ```
@@ -289,7 +264,6 @@ app.get('/', (req, res) => res.text('Hello'));
 app.ws('/chat', { message(ws, m) { ws.send(m); } });
 
 app.printRoutes();
-// Output:
 // GET     /
 // WS      /chat
 ```

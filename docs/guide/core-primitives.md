@@ -5,7 +5,7 @@ description: Explore bunWay's BunRequest and BunResponse helpers to understand h
 
 # Request & Response Primitives
 
-bunway decorates Bun's Fetch primitives with Express-compatible helpers. Understanding these building blocks makes it easier to compose middleware and handlers.
+`req` and `res` have the Express API on top of Bun's `Request` and `Response`.
 
 ## Handler Signature
 
@@ -24,24 +24,19 @@ app.use((req, res, next) => {
 | `res`    | `BunResponse`  | Express-like response with json(), send(), etc |
 | `next`   | `NextFunction` | Call to continue the middleware chain          |
 
-::: tip Coming from Express?
-The signature is the one from Express: `(req, res, next)`.
-:::
-
 ## BunRequest
 
 `BunRequest` wraps Bun's native `Request` with Express-style helpers:
 
 ```ts
-app.get("/users/:id", async (req, res) => {
-  const id = req.param("id"); // or req.params.id
-  const status = req.query.get("status");
-  const body = req.body; // auto-parsed
+app.use(json()); // fills req.body
 
-  // Store data for downstream middleware
-  req.locals.user = { id, status };
+app.post("/users/:id", (req, res) => {
+  const id = req.params.id;
+  const status = req.query.status; // or req.query.get("status")
+  const body = req.body;
 
-  return res.json({ id, status, body });
+  res.json({ id, status, body });
 });
 ```
 
@@ -49,15 +44,25 @@ app.get("/users/:id", async (req, res) => {
 
 | Property       | Type                     | Description                           |
 | -------------- | ------------------------ | ------------------------------------- |
-| `params`       | `Record<string, string>` | Route parameters (`:id`, `:slug`)     |
-| `query`        | `URLSearchParams & Record<string, string \| string[]>` | Query string (`?foo=bar`) — supports both `req.query.get('foo')` and `req.query.foo` |
-| `body`         | `unknown`                | Parsed request body                   |
-| `locals`       | `Record<string, any>`    | Per-request storage for middleware    |
-| `path`         | `string`                 | URL pathname                          |
+| `params`       | from the path            | Route parameters: `/users/:id` gives `{ id: string }` |
+| `query`        | object                   | Query parameters: `req.query.foo`, or `get()`, `getAll()` and `has()`. A repeated parameter is an array |
+| `body`         | `unknown`                | Set by a body parser, otherwise `undefined`. `validate()` gives it a type |
+| `locals`       | `Record<string, unknown>` | Per-request storage for middleware (bunWay only) |
+| `path`         | `string`                 | URL pathname; relative to the mount path inside a router |
+| `url` / `originalUrl` / `baseUrl` | `string` | Path and query seen by this router / as requested / the mount path |
 | `method`       | `string`                 | HTTP method                           |
-| `headers`      | `Headers`                | Request headers                       |
-| `cookies`      | `Record<string, string>` | Parsed cookies (with `cookieParser()`) |
-| `signedCookies`| `Record<string, string \| false>` | Verified signed cookies (`false` if a cookie was tampered with) |
+| `headers`      | object                   | Request headers: `req.headers.host`, or `req.headers.get("host")` |
+| `cookies`      | `Record<string, string>` | Cookies, also without `cookieParser()` |
+| `signedCookies`| `Record<string, string \| false>` | Signed cookies, checked by `cookieParser(secret)`; `false` if the signature is wrong |
+| `ip` / `ips`   | `string` / `string[]`    | Client address, and the proxy chain, according to `trust proxy` |
+| `hostname` / `protocol` / `secure` | | Read `X-Forwarded-Host` and `X-Forwarded-Proto` when the proxy is trusted |
+| `subdomains` / `xhr` | `string[]` / `boolean` | As in Express |
+| `fresh` / `stale` | `boolean`             | Whether the client's cached copy is valid |
+| `route`        | `{ path, method }`       | The matched route |
+| `id`           | `string`                 | Set by `requestId()` |
+| `file` / `files` | `UploadedFile` / list  | Set by `upload` |
+| `user` / `auth` | `AuthUser`              | Set by `jwt()` or Passport |
+| `timedout`     | `boolean`                | Set by `timeout()` |
 | `session`      | `Session`                | Session data (with `session()`)       |
 | `original`     | `Request`                | Original Bun Request object           |
 
@@ -65,8 +70,17 @@ app.get("/users/:id", async (req, res) => {
 
 ```ts
 // Parameter access
-req.param("id"); // Get route parameter
+req.param("id"); // params, then body, then query
 req.get("Content-Type"); // Get header value
+req.header("Content-Type"); // the same
+
+// Content negotiation
+req.accepts("json", "html"); // best match, or false
+req.acceptsEncodings("br", "gzip");
+req.acceptsLanguages("en", "fr");
+req.acceptsCharsets("utf-8");
+req.is("json"); // type of the request body
+req.range(1000); // parsed Range header
 
 // Body parsing
 req.isBodyParsed();                // Check if already parsed by middleware
@@ -80,7 +94,7 @@ await req.rawText();               // Get raw body as string
 ```
 
 ::: tip Locals
-Use `req.locals` as a per-request scratchpad. It's the standard Express pattern for sharing data between middleware:
+Use `req.locals` to pass data from middleware to handlers. Express has only `res.locals`, which also works here and is what templates see. The two are separate objects.
 
 ```ts
 // Auth middleware
@@ -99,14 +113,14 @@ app.get("/profile", (req, res) => {
 
 ## BunResponse
 
-`BunResponse` provides Express-style response methods:
+`BunResponse` has the response methods of Express:
 
 ```ts
 app.post("/sessions", async (req, res) => {
   const session = await createSession(req);
-  return res
+  res
     .status(201)
-    .header("Set-Cookie", `session=${session.id}; HttpOnly; Path=/`)
+    .cookie("session", session.id, { httpOnly: true })
     .json({ id: session.id });
 });
 ```
@@ -118,14 +132,28 @@ app.post("/sessions", async (req, res) => {
 | `status(code)`      | Set status code (chainable)                      |
 | `header(name, val)` | Set response header (chainable)                  |
 | `json(data)`        | Send JSON response                               |
-| `text(string)`      | Send text response                               |
-| `send(body)`        | Send response (auto-detects type)                |
-| `html(string)`      | Send HTML response                               |
-| `redirect(url)`     | Redirect (302 by default)                        |
-| `cookie(n, v, opt)` | Set a cookie                                     |
-| `clearCookie(name)` | Clear a cookie                                   |
+| `send(body)`        | String as HTML, object as JSON, buffer as binary, unless a type is set |
+| `text(string)`      | Send plain text (bunWay only)                    |
+| `html(string)`      | Send HTML (bunWay only)                          |
+| `redirect([status], url)` | Redirect (302 by default)                  |
+| `cookie(n, v, opt)` | Set a cookie (chainable)                         |
+| `clearCookie(name, opt)` | Clear a cookie (chainable)                  |
+| `set()`, `get()`, `append()`, `removeHeader()` | Response headers      |
+| `type(t)`, `vary(f)`, `location(u)`, `links(l)`, `attachment(f)` | Set one header, as in Express (chainable) |
+| `sendStatus(code)`  | Send the status and its standard text            |
+| `sendFile(path, opt, cb)` / `download(path, name, cb)` | Send a file |
+| `format({ json, html })` | Choose by the `Accept` header               |
+| `jsonp(data)`       | JSONP                                            |
+| `render(view, data)` | Render a template, after `app.engine()`         |
+| `write(chunk)` / `end(chunk)` | Stream                                 |
+| `flushHeaders()`    | Send headers before the body                     |
+| `on("finish", fn)` / `on("close", fn)` | The response is complete / complete or aborted |
+
+`headersSent`, `statusCode`, `locals`, `req` and `app` are properties.
 
 ### Status helpers
+
+These are bunWay only. `ok()` and `created()` send their argument as JSON, the errors `{ "error": message }`:
 
 ```ts
 res.ok({ data: "success" }); // 200
@@ -137,13 +165,13 @@ res.forbidden(); // 403
 res.notFound(); // 404
 ```
 
-::: tip Response builders
-BunResponse methods return native Fetch `Response` objects, so you can pass them directly to Bun APIs without serialization.
+::: tip Return value
+`res` methods do not return a `Response`: they return `res` for chaining, or nothing. The framework builds the `Response` at the end.
 :::
 
 ## Returning native Responses
 
-Prefer the Fetch API? Return a `Response` directly and bunway will still merge middleware headers:
+Return a `Response` and headers set by middleware are added to it:
 
 ```ts
 app.get("/raw", () => new Response("raw", { status: 200 }));
@@ -179,7 +207,7 @@ app.listen(3000);
 
 ## Custom Logger
 
-bunWay supports plugging in your own logger (Pino, Winston, or any implementation):
+Set your own logger (Pino, Winston, or any object with these methods). `errorHandler()` and `logger()` write to it with `useAppLogger: true`; framework errors and store failures always do:
 
 ```ts
 import { bunway, errorHandler } from 'bunway';
@@ -198,7 +226,7 @@ const app = bunway();
 // Set via app settings
 app.set('logger', customLogger);
 
-// Use with error handler
+// Register after the routes
 app.use(errorHandler({ useAppLogger: true }));
 ```
 
@@ -240,7 +268,7 @@ logger.info('Application started', { port: 3000 });
 
 ## TypeScript Support
 
-bunway exports all types for full TypeScript support:
+The types are exported:
 
 ```ts
 import type {
@@ -263,6 +291,15 @@ const authMiddleware: Handler = (req, res, next) => {
 };
 ```
 
+`req.params` gets its type from the path, and [`validate()`](/middleware/validation) gives one to `req.body` and `req.query`. To type `req.user` and `req.session`, extend the interfaces:
+
+```ts
+declare module "bunway" {
+  interface AuthUser { id: string; role: "admin" | "user" }
+  interface SessionData { userId?: string }
+}
+```
+
 ## Next steps
 
-With the primitives in mind, learn how routing works in bunway by reading the [Router](router.md) guide, then explore the built-in [Middleware](/middleware/index).
+Continue with the [Router](router.md) and the built-in [Middleware](/middleware/index).

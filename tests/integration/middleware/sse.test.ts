@@ -77,4 +77,21 @@ describe("Integration: sse middleware", () => {
     const response = await app.handle(new Request("http://localhost/events"));
     expect(response.status).toBe(200);
   });
+
+  it("keeps a quiet stream open past the server's idleTimeout", async () => {
+    const app = bunway();
+    app.get("/events", sse({ heartbeatInterval: 0 }), (_req, res) => {
+      setTimeout(() => {
+        res.sendEvent("late", 1);
+        res.end();
+      }, 5000);
+    });
+    const server = app.listen({ port: 0, idleTimeout: 1 });
+    try {
+      const body = await (await fetch(`http://localhost:${server.port}/events`)).text();
+      expect(body).toContain("event: late");
+    } finally {
+      server.stop(true);
+    }
+  }, 10_000);
 });

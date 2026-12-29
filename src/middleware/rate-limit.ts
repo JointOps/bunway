@@ -1,4 +1,5 @@
 import type { Handler } from "../types";
+import type { BunRequest } from "../core/request";
 
 /** Where hits are counted. Share one between several servers to share the limit. */
 export interface RateLimitStore {
@@ -15,9 +16,9 @@ export interface RateLimitOptions {
   message?: string | object;
   statusCode?: number;
   headers?: boolean;
-  keyGenerator?: (req: { ip: string; path: string; method: string }) => string;
-  skip?: (req: { ip: string; path: string; method: string }) => boolean;
-  onLimitReached?: (req: { ip: string; path: string; method: string }) => void;
+  keyGenerator?: (req: BunRequest) => string;
+  skip?: (req: BunRequest) => boolean;
+  onLimitReached?: (req: BunRequest) => void;
 }
 
 interface RateLimitEntry {

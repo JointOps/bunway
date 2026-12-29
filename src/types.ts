@@ -6,7 +6,7 @@ import type { BunResponse } from "./core/response";
 export type NextFunction = (err?: unknown) => void;
 
 /** A route or middleware function. The type arguments describe `req.params`, `req.body` and `req.query`. */
-export type Handler<P = Record<string, string>, B = unknown, Q = QueryValues> = (
+export type Handler<P = Record<string, string>, B = any, Q = QueryValues> = (
   req: BunRequest<P, B, Q>,
   res: BunResponse,
   next: NextFunction
@@ -37,15 +37,15 @@ export interface RouteMethod<Self, Inherited = Record<string, string>> {
   <const P extends RoutePath, V extends Validated>(
     path: P,
     validator: ValidatingHandler<V>,
-    ...handlers: HandlerArgument<Get<V, "params", ParamsOf<P, Inherited>>, Get<V, "body", unknown>, Get<V, "query", QueryValues>>[]
+    ...handlers: HandlerArgument<Get<V, "params", ParamsOf<P, Inherited>>, Get<V, "body", any>, Get<V, "query", QueryValues>>[]
   ): Self;
-  <const P extends RoutePath>(path: P, ...handlers: HandlerArgument<ParamsOf<P, Inherited>, unknown, QueryValues>[]): Self;
+  <const P extends RoutePath>(path: P, ...handlers: HandlerArgument<ParamsOf<P, Inherited>, any, QueryValues>[]): Self;
   (path: RoutePath, ...handlers: HandlerArgument[]): Self;
 }
 
 /** The same for `app.route(path).get()`, where the path is already given. */
 export interface RouteHandlers<P, Self> {
-  (...handlers: HandlerArgument<P, unknown, QueryValues>[]): Self;
+  (...handlers: HandlerArgument<P, any, QueryValues>[]): Self;
   (...handlers: HandlerArgument[]): Self;
 }
 

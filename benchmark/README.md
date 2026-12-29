@@ -1,8 +1,6 @@
 # bunWay Benchmark Suite
 
-Professional, fair, and reproducible benchmarks for comparing web framework performance.
-
-> **Why benchmark?** bunWay gives you Express-compatible APIs on Bun. These benchmarks show how much faster your familiar Express-style code runs on Bun compared to Node.js.
+Compares bunWay with other frameworks on your machine. The numbers are requests per second for tiny handlers: an app that waits for a database will see much less difference.
 
 ## Quick Start
 
@@ -11,8 +9,8 @@ Professional, fair, and reproducible benchmarks for comparing web framework perf
 brew install oha
 
 # Run benchmarks
-bun run benchmark:quick    # ~3 minutes
-bun run benchmark          # ~20 minutes (full suite)
+bun run benchmark:quick    # 10 s per run, 2 runs
+bun run benchmark          # 30 s per run, 3 runs, takes over an hour
 ```
 
 Results are saved to `benchmark/results/FAIR_COMPARISON.md`.
@@ -21,23 +19,23 @@ Results are saved to `benchmark/results/FAIR_COMPARISON.md`.
 
 ## Methodology
 
-This benchmark suite follows **TechEmpower-style methodology** for fair and accurate results:
+How it measures:
 
 | Aspect | Configuration | Why It Matters |
 |--------|---------------|----------------|
 | **No Global Middleware** | `/json` and `/plaintext` have zero middleware | Global middleware unfairly handicaps frameworks |
 | **External Tool** | Uses `oha` (Rust) | Avoids client-side bottlenecks at high RPS |
 | **Warmup Period** | 3-5 seconds, discarded | Cold code performs differently than warm code |
-| **Multiple Runs** | 2-3 independent runs | Single runs are statistically invalid |
+| **Multiple Runs** | 2-3 independent runs | A single run may be an outlier |
 | **CV% Validation** | Coefficient of Variation < 10% | Identifies noisy/unreliable results |
-| **Runtime Separation** | Bun vs Node.js shown separately | Runtime differences dominate framework differences |
+| **Runtime Separation** | Bun vs Node.js shown separately | The runtime matters as much as the framework |
 
 ---
 
 ## Prerequisites
 
 ### Required
-- [Bun](https://bun.sh) v1.0+
+- [Bun](https://bun.sh)
 - [Node.js](https://nodejs.org) v20+ (for Express/Fastify benchmarks)
 
 ### Benchmark Tool (Choose One)
@@ -73,7 +71,7 @@ If no external tool is installed, the benchmark falls back to an internal implem
 
 ## Running Benchmarks
 
-### Quick Benchmark (~3 minutes)
+### Quick Benchmark
 
 ```bash
 bun run benchmark:quick
@@ -83,7 +81,7 @@ bun run benchmark:quick
 - 2 independent runs
 - 3 second warmup
 
-### Full Benchmark (~20 minutes)
+### Full Benchmark
 
 ```bash
 bun run benchmark
@@ -96,6 +94,9 @@ bun run benchmark
 ### Options
 
 ```bash
+# Only some frameworks: bunway, hono, elysia, express-bun, express, fastify
+bun benchmark/fair-bench.ts --quick --only=bunway,express-bun
+
 # Force a specific tool
 bun benchmark/fair-bench.ts --tool=oha
 bun benchmark/fair-bench.ts --tool=wrk
@@ -109,6 +110,8 @@ bun benchmark/fair-bench.ts --install
 ## Understanding Results
 
 ### Sample Output
+
+May 2026, bunWay 1.1.0, before the changes of 1.2.0:
 
 ```
 BUN FRAMEWORKS (darwin arm64, Bun 1.3.10, oha, c=100, 30s×3):
@@ -148,15 +151,29 @@ benchmark/results/
 ### Bun Frameworks
 | Framework | Description |
 |-----------|-------------|
-| **bunWay** | Express-style routing for Bun |
-| **Hono** | Ultrafast web framework |
-| **Elysia** | TypeScript-first framework |
+| **bunWay** | Express API on Bun |
+| **Hono** | Runs on several runtimes |
+| **Elysia** | Mainly for Bun |
+| **Express on Bun** | The same Express server file as on Node.js |
 
 ### Node.js Frameworks
 | Framework | Description |
 |-----------|-------------|
-| **Fastify** | Fast and low overhead |
-| **Express** | Minimalist web framework |
+| **Fastify** | |
+| **Express** | |
+
+---
+
+## bunWay 1.2.0 and Express on Bun
+
+Median requests per second of five runs of 5 seconds, taken in turns (`wrk -t2 -c100`, Bun 1.4.5, 4-core Linux VM, 29 December 2026):
+
+| Endpoint | bunWay | Express 5 | |
+|----------|--------|-----------|---|
+| `/json` | 63,093 | 40,620 | 1.55× |
+| `/params/:id` | 58,254 | 41,646 | 1.40× |
+| `/route50/:id` | 50,080 | 35,153 | 1.42× |
+| `/mw10` | 54,871 | 38,515 | 1.42× |
 
 ---
 
@@ -168,11 +185,14 @@ Each framework implements identical endpoints:
 |----------|-------------|------------|
 | `GET /json` | JSON serialization | **None** |
 | `GET /plaintext` | Plain text response | **None** |
-| `GET /route50/:id` | Dynamic routing | **None** |
-| `GET /middleware` | Middleware chain (10 layers) | Yes |
+| `GET /params/:id`, `/params/:a/:b/:c` | Route parameters | None |
+| `GET /route50/:id` | One of 100 routes | None |
+| `GET /mw5`, `/mw10` | 5 or 10 middleware | Yes |
 | `POST /body` | JSON body parsing | Body parser only |
-| `GET /db/:delay` | Simulated DB latency | None |
-| `GET /health` | Health check | None |
+| `GET /db` | Simulated database wait | None |
+| `GET /nonexistent` | 404 | None |
+
+The quick benchmark uses `/json`, `/plaintext`, `/params/:id` and `/route50/:id`.
 
 ---
 
@@ -312,9 +332,6 @@ cargo install oha       # Linux/Windows with Rust
 - Ensure you're using an external tool (oha/wrk)
 - Check `Tool: internal` in output means fallback is being used
 - Run `bun benchmark/fair-bench.ts --install` for setup instructions
-
----
-
 
 ---
 

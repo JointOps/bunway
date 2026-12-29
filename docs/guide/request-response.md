@@ -1,11 +1,11 @@
 ---
 title: Request & Response
-description: Advanced request/response features — cache validation, range requests, JSONP, and cross-references.
+description: Cache validation, range requests, files, JSONP, and cross-references.
 ---
 
 # Request & Response
 
-bunWay provides Express-compatible request and response objects with all the methods you expect.
+This page covers caching, ranges and files. For the list of properties and methods, see [Primitives](./core-primitives.md).
 
 ## Cache Validation
 
@@ -40,23 +40,21 @@ app.get("/data", (req, res) => {
 
 ### `req.range(size, options?)`
 
-Parse the `Range` header for partial content support:
+Parse the `Range` header when you build the data yourself. Files need none of this, see below.
 
 ```typescript
-app.get("/video/:id", (req, res) => {
-  const fileSize = getFileSize(req.params.id);
-  const ranges = req.range(fileSize);
+app.get("/export", (req, res) => {
+  const data = buildExport(); // a Buffer
+  const ranges = req.range(data.length);
 
   if (ranges === -1) return res.status(416).end(); // Unsatisfiable
-  if (ranges === -2) return res.status(400).end(); // Malformed
-  if (!ranges) {
-    // No Range header — send full file
-    return res.sendFile(`./videos/${req.params.id}`);
-  }
+  if (ranges === undefined || ranges === -2) return res.send(data); // None, or malformed
 
-  // Handle first range
   const { start, end } = ranges[0];
-  // ... serve partial content
+  res
+    .status(206)
+    .set("Content-Range", `bytes ${start}-${end}/${data.length}`)
+    .send(data.subarray(start, end + 1));
 });
 ```
 
@@ -74,15 +72,32 @@ app.get("/video/:id", (req, res) => {
 `res.sendFile()` automatically handles Range requests:
 
 ```typescript
-app.get("/download/:file", async (req, res) => {
-  await res.sendFile(`./files/${req.params.file}`);
+app.get("/download/:file", (req, res) => {
+  res.sendFile(req.params.file, { root: "./files" });
   // Automatically:
   // - Sets Accept-Ranges: bytes
-  // - Returns 206 with Content-Range for range requests
+  // - Returns 206 with Content-Range for range requests (the first range only)
   // - Returns 416 for unsatisfiable ranges
   // - Returns 200 with full file when no Range header
 });
 ```
+
+::: danger Always set `root` for names from the request
+`root` is a boundary: `../` and absolute paths are refused with `403`. Without it, ``res.sendFile(`./files/${req.params.file}`)`` lets a client read any file the process can read.
+:::
+
+| Option | Default | Description |
+|---|---|---|
+| `root` | — | Folder the path is relative to and may not leave. Without it, paths are relative to the working directory |
+| `maxAge` | `0` | Browser cache time in **milliseconds** |
+| `immutable` | `false` | Add `immutable` to `Cache-Control` |
+| `cacheControl` | `true` | Send `Cache-Control` |
+| `lastModified` | `true` | Send `Last-Modified` |
+| `acceptRanges` | `true` | Answer range requests |
+| `dotfiles` | `"ignore"` | `"ignore"` gives 404, `"deny"` 403, `"allow"` sends them |
+| `headers` | — | Extra headers |
+
+A missing file gives `404`, or reaches the callback if there is one: `res.sendFile(path, options, (err) => { })`. `res.download(path, name)` does the same and makes the browser save the file.
 
 ## JSONP
 
@@ -94,7 +109,7 @@ Send a JSONP response for legacy cross-domain clients:
 app.get("/api/data", (req, res) => {
   res.jsonp({ name: "bunway" });
 });
-// GET /api/data?callback=myFunc → myFunc({"name":"bunway"});
+// GET /api/data?callback=myFunc → /**/ typeof myFunc === 'function' && myFunc({"name":"bunway"});
 // GET /api/data → {"name":"bunway"} (plain JSON fallback)
 ```
 
@@ -106,6 +121,21 @@ app.set("jsonp callback name", "cb");
 ```
 
 Default callback parameter name is `"callback"`.
+
+## Streaming
+
+```typescript
+app.get("/numbers", async (req, res) => {
+  res.type("text/plain");
+  for (let i = 0; i < 3; i++) {
+    res.write(`${i}\n`);
+    await Bun.sleep(1000);
+  }
+  res.end();
+});
+```
+
+The first `write()` sends the headers. For Server-Sent Events use [`sse()`](/middleware/sse). A returned `new Response(stream)` works as well.
 
 ## Cross-References
 

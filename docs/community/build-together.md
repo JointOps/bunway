@@ -5,12 +5,12 @@ description: Explore bunWay's community roadmap, contribution guidelines, and cu
 
 # Roadmap & Contributions
 
-bunway is a community-powered project building the Bun-native, Express-compatible web toolkit we want to use. This page shows what's shipped and what's next.
+What has shipped, what may come next, and how to take part.
 
 ## Philosophy
 
 - **Express-compatible** – same `(req, res, next)` signature and middleware patterns you know
-- **Bun-native** – built on Bun's Fetch primitives, no Node polyfills
+- **Bun-native** – built on `Bun.serve()` and web `Request`/`Response`
 - **Batteries included** – one package for routing, middleware, sessions, security, observability
 - **Community-led** – we build what developers actually need
 
@@ -55,7 +55,7 @@ bunway is a community-powered project building the Bun-native, Express-compatibl
     <ul>
       <li><code>upload()</code> – multipart/form-data with memory & disk storage</li>
       <li><code>sse()</code> – Server-Sent Events with heartbeat support</li>
-      <li>WebSocket routing (types exported)</li>
+      <li><code>app.ws()</code> – WebSocket routes</li>
     </ul>
   </div>
   <div class="timeline__node">
@@ -82,44 +82,39 @@ bunway is a community-powered project building the Bun-native, Express-compatibl
     </ul>
   </div>
   <div class="timeline__node">
-    <span class="timeline__badge progress">Phase 6 · In Progress</span>
-    <h3>Middleware hardening</h3>
-    <p>Every middleware is working — now we're testing them against their Express counterparts and closing the gaps.</p>
+    <span class="timeline__badge success">Phase 6 · Complete</span>
+    <h3>Security & Express compatibility</h3>
+    <p>Version 1.2: middleware order as in Express, and the same requests sent to Express 5 and bunWay to compare them.</p>
     <ul>
-      <li class="todo">Full test suites for all 26 middleware</li>
-      <li class="todo">The remaining options of the Express counterparts</li>
-      <li class="todo">Edge case coverage and stress testing</li>
-      <li>Pluggable stores for <code>rateLimit()</code></li>
-      <li class="todo">Byte range support in <code>serveStatic</code></li>
-      <li class="todo">IETF standard rate limit headers (draft-6)</li>
-      <li class="todo">Metrics endpoint (Prometheus)</li>
+      <li>Security fixes across the router, static files, uploads and sessions</li>
+      <li>Express 5 paths, typed <code>req.params</code></li>
+      <li>Zod, Valibot and ArkType schemas in <code>validate()</code></li>
+      <li>Shared stores for <code>rateLimit()</code></li>
+      <li>Byte ranges in <code>serveStatic()</code></li>
     </ul>
   </div>
   <div class="timeline__node">
-    <span class="timeline__badge upcoming">Phase 7 · Upcoming</span>
-    <h3>Performance</h3>
-    <p>Now that the DX layer is complete, the focus shifts to making bunway as fast as possible.</p>
+    <span class="timeline__badge upcoming">Next</span>
+    <h3>Ideas</h3>
+    <p>Not promised, and without a date.</p>
     <ul>
-      <li class="todo">Benchmark suite — establish baseline req/sec numbers</li>
-      <li class="todo">Streaming compression (avoid buffering full responses)</li>
-      <li class="todo">Header lookup optimisations</li>
-      <li class="todo">Middleware chain allocation reduction</li>
-      <li class="todo">Cookie parser — hand-rolled for speed</li>
+      <li class="todo">Packages that need Node streams or a Node <code>http.Server</code></li>
+      <li class="todo">Compression of files and streams</li>
+      <li class="todo">More options of the Express counterparts</li>
+      <li class="todo">IETF standard rate limit headers</li>
+      <li class="todo">Metrics endpoint (Prometheus)</li>
     </ul>
   </div>
 </div>
 
 ## Where we need help
 
-All 26 middleware are working. Here's what's left — every item below is an open invitation:
+- **Compatibility** – pick a package that [does not work yet](/guide/compatibility) and find out why
+- **Option parity** – compare a middleware with its Express counterpart and send the missing option
+- **Performance** – benchmarks and profiling
+- **Docs** – examples and corrections
 
-- **Test coverage** – pick any middleware that interests you and write its test suite
-- **Option parity** – compare a middleware against its Express counterpart, find a missing option, open an issue or send a PR
-- **Pluggable stores** – `rateLimit` uses an in-memory store; Redis/custom adapters are a great contribution
-- **Performance** – benchmarks, profiling, hot-path optimisations
-- **Docs** – usage examples, migration guides, recipe pages
-
-If something is missing or broken, **open an issue**. If you know how to fix it, **open a PR**. We review fast.
+If something is missing or broken, **open an issue**. If you know how to fix it, **open a PR**.
 
 ## How to contribute
 
@@ -127,9 +122,9 @@ If something is missing or broken, **open an issue**. If you know how to fix it,
 Pick something from the list above, open an issue to discuss the approach, and build on Bun's native APIs.
 :::
 
-1. **Pick a task** – anything in Phase 6 or 7, or something you hit in your own project
+1. **Pick a task** – from the list above, or something you hit in your own project
 2. **Open an issue** – describe the gap, expected vs actual behaviour, and your proposed approach
-3. **Build it** – use Bun's primitives, keep it lean, match Express API shape
+3. **Build it** – without runtime dependencies, behaving like Express
 4. **Test & document** – Bun tests + update the relevant docs page
 5. **Submit a PR** – we'll review and iterate together
 
@@ -139,17 +134,12 @@ Pick something from the list above, open an issue to discuss the approach, and b
 bun install           # Install deps
 bun run test          # Run test suite
 bun run typecheck     # TypeScript check
+bun run compat        # Compare with Express 5
 bun run format        # Prettier formatting
 bun run docs:dev      # VitePress docs (development)
 ```
 
 `bun run prepare:dist` builds the publishable package.
-
-## Community promise
-
-bunway is built for developers who love Express patterns but want Bun's speed. The DX foundation is done — now we're making it bulletproof and fast.
-
-Jump in. Share ideas. Help us build the best Express-compatible framework for Bun.
 
 <style>
 .timeline__badge.success { background: #10b981; }

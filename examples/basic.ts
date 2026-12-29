@@ -2,9 +2,8 @@ import { bunway, cors, errorHandler, HttpError, json } from "../dist";
 
 const app = bunway();
 
-app.use(cors({ origin: true }));
+app.use(cors());
 app.use(json());
-app.use(errorHandler({ logger: console.error }));
 
 app.get("/", (req, res) => res.text("Hello from bunWay!"));
 
@@ -19,6 +18,8 @@ app.get("/users/:id", (req, res) => {
 app.post("/echo", (req, res) => {
   res.ok({ received: req.body });
 });
+
+app.use(errorHandler({ logger: console.error }));
 
 app.listen({ port: 7070 }, () => {
   console.log("bunWay basic example running at http://localhost:7070");

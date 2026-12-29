@@ -7,7 +7,7 @@
 | 1.x     | ✅        |
 | 0.x     | ❌        |
 
-bunWay follows semantic versioning. All `1.x` releases receive security updates on a best-effort basis. Versions below `1.0.0` are no longer maintained.
+bunWay follows semantic versioning. Security fixes are released as a new `1.x` version on a best-effort basis, so stay on the latest one. Versions below `1.0.0` are no longer maintained.
 
 ## Reporting a vulnerability
 

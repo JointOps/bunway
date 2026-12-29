@@ -14,7 +14,7 @@ import { createHash } from "crypto";
  * }
  */
 export interface SessionData {
-  [key: string]: unknown;
+  [key: string]: any;
 }
 
 export interface Session extends SessionData {
@@ -339,7 +339,7 @@ export function session(options: SessionOptions): Handler {
   if (store instanceof MemoryStore && process.env.NODE_ENV === "production") {
     console.warn(
       "Warning: bunway session() MemoryStore is not designed for production. " +
-      "It leaks memory and cannot scale beyond a single process. " +
+      "Sessions are lost at a restart and are not shared between processes. " +
       "Use a Redis, SQLite, or other persistent store instead."
     );
   }

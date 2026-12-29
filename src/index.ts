@@ -126,7 +126,7 @@ export type { HandlerArgument, RoutePath, Validated, ValidatingHandler, QueryVal
 export type { RangeResult, RangeSpec } from "./core/request";
 export type { BunWayOptions } from "./core/app";
 export type { HttpErrorOptions } from "./core/errors";
-export type { JsonOptions, UrlencodedOptions, TextOptions, RawOptions } from "./middleware/body-parser";
+export type { JsonOptions, BodyType, UrlencodedOptions, TextOptions, RawOptions } from "./middleware/body-parser";
 export type { CorsOptions } from "./middleware/cors";
 export type { ErrorHandlerOptions } from "./middleware/error-handler";
 export type { StaticOptions } from "./middleware/static";

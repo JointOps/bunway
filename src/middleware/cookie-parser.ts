@@ -97,4 +97,9 @@ export function cookieParser(secretOrOptions?: string | string[] | CookieParserO
   };
 }
 
-export { sign as signCookie, unsign as unsignCookie };
+export { sign as signCookie };
+
+/** The value of a signed cookie, or false when no secret matches its signature. */
+export function unsignCookie(signedValue: string, secret: string | string[]): string | false {
+  return unsign(signedValue, Array.isArray(secret) ? secret : [secret]);
+}

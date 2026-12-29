@@ -10,12 +10,13 @@ By participating in this project you agree to follow our [Code of Conduct](./COD
 
 1. **Install Bun** – bunWay depends on Bun’s runtime and test runner. Install the latest Bun release from [bun.sh](https://bun.sh/).
 2. **Install dependencies** – run `bun install` once you have cloned the repository.
-3. **Preferred tooling** – keep it Bun-native. Reach for Bun APIs first and avoid Node-only polyfills.
+3. **Preferred tooling** – keep it Bun-native. Reach for Bun APIs first and add no runtime dependencies.
 
 ## Development workflow
 
 - `bun run test` – execute the Bun test suite.
 - `bun run typecheck` – run TypeScript in `--noEmit` mode.
+- `bun run compat` – send the same requests to bunWay and to Express 5 and compare the answers.
 - `bun run docs:build` – build the VitePress guides (regenerates TypeDoc automatically).
 - `bun run prepare:dist` – build the distributable package into `dist/`.
 - `bun run check:dist` – verify the built package before publishing.
@@ -45,8 +46,8 @@ All tests use Bun’s built-in runner. Please add coverage for new behaviour in 
 ## Release process (maintainers)
 
 1. Update the version in the `VERSION` file following semver (this is the source of truth).
-2. Run `bun run release` – this runs the typecheck and full test suite, builds docs and dist, verifies the package, and publishes `dist/` to npm.
-3. Create a GitHub release with notes summarising the changes.
+2. Describe the changes in `CHANGELOG.md`.
+3. Merge to `main`. A push to `main` that changes `VERSION` starts `.github/workflows/publish.yml`, which tests and builds the package, publishes it to npm, and creates the tag and the GitHub release.
 
 ## Community guidelines
 

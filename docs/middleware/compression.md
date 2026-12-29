@@ -1,14 +1,18 @@
 ---
 title: Compression Middleware
-description: Brotli, gzip, and deflate response compression for bunWay — zero npm dependencies, Bun-native.
+description: Brotli, gzip and deflate compression for text and JSON responses in bunWay.
 ---
 
 # Compression Middleware
 
-`compression()` compresses `res.json()`, `res.text()`, and `res.html()` responses based on the client's `Accept-Encoding` header. Brotli is preferred when supported, falling back to gzip, then deflate.
+`compression()` compresses text that you send with `res.json()`, `res.text()`, `res.html()` or `res.send()`, if the client's `Accept-Encoding` allows it.
+
+::: warning Not compressed
+Files from `serveStatic()` and `res.sendFile()`, Buffers, streams and `Response` objects that a handler returns are sent as they are. Let your proxy or CDN compress those.
+:::
 
 ::: tip Coming from Express?
-Works like the `compression` npm package. Same threshold, same filter, same level option.
+`threshold` and `level` mean the same as in the `compression` package. `filter` gets the content type, not `(req, res)`, and the `compression` package also compresses files and streams.
 :::
 
 ## Basic usage
@@ -23,9 +27,9 @@ Clients that send `Accept-Encoding: br, gzip` receive Brotli-compressed response
 
 ## Encoding priority
 
-1. **Brotli** (`br`) — best ratio, used when the client supports it
-2. **gzip** — wide compatibility fallback
-3. **deflate** — last resort
+1. Brotli (`br`). Bodies too large to compress quickly with it get gzip instead
+2. gzip
+3. deflate
 
 ## Threshold
 

@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.2.0] - 2026-12-28
+## [1.2.0] - 2026-12-29
 
 **This release fixes security vulnerabilities in 1.1.0 and earlier. Please upgrade, and read Breaking first.**
 
@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`res.sendFile`**: `root` is a boundary; `../` and absolute paths can no longer leave it
 - **`static`**: symlinks leading out of the root are also refused when found through `index` or `extensions`
 - **`trust proxy`**: the hop count starts at the socket peer, as in Express, and forwarded headers from an untrusted peer are ignored; previously clients could choose their own `req.ip`
+- **`body-parser`**: `json()`, `urlencoded()` and `text()` take a `limit` such as `"10mb"`. A string used to switch the limit off
 - **`body-parser`**: bodies are rejected once they pass the limit instead of being buffered first
 - **`upload`**: part headers are capped at 16 KB; files already written are removed when a later part fails
 - **`session`**: a failing store no longer ends the process
@@ -45,6 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `next("route")` in middleware is a plain `next()`, as in Express
 - `res.json()` sends `application/json; charset=utf-8`
 - A conditional `GET` whose `ETag` matches gets `304`
+- **`static`**: `maxAge` is in milliseconds, as documented and as in Express. It was read as seconds: multiply your value by 1000 if you had adjusted it
+- **`logger`**: the line is written when the response is finished, not while the handler runs
+- `app.close()` waits for running requests and closes WebSockets with code `1001`. An open event stream keeps it waiting; `app.server.stop(true)` ends everything at once
 - **`static`**: a directory without a trailing slash redirects with `301`; `redirect: false` turns it off
 - `/.well-known` is a dot directory and is no longer served by default; mount it separately (see the static docs)
 - `trust proxy: 1` behind a single proxy now gives the last `X-Forwarded-For` address. If the number had been raised to compensate, set it to the real number of proxies
@@ -62,6 +66,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bun run compat` sends the same requests to bunWay and Express 5; the result is on the new compatibility page. 27 of 39 packages and patterns work, up from 5
 
 ### Fixed
+- **`sse`**: a quiet stream stays open. Bun closed it after 10 seconds, before the first heartbeat
+- **`logger`**: every request is logged once, also 404s, errors, files, streams, returned `Response` objects and cancelled requests
+- `req.hostname` and `req.subdomains` use `X-Forwarded-Host` when the proxy is trusted
+- `unsignCookie()` takes a list of secrets, and the `type` option of the body parsers a list of types
+- Types follow Express: `req.body`, session values and `locals` are `any` unless a schema or your own declaration types them, and the callbacks of `rateLimit` get the full request. TypeScript rejected `req.body.name`
+- `req.id` and `res.sendEvent()` are typed
+- The documentation was checked against the code and corrected throughout
 - A `param()` callback that skips a route also skips later routes with the same value
 - `app.use("/admin*", …)` covers `/admin-panel`, and `/x/:id/` and `/x/:id` are the same route unless routing is strict
 - `res.notFound()`, `badRequest()`, `unauthorized()` and `forbidden()` no longer change a response that was already sent

@@ -1,5 +1,7 @@
 # Benchmark Comparison Report
 
+> An early, short run with an older version. See [FAIR_COMPARISON.md](./FAIR_COMPARISON.md) instead.
+
 > Generated: May 21, 2026 at 04:55 AM
 > Machine: darwin (arm64)
 > Bun: 1.3.10 | Node.js: v24.3.0
