@@ -7,12 +7,17 @@ import { BunResponse } from "./response";
 import type { OwnParamsOnly } from "./route-params";
 import type { Handler, HandlerArgument, RouteMethod, RoutePath, ListenOptions, RouterOptions, WebSocketData, BunWebSocket, BunWayLogger } from "../types";
 import { BUNWAY_DEFAULT_PORT } from "../types";
+import { generateBodyETag } from "../utils/crypto";
+import { parseFlat, parseNested } from "../utils/qs";
+import { trustsHop, type TrustProxyValue } from "../utils/trust-proxy";
 
 export interface BunWayOptions extends RouterOptions {
   settings?: Record<string, unknown>;
 }
 
-export type TrustProxyValue = boolean | number | string | string[] | ((ip: string, i: number) => boolean);
+export type { TrustProxyValue };
+
+type MountListener = (parent: BunWayApp) => void;
 
 export interface AppSettings {
   "view engine"?: string;
@@ -22,7 +27,10 @@ export interface AppSettings {
   "case sensitive routing"?: boolean;
   "strict routing"?: boolean;
   "etag"?: boolean | "weak" | "strong" | ((body: string | Buffer, encoding?: string) => string);
+  /** Name the framework in a header. Only in express mode. */
   "x-powered-by"?: boolean;
+  /** Behave like Express where bunWay deliberately does not: error pages, 404 for a wrong method, a 100 KB body limit. */
+  "express mode"?: boolean;
   "env"?: string;
   "logger"?: BunWayLogger;
   [key: string]: unknown;
@@ -51,7 +59,6 @@ const defaultLogger: BunWayLogger = {
 };
 
 const DEFAULT_SETTINGS: AppSettings = {
-  "view engine": undefined,
   "views": "./views",
   "trust proxy": false,
   "json spaces": 0,
@@ -61,7 +68,31 @@ const DEFAULT_SETTINGS: AppSettings = {
   "x-powered-by": true,
   "env": process.env.NODE_ENV || "development",
   "jsonp callback name": "callback",
+  "subdomain offset": 2,
+  "query parser": "simple",
 };
+
+/** Settings that Express also offers in compiled form, as "etag fn" and so on. */
+const COMPILED: Record<string, (value: any) => unknown> = {
+  etag(value) {
+    if (typeof value === "function") return value;
+    if (value === false) return undefined;
+    if (value !== true && value !== "weak" && value !== "strong") throw new TypeError(`unknown value for etag: ${value}`);
+    return (body: string | Buffer) => generateBodyETag(String(body), value === "strong");
+  },
+  "query parser"(value) {
+    if (typeof value === "function") return value;
+    if (value === false) return undefined;
+    if (value !== true && value !== "simple" && value !== "extended") throw new TypeError(`unknown value for query parser: ${value}`);
+    return value === "extended" ? parseNested : parseFlat;
+  },
+  "trust proxy": (value: TrustProxyValue) => (ip: string, hop: number) => trustsHop(value, ip, hop),
+};
+
+/** Whether any app adds members to its requests or responses. Until then they need no own prototype. */
+let customPrototypes = false;
+
+for (const [name, compile] of Object.entries(COMPILED)) DEFAULT_SETTINGS[`${name} fn`] = compile(DEFAULT_SETTINGS[name]);
 
 /** process.env.PORT is a string */
 function toPort(value: number | string): number {
@@ -80,6 +111,10 @@ export class BunWayApp extends RouterClass<OwnParamsOnly> {
   private readonly sockets = new Set<BunWebSocket>();
   private _mountpath: string = "/";
   private _parent?: BunWayApp;
+  private trustProxySet = false;
+  private events: EventEmitter | null = null;
+  private requestPrototype: BunRequest | null = null;
+  private responsePrototype: BunResponse | null = null;
 
   constructor(options?: BunWayOptions) {
     super(options);
@@ -96,6 +131,10 @@ export class BunWayApp extends RouterClass<OwnParamsOnly> {
         req.setRes(res);
         res.setApp(self);
         res.setReq(req);
+        if (customPrototypes) {
+          Object.setPrototypeOf(req, self.prototypeOf("requestPrototype") ?? BunRequest.prototype);
+          Object.setPrototypeOf(res, self.prototypeOf("responsePrototype") ?? BunResponse.prototype);
+        }
       },
     });
   }
@@ -124,7 +163,87 @@ export class BunWayApp extends RouterClass<OwnParamsOnly> {
     return parentPath + this._mountpath;
   }
 
+  /** Members added here exist on every request of this app and of the apps mounted on it. */
+  get request(): BunRequest & Record<string, any> {
+    customPrototypes = true;
+    return (this.requestPrototype ??= Object.create(this._parent?.request ?? BunRequest.prototype));
+  }
+
+  /** The same for responses. */
+  get response(): BunResponse & Record<string, any> {
+    customPrototypes = true;
+    return (this.responsePrototype ??= Object.create(this._parent?.response ?? BunResponse.prototype));
+  }
+
+  private prototypeOf(name: "requestPrototype" | "responsePrototype"): object | null {
+    return this[name] ?? this._parent?.prototypeOf(name) ?? null;
+  }
+
+  /** As in Express, the app itself. */
+  get router(): this {
+    return this;
+  }
+
+  /** `app.on("mount", (parent) => {})` runs when another app uses this one. */
+  on(event: "mount", listener: MountListener): this;
+  on(event: string, listener: (...args: any[]) => void): this;
+  on(event: string, listener: (...args: any[]) => void): this {
+    (this.events ??= new EventEmitter()).on(event, listener);
+    return this;
+  }
+
+  once(event: string, listener: (...args: any[]) => void): this {
+    (this.events ??= new EventEmitter()).once(event, listener);
+    return this;
+  }
+
+  off(event: string, listener: (...args: any[]) => void): this {
+    this.events?.off(event, listener);
+    return this;
+  }
+
+  addListener(event: string, listener: (...args: any[]) => void): this {
+    return this.on(event, listener);
+  }
+
+  removeListener(event: string, listener: (...args: any[]) => void): this {
+    return this.off(event, listener);
+  }
+
+  removeAllListeners(event?: string): this {
+    this.events?.removeAllListeners(event);
+    return this;
+  }
+
+  listenerCount(event: string): number {
+    return this.events?.listenerCount(event) ?? 0;
+  }
+
+  emit(event: string, ...args: unknown[]): boolean {
+    return this.events?.emit(event, ...args) ?? false;
+  }
+
+  /** Internal: another app uses this one. What was not set here comes from there. */
+  _mounted(parent: RouterClass<any>): void {
+    if (parent instanceof BunWayApp) {
+      if (!this.trustProxySet) {
+        delete this.settings["trust proxy"];
+        delete this.settings["trust proxy fn"];
+      }
+      Object.setPrototypeOf(this.settings, parent.settings);
+      if (this.requestPrototype) Object.setPrototypeOf(this.requestPrototype, parent.request);
+      if (this.responsePrototype) Object.setPrototypeOf(this.responsePrototype, parent.response);
+    }
+    this.emit("mount", parent);
+  }
+
+  protected override begin(res: BunResponse): void {
+    if (this.settings["express mode"] === true && this.settings["x-powered-by"]) res.setHeader("X-Powered-By", "bunWay");
+  }
+
   set(setting: string, value: unknown): this {
+    if (Object.hasOwn(COMPILED, setting)) this.settings[`${setting} fn`] = COMPILED[setting]!(value);
+    if (setting === "trust proxy") this.trustProxySet = true;
     this.settings[setting] = value;
     if (setting === "strict routing") this.setPathOptions({ strict: value === true });
     if (setting === "case sensitive routing") this.setPathOptions({ caseSensitive: value === true });
@@ -158,7 +277,7 @@ export class BunWayApp extends RouterClass<OwnParamsOnly> {
 
   getEngine(ext: string): EngineFn | undefined {
     const extension = ext.startsWith(".") ? ext.slice(1) : ext;
-    return this.engines.get(extension);
+    return this.engines.get(extension) ?? this._parent?.getEngine?.(extension);
   }
 
   /** Render a view without sending it. */
@@ -217,10 +336,23 @@ export class BunWayApp extends RouterClass<OwnParamsOnly> {
     const { port: givenPort, ...serveOptions } = options;
     const port = givenPort === undefined ? BUNWAY_DEFAULT_PORT : toPort(givenPort);
 
-    const self = this;
+    const express = this.get("express mode") === true;
+    let server: BunServer<WebSocketData>;
+    try {
+      server = this.start(port, serveOptions);
+    } catch (error) {
+      if (!express) throw error;
+      return this.failedServer(error, callback);
+    }
+    this._server = server;
+    return this.withNodeMethods(server, callback, express);
+  }
 
-    const server = Bun.serve<WebSocketData>({
-      ...serveOptions,
+  private start(port: number, options: Omit<ListenOptions, "port">): BunServer<WebSocketData> {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const self = this;
+    return Bun.serve<WebSocketData>({
+      ...options,
       port,
       fetch: (req: Request, server: BunServer<WebSocketData>) => {
         if (req.headers.get("upgrade")?.toLowerCase() === "websocket") {
@@ -245,13 +377,24 @@ export class BunWayApp extends RouterClass<OwnParamsOnly> {
         },
       },
     } as Parameters<typeof Bun.serve<WebSocketData>>[0]);
+  }
 
-    this._server = server;
-    return this.withNodeMethods(server, callback);
+  /** Express mode: a port in use is an "error" event, as with a server of Node. */
+  private failedServer(error: unknown, callback?: (error?: unknown) => void): BunWayServer {
+    const events = new EventEmitter();
+    if (callback) events.once("error", callback);
+    process.nextTick(() => events.emit("error", error));
+    return Object.assign(events, {
+      address: () => null,
+      listening: false,
+      close: (done?: () => void) => void done?.(),
+      closeAllConnections() {},
+      stop: async () => {},
+    }) as unknown as BunWayServer;
   }
 
   /** What programs written for Node call on the server they got from listen(). */
-  private withNodeMethods(server: BunServer<WebSocketData>, callback?: () => void): BunWayServer {
+  private withNodeMethods(server: BunServer<WebSocketData>, callback: (() => void) | undefined, later: boolean): BunWayServer {
     const { address } = server as unknown as { address: { address: string; family: string; port: number } | null };
     const events = new EventEmitter();
     const own = {
@@ -273,8 +416,9 @@ export class BunWayApp extends RouterClass<OwnParamsOnly> {
     }
     Object.defineProperty(server, "emit", { value: events.emit.bind(events), configurable: true });
 
+    if (callback && later) events.once("listening", callback);
     process.nextTick(() => events.emit("listening"));
-    callback?.();
+    if (!later) callback?.();
     return server as unknown as BunWayServer;
   }
 

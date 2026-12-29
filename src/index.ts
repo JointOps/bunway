@@ -1,4 +1,8 @@
 import { BunWayApp, bunway as createBunway, type BunWayOptions } from "./core/app";
+import { Router } from "./core/router";
+import { Route } from "./core/route";
+import { BunRequest } from "./core/request";
+import { BunResponse } from "./core/response";
 import { json, urlencoded, text, raw } from "./middleware/body-parser";
 import { cors } from "./middleware/cors";
 import { serveStatic } from "./middleware/static";
@@ -29,6 +33,12 @@ import { trailingSlash } from "./middleware/trailing-slash";
 
 interface BunwayFactory {
   (options?: BunWayOptions): BunWayApp;
+  Router: typeof Router;
+  Route: typeof Route;
+  /** Members added to these exist in every app, request and response. */
+  application: BunWayApp & Record<string, any>;
+  request: BunRequest & Record<string, any>;
+  response: BunResponse & Record<string, any>;
   json: typeof json;
   urlencoded: typeof urlencoded;
   text: typeof text;
@@ -66,6 +76,11 @@ interface BunwayFactory {
 
 const bunway = ((options?: BunWayOptions) => createBunway(options)) as BunwayFactory;
 
+bunway.Router = Router;
+bunway.Route = Route;
+bunway.application = BunWayApp.prototype;
+bunway.request = BunRequest.prototype;
+bunway.response = BunResponse.prototype;
 bunway.json = json;
 bunway.urlencoded = urlencoded;
 bunway.text = text;

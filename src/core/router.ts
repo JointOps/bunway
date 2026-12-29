@@ -1,6 +1,6 @@
 import { canonicalPath } from "../utils/path";
 import type { Server as BunServer } from "bun";
-import { ServerResponse, type IncomingMessage } from "node:http";
+import { METHODS, ServerResponse, type IncomingMessage } from "node:http";
 import { handleNodeRequest } from "./node-server";
 import { BunRequest } from "./request";
 import { BunResponse } from "./response";
@@ -16,6 +16,7 @@ import type {
   WebSocketHandlers,
   WebSocketRouteDefinition,
 } from "../types";
+import { errorPage, errorPageText } from "./error-page";
 import { errorStatus, explicitBody, isHttpError, publicMessage } from "./errors";
 import { FastMatcher, type MatchResult } from "./fast-matcher";
 import { getPathname } from "../utils/url";
@@ -66,7 +67,9 @@ type Middleware = HandlerArgument<Record<string, string>, any, QueryValues> | Ro
 
 const ROUTE_SIGNAL = Symbol("skip route");
 const ROUTER_SIGNAL = Symbol("skip router");
-const METHODS = ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"];
+/** Methods that app.all() stands for in lists of routes and in Allow. It answers every other one, too. */
+const COMMON_METHODS = ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"];
+const ALL = ["ALL"];
 const HANGING_AFTER = 5000;
 
 const isPath = (value: unknown): value is string | RegExp => typeof value === "string" || value instanceof RegExp;
@@ -142,12 +145,13 @@ export class RouterClass<Inherited = Record<string, string>> extends Callable {
   /** Internal: register one or more paths for the given methods. */
   _addRoutes(methods: string[], path: RoutePath, args: HandlerArgument[]): this {
     const { handlers, errorHandlers } = sortHandlers("A route", args);
+    const listed = methods === ALL ? COMMON_METHODS : methods;
     for (const one of (Array.isArray(path) ? path : [path])) {
       const order = this.order++;
       if (one instanceof RegExp) {
         const keys = regexKeys(one);
+        for (const method of listed) this.routes.push({ method, path: one.source, regex: one, keys, handlers });
         for (const method of methods) {
-          this.routes.push({ method, path: one.source, regex: one, keys, handlers });
           this.fastMatcher.addRegexRoute(method, one, keys, handlers, order, errorHandlers);
         }
         continue;
@@ -155,8 +159,8 @@ export class RouterClass<Inherited = Record<string, string>> extends Callable {
       const full = one === "*" ? "/*" : one;
       const { source, keys } = compilePath(full);
       const regex = new RegExp(`^${source}$`, this.routerOptions.caseSensitive ? "" : "i");
+      for (const method of listed) this.routes.push({ method, path: full, regex, keys, handlers });
       for (const method of methods) {
-        this.routes.push({ method, path: full, regex, keys, handlers });
         this.fastMatcher.add(method, full, handlers, order, errorHandlers);
       }
     }
@@ -172,6 +176,35 @@ export class RouterClass<Inherited = Record<string, string>> extends Callable {
   declare options: RouteMethod<this, Inherited>;
   declare head: RouteMethod<this, Inherited>;
   declare all: RouteMethod<this, Inherited>;
+  declare acl: RouteMethod<this, Inherited>;
+  declare checkout: RouteMethod<this, Inherited>;
+  declare connect: RouteMethod<this, Inherited>;
+  declare copy: RouteMethod<this, Inherited>;
+  declare link: RouteMethod<this, Inherited>;
+  declare lock: RouteMethod<this, Inherited>;
+  declare "m-search": RouteMethod<this, Inherited>;
+  declare merge: RouteMethod<this, Inherited>;
+  declare mkactivity: RouteMethod<this, Inherited>;
+  declare mkcalendar: RouteMethod<this, Inherited>;
+  declare mkcol: RouteMethod<this, Inherited>;
+  declare move: RouteMethod<this, Inherited>;
+  declare notify: RouteMethod<this, Inherited>;
+  declare propfind: RouteMethod<this, Inherited>;
+  declare proppatch: RouteMethod<this, Inherited>;
+  declare purge: RouteMethod<this, Inherited>;
+  declare query: RouteMethod<this, Inherited>;
+  declare rebind: RouteMethod<this, Inherited>;
+  declare report: RouteMethod<this, Inherited>;
+  declare search: RouteMethod<this, Inherited>;
+  declare source: RouteMethod<this, Inherited>;
+  declare subscribe: RouteMethod<this, Inherited>;
+  declare trace: RouteMethod<this, Inherited>;
+  declare unbind: RouteMethod<this, Inherited>;
+  declare unlink: RouteMethod<this, Inherited>;
+  declare unlock: RouteMethod<this, Inherited>;
+  declare unsubscribe: RouteMethod<this, Inherited>;
+  /** A route for BIND requests, or Function.prototype.bind() when the first argument is no path. */
+  declare bind: any;
 
   route<const P extends RoutePath>(path: P): Route<ParamsOf<P, Inherited>> {
     return new Route(path, this);
@@ -235,6 +268,7 @@ export class RouterClass<Inherited = Record<string, string>> extends Callable {
     if ("mountpath" in router && "_parent" in router) {
       (router as Record<string, unknown>).mountpath = path;
       (router as Record<string, unknown>)._parent = this;
+      (router as unknown as { _mounted(parent: RouterClass<any>): void })._mounted(this);
     }
     this.addLayer(path, [], router);
   }
@@ -438,10 +472,14 @@ export class RouterClass<Inherited = Record<string, string>> extends Callable {
     return next ? work.catch(next) : work;
   }
 
+  /** Called before anything else runs for a request. */
+  protected begin(_res: BunResponse): void {}
+
   async handle(original: Request, server?: BunServer<unknown>): Promise<Response> {
     const req = new BunRequest(original, getPathname(original.url));
     const res = new BunResponse();
     res.setReq(req);
+    this.begin(res);
     if (server?.requestIP) req.setSocketIp(req.setServer(server)?.address ?? null);
 
     try {
@@ -649,7 +687,9 @@ export class RouterClass<Inherited = Record<string, string>> extends Callable {
     const { method, pathname } = req;
     const allowed = this.allowedMethods(pathname);
 
-    if (allowed.size > 0 && !allowed.has(method)) {
+    const express = req.app?.get("express mode") === true;
+
+    if (allowed.size > 0 && !allowed.has(method) && !(express && method !== "OPTIONS")) {
       const allow = [...allowed].sort().join(", ");
       res.set("Allow", allow);
       if (method === "OPTIONS") return this.answer(res, 200, allow, "text/plain; charset=utf-8");
@@ -659,11 +699,16 @@ export class RouterClass<Inherited = Record<string, string>> extends Callable {
         allowedMethods: allow,
       }));
     }
+    if (express) return this.answerPage(res, 404, `Cannot ${method} ${req.originalUrl.split("?")[0]}`);
     return this.answer(res, 404, JSON.stringify({ error: "Not Found", message: `Cannot ${method} ${pathname}` }));
   }
 
   private allowedMethods(pathname: string, allowed = new Set<string>()): Set<string> {
     for (const method of this.fastMatcher.getMatchingMethods(pathname)) {
+      if (method === "ALL") {
+        for (const one of COMMON_METHODS) allowed.add(one);
+        continue;
+      }
       allowed.add(method);
       if (method === "GET") allowed.add("HEAD");
     }
@@ -686,6 +731,12 @@ export class RouterClass<Inherited = Record<string, string>> extends Callable {
     res.setHeader("content-type", type);
     res.end(body);
     return this.finish(res);
+  }
+
+  /** Express mode: errors are HTML pages. */
+  private answerPage(res: BunResponse, status: number, message: string): Response | Promise<Response> {
+    res.set({ "Content-Security-Policy": "default-src 'none'", "X-Content-Type-Options": "nosniff" });
+    return this.answer(res, status, errorPage(message), "text/html; charset=utf-8");
   }
 
   /** Add headers set through `res` (CORS, security, cookies) to a Response a handler returned. */
@@ -863,6 +914,12 @@ export class RouterClass<Inherited = Record<string, string>> extends Callable {
     const status = errorStatus(err) ?? (res.statusCode >= 400 ? res.statusCode : 500);
     if (status >= 500 && env !== "test") logOf(req).error(describe(err));
 
+    if (req.app?.get("express mode") === true) {
+      const { headers } = (err ?? {}) as { headers?: Record<string, string> };
+      if (headers && typeof headers === "object") new Headers(headers).forEach((value, name) => res.set(name, value));
+      return this.answerPage(res, status, errorPageText(err, status, env));
+    }
+
     if (isHttpError(err)) {
       new Headers(err.headers).forEach((value, name) => res.set(name, value));
       const type = res.get("content-type");
@@ -874,11 +931,12 @@ export class RouterClass<Inherited = Record<string, string>> extends Callable {
   }
 }
 
-for (const method of ["get", "post", "put", "delete", "patch", "options", "head", "all"] as const) {
-  const methods = method === "all" ? METHODS : [method.toUpperCase()];
-  RouterClass.prototype[method] = function (this: Router, path: RoutePath, ...handlers: HandlerArgument[]) {
+for (const name of [...METHODS, "ALL"]) {
+  const methods = name === "ALL" ? ALL : [name];
+  (RouterClass.prototype as unknown as Record<string, unknown>)[name.toLowerCase()] = function (this: Router, path: RoutePath, ...handlers: HandlerArgument[]) {
+    if (name === "BIND" && !isPath(path) && !Array.isArray(path)) return Function.prototype.bind.call(this as unknown as Function, path, ...handlers);
     return this._addRoutes(methods, path, handlers);
-  } as RouteMethod<Router>;
+  };
 }
 
 /** `new Router()` and, as in Express, `Router()`. */

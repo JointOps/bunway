@@ -7,14 +7,11 @@ import type { UploadedFile, AuthUser, QueryValues } from "../types";
 import type { BunResponse } from "./response";
 import type { Session, SessionData, SessionStore } from "../middleware/session";
 import { charsetOf, decodeText, decompress } from "../utils/body";
-import { compileRanges } from "../utils/ip";
+import { trustsHop, type TrustProxyValue } from "../utils/trust-proxy";
 import { negotiateAccept, negotiateSimple, languageMatch, typeIs } from "../utils/content-negotiation";
 
 const DEFAULT_BODY_LIMIT = 1024 * 1024;
-/** Compiled "trust proxy" lists. They come from settings, so there are only a few. */
-const proxyRanges = new Map<string, (ip: string) => boolean>();
 
-export type TrustProxyValue = boolean | number | string | string[] | ((ip: string, i: number) => boolean);
 
 export interface BunWayLogger {
   info(message: string, meta?: Record<string, unknown>): void;
@@ -162,42 +159,8 @@ export class BunRequest<P = Record<string, string>, B = any, Q = QueryValues> ex
     return (this._app?.get("trust proxy") as TrustProxyValue) ?? false;
   }
 
-  private shouldTrustProxy(ip: string, hopIndex: number): boolean {
-    const trust = this.getTrustProxy();
-
-    if (trust === false) return false;
-    if (trust === true) return true;
-
-    if (typeof trust === "number") {
-      return hopIndex < trust;
-    }
-
-    if (typeof trust === "string") {
-      return this.matchesProxyIp(ip, [trust]);
-    }
-
-    if (Array.isArray(trust)) {
-      return this.matchesProxyIp(ip, trust);
-    }
-
-    if (typeof trust === "function") {
-      return trust(ip, hopIndex);
-    }
-
-    return false;
-  }
-
-  private matchesProxyIp(ip: string, trusted: string[]): boolean {
-    const key = trusted.join();
-    let matches = proxyRanges.get(key);
-    if (!matches) {
-      // As in Express, a string may hold a list. An entry that is no address matches nothing.
-      const entries = trusted.flatMap((entry) => entry.split(",")).map((entry) => entry.trim());
-      const compiled = entries.map((entry) => compileRanges([entry]) ?? (() => false));
-      matches = (one) => compiled.some((test) => test(one));
-      proxyRanges.set(key, matches);
-    }
-    return matches(ip);
+  private shouldTrustProxy(ip: string, hop: number): boolean {
+    return trustsHop(this.getTrustProxy(), ip, hop);
   }
 
   /**
@@ -288,7 +251,7 @@ export class BunRequest<P = Record<string, string>, B = any, Q = QueryValues> ex
       const parser = this._app?.get("query parser");
       const search = this.search.slice(1);
       this._queryObj = new Query(
-        typeof parser === "function" ? parser(search) : parser === "extended" ? parseNested(search) : parseFlat(search)
+        parser === false ? {} : typeof parser === "function" ? parser(search) : parser === "extended" ? parseNested(search) : parseFlat(search)
       );
     }
     return this._queryObj as Q;
@@ -338,11 +301,8 @@ export class BunRequest<P = Record<string, string>, B = any, Q = QueryValues> ex
     if (/^\d+\.\d+\.\d+\.\d+$/.test(hostname) || hostname === "localhost") {
       return [];
     }
-    const parts = hostname.split(".");
-    // Remove TLD and domain (last 2 parts typically)
-    // e.g., "foo.bar.example.com" -> ["bar", "foo"]
-    if (parts.length <= 2) return [];
-    return parts.slice(0, -2).reverse();
+    // "foo.bar.example.com" -> ["bar", "foo"]
+    return hostname.split(".").reverse().slice((this._app?.get("subdomain offset") as number | undefined) ?? 2);
   }
 
   set baseUrl(value: string) {

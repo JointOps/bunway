@@ -1070,16 +1070,15 @@ export class BunResponse extends NodeResponse {
     this.runHooks();
     let body: ResponseBody | ReadableStream<Uint8Array> = this._body;
 
-    // Auto-ETag: add weak ETag for 200 string-body responses when enabled (Express default)
-    if (
-      this._statusCode === 200 &&
-      typeof body === "string" &&
-      body.length > 0 &&
-      !this.hasHeader("etag")
-    ) {
-      const etagSetting = this._app?.get("etag");
-      if (etagSetting !== false) {
-        this.headersMap().set("etag", generateBodyETag(body));
+    // As in Express, a complete answer gets a tag, so that a client can ask whether it changed
+    if (this._statusCode === 200 && body !== null && !(body instanceof Blob) && !this.hasHeader("etag")) {
+      const setting = this._app?.get("etag");
+      const custom = typeof setting === "function";
+      if (setting !== false && (custom || typeof body === "string") && (typeof body === "string" ? body.length : body.byteLength) > 0) {
+        const tag = custom
+          ? (setting as (body: string | Buffer) => string | undefined)(typeof body === "string" ? body : Buffer.from(body as ArrayBuffer))
+          : generateBodyETag(body as string, setting === "strong");
+        if (tag) this.headersMap().set("etag", tag);
       }
     }
 
