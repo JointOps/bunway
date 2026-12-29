@@ -47,6 +47,15 @@ const DEFAULT_SETTINGS: AppSettings = {
   "jsonp callback name": "callback",
 };
 
+/** process.env.PORT is a string */
+function toPort(value: number | string): number {
+  const port = typeof value === "string" && !/^\d+$/.test(value.trim()) ? NaN : Number(value);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    throw new RangeError(`listen() needs a port from 0 to 65535, got ${JSON.stringify(value)}`);
+  }
+  return port;
+}
+
 export class BunWayApp extends Router<OwnParamsOnly> {
   private settings: AppSettings = { ...DEFAULT_SETTINGS };
   public locals: Record<string, any> = {};
@@ -167,18 +176,19 @@ export class BunWayApp extends Router<OwnParamsOnly> {
     if (callback) callback();
   }
 
-  listen(port?: number, callback?: () => void): ReturnType<typeof Bun.serve>;
+  listen(port?: number | string, callback?: () => void): ReturnType<typeof Bun.serve>;
+  listen(port: number | string, hostname: string, callback?: () => void): ReturnType<typeof Bun.serve>;
   listen(options?: ListenOptions, callback?: () => void): ReturnType<typeof Bun.serve>;
-  listen(
-    portOrOptions?: number | ListenOptions,
-    callback?: () => void
-  ): ReturnType<typeof Bun.serve> {
-    const options =
-      typeof portOrOptions === "number"
-        ? { port: portOrOptions }
-        : portOrOptions ?? {};
+  listen(callback: () => void): ReturnType<typeof Bun.serve>;
+  listen(...args: Array<number | string | ListenOptions | (() => void) | undefined>): ReturnType<typeof Bun.serve> {
+    const callback = args.find((arg): arg is () => void => typeof arg === "function");
+    const [first, second] = args;
+    const options: ListenOptions =
+      typeof first === "object" ? { ...first } : typeof first === "function" ? {} : { port: first };
+    if (typeof second === "string") options.hostname = second;
 
-    const { port = BUNWAY_DEFAULT_PORT, ...serveOptions } = options;
+    const { port: givenPort, ...serveOptions } = options;
+    const port = givenPort === undefined ? BUNWAY_DEFAULT_PORT : toPort(givenPort);
 
     const self = this;
 

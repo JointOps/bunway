@@ -156,6 +156,55 @@ describe("app.close()", () => {
   }, 2000);
 });
 
+describe("app.listen() arguments, as in Express", () => {
+  // A port that is free right now
+  const freePort = () => {
+    const probe = Bun.serve({ port: 0, fetch: () => new Response() });
+    const port = probe.port!;
+    probe.stop(true);
+    return port;
+  };
+  const started: Array<{ stop(force?: boolean): void }> = [];
+  afterEach(() => { for (const server of started.splice(0)) server.stop(true); });
+
+  it("takes the port as a string, as process.env.PORT gives it", () => {
+    const port = freePort();
+    let called = 0;
+    started.push(bunway().listen(String(port), () => { called++; }));
+    expect((started[0] as any).port).toBe(port);
+    expect(called).toBe(1);
+  });
+
+  it("takes a string in the options", () => {
+    const port = freePort();
+    started.push(bunway().listen({ port: String(port) }));
+    expect((started[0] as any).port).toBe(port);
+  });
+
+  it("takes a hostname, with and without a callback", () => {
+    let called = 0;
+    started.push(bunway().listen(0, "127.0.0.1", () => { called++; }), bunway().listen("0", "127.0.0.1"));
+    for (const server of started as any[]) expect(server.hostname).toBe("127.0.0.1");
+    expect(called).toBe(1);
+  });
+
+  it("takes only a callback", () => {
+    const app = bunway();
+    let called = 0;
+    try { started.push(app.listen(() => { called++; })); } catch (error: any) {
+      if (error.code !== "EADDRINUSE") throw error; // the default port is taken on this machine
+      return;
+    }
+    expect(called).toBe(1);
+  });
+
+  it("throws for something that is not a port", () => {
+    for (const port of ["abc", "", "70000", "-1", "80.5"]) {
+      expect(() => { started.push(bunway().listen(port)); }).toThrow(RangeError);
+    }
+  });
+});
+
 describe("types", () => {
   it("res.sendEvent and req.id need no cast", async () => {
     const app = bunway();

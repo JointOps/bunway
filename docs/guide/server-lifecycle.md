@@ -21,6 +21,8 @@ app.listen(3000, () => {
 });
 ```
 
+The port may be a string, so `app.listen(process.env.PORT ?? 3000)` works. Anything that is not a port throws a `RangeError`. A hostname can come second: `app.listen(3000, "127.0.0.1", callback)`.
+
 ### With Options
 
 ```ts

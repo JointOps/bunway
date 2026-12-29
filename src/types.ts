@@ -88,7 +88,7 @@ export interface ListenOptions {
   maxRequestBodySize?: number;
   /** Bun's development mode. Default: on unless NODE_ENV is "production". */
   development?: boolean;
-  port?: number;
+  port?: number | string;
   hostname?: string;
   tls?: TlsOptions;
 }

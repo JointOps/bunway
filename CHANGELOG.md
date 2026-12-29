@@ -66,6 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bun run compat` sends the same requests to bunWay and Express 5; the result is on the new compatibility page. 27 of 39 packages and patterns work, up from 5
 
 ### Fixed
+- `app.listen()` takes the port as a string, such as `process.env.PORT`, and a hostname as second argument. A string was ignored and the server started on the default port
 - **`sse`**: a quiet stream stays open. Bun closed it after 10 seconds, before the first heartbeat
 - **`logger`**: every request is logged once, also 404s, errors, files, streams, returned `Response` objects and cancelled requests
 - `req.hostname` and `req.subdomains` use `X-Forwarded-Host` when the proxy is trusted
