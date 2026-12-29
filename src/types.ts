@@ -105,7 +105,9 @@ export interface CookieOptions {
 }
 
 export interface SendFileOptions {
-  maxAge?: number;
+  /** Milliseconds, or text such as "1d". */
+  maxAge?: number | string;
+  etag?: boolean;
   root?: string;
   headers?: Record<string, string>;
   dotfiles?: "allow" | "deny" | "ignore";

@@ -36,10 +36,6 @@ export function passportInitialize(passportInstance: PassportLike): Handler {
     const pp = passportInstance;
     const mutableReq = req as BunRequest & Record<string, unknown>;
 
-    const conn = { remoteAddress: req.ip, encrypted: req.secure };
-    mutableReq.connection = conn;
-    mutableReq.socket = conn;
-
     mutableReq._passport = { instance: pp };
 
     // Passport calls req.logIn(user, options, callback) on success — the callback

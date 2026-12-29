@@ -1,4 +1,3 @@
-import type { BunWayApp } from "../core/app";
 import type { Handler } from "../types";
 import { warnUnknownOptions } from "../utils/options";
 
@@ -20,7 +19,7 @@ export function sse(options: SseOptions = {}): Handler {
     res.set("X-Accel-Buffering", "no");
 
     // Bun closes a connection that is quiet for idleTimeout (10 s by default), an event stream may be
-    (req.app as BunWayApp | null)?.server?.timeout(req.original, 0);
+    req.socket.setTimeout(0);
 
     const heartbeat = options.heartbeatInterval ?? 15_000;
     let timer: ReturnType<typeof setInterval> | null = null;

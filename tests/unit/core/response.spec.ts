@@ -928,7 +928,7 @@ describe("render()", () => {
       locals: {},
     });
     await res.render("index");
-    expect(res.get("Content-Type")).toBe("text/html");
+    expect(res.get("Content-Type")).toBe("text/html; charset=utf-8");
     expect(res.isSent()).toBe(true);
   });
 
@@ -945,6 +945,7 @@ describe("render()", () => {
     let cbHtml: string | undefined;
     await res.render("page", (err, html) => { cbHtml = html; });
     expect(cbHtml).toBe("<p>page</p>");
+    expect(res.isSent()).toBe(false); // as in Express: the callback decides what happens
   });
 
   it("passes engine error to callback", async () => {

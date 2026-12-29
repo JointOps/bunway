@@ -1,5 +1,7 @@
 import { canonicalPath } from "../utils/path";
 import type { Server as BunServer } from "bun";
+import { ServerResponse, type IncomingMessage } from "node:http";
+import { handleNodeRequest } from "./node-server";
 import { BunRequest } from "./request";
 import { BunResponse } from "./response";
 import type {
@@ -85,8 +87,19 @@ function sortHandlers(name: string, args: HandlerArgument[]): { handlers: Handle
   return { handlers, errorHandlers };
 }
 
+/** Objects of a class that extends this can be called, as in Express: `router(req, res, next)`. */
+class Callable {
+  constructor() {
+    const self = function (this: unknown, ...args: unknown[]) { return (self as unknown as { _call(...args: unknown[]): unknown })._call(...args); };
+    // A length of 3 marks middleware, 4 would be an error handler
+    Object.defineProperty(self, "length", { value: 3, configurable: true });
+    return Object.setPrototypeOf(self, new.target.prototype);
+  }
+}
+Object.setPrototypeOf(Callable.prototype, Function.prototype);
+
 /** `Inherited`: parameters a parent router may add. Any name, unless this is the app itself. */
-export class Router<Inherited = Record<string, string>> {
+export class RouterClass<Inherited = Record<string, string>> extends Callable {
   protected routes: RouteDefinition[] = [];
   protected errorHandlers: ErrorHandler[] = [];
   private errorHandlerOrder: number[] = []; // where each of them was registered
@@ -106,6 +119,7 @@ export class Router<Inherited = Record<string, string>> {
   } | null = null;
 
   constructor(opts: RouterOptions = {}) {
+    super();
     this.routerOptions = { ...opts };
     this._mergeParams = opts.mergeParams === true;
     this.fastMatcher = new FastMatcher(this.routerOptions);
@@ -180,7 +194,7 @@ export class Router<Inherited = Record<string, string>> {
         group = [];
       };
       for (const item of items) {
-        if (item instanceof Router) {
+        if (item instanceof RouterClass) {
           flush();
           this.mount(path ?? "/", item);
           continue;
@@ -236,7 +250,7 @@ export class Router<Inherited = Record<string, string>> {
   }
 
   group(prefix: string, callbackOrOptions?: GroupCallback | GroupOptions, callback?: GroupCallback): this {
-    const router = new Router({ ...this.routerOptions, mergeParams: true });
+    const router = new RouterClass({ ...this.routerOptions, mergeParams: true });
     if (typeof callbackOrOptions === "function") {
       callbackOrOptions(router);
     } else if (callbackOrOptions && callback) {
@@ -406,11 +420,29 @@ export class Router<Inherited = Record<string, string>> {
     return result;
   }
 
+  /** Internal: `router(req, res, next)`, or `app(req, res)` as the listener of a Node server. */
+  _call(req: BunRequest | IncomingMessage, res: BunResponse | ServerResponse, next?: (err?: unknown) => void): Promise<unknown> {
+    if (!(req instanceof BunRequest) || !(res instanceof BunResponse)) {
+      return handleNodeRequest((request, server) => this.handle(request, server), req as IncomingMessage, res as ServerResponse);
+    }
+    const { app, params } = req;
+    const work = this.dispatch(req, res, params as Params, true).then((response) => {
+      if (response) return response;
+      if (app) {
+        req.setApp(app);
+        res.setApp(app as Parameters<BunResponse["setApp"]>[0]);
+      }
+      req.params = params;
+      return next ? next() : this.unmatched(req, res);
+    });
+    return next ? work.catch(next) : work;
+  }
+
   async handle(original: Request, server?: BunServer<unknown>): Promise<Response> {
     const req = new BunRequest(original, getPathname(original.url));
     const res = new BunResponse();
     res.setReq(req);
-    if (server?.requestIP) req.setSocketIp(server.requestIP(original)?.address ?? null);
+    if (server?.requestIP) req.setSocketIp(req.setServer(server)?.address ?? null);
 
     try {
       return (await this.dispatch(req, res)) ?? (await this.unmatched(req, res));
@@ -608,7 +640,7 @@ export class Router<Inherited = Record<string, string>> {
   }
 
   protected finish(res: BunResponse): Response | Promise<Response> {
-    return res.isStreaming() ? res.toStreamingResponse() : res.toResponse();
+    return (res._built ??= res.isStreaming() ? res.toStreamingResponse() : res.toResponse());
   }
 
   /** Nothing answered: OPTIONS gets the allowed methods, a known path 405, anything else 404. */
@@ -667,7 +699,7 @@ export class Router<Inherited = Record<string, string>> {
       if (name === "set-cookie") headers.append(name, value);
       else if (name !== "content-type" && name !== "etag" && !headers.has(name)) headers.set(name, value);
     });
-    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+    return (res._built = new Response(response.body, { status: response.status, statusText: response.statusText, headers }));
   }
 
   /**
@@ -841,10 +873,23 @@ export class Router<Inherited = Record<string, string>> {
 
 for (const method of ["get", "post", "put", "delete", "patch", "options", "head", "all"] as const) {
   const methods = method === "all" ? METHODS : [method.toUpperCase()];
-  Router.prototype[method] = function (this: Router, path: RoutePath, ...handlers: HandlerArgument[]) {
+  RouterClass.prototype[method] = function (this: Router, path: RoutePath, ...handlers: HandlerArgument[]) {
     return this._addRoutes(methods, path, handlers);
   } as RouteMethod<Router>;
 }
+
+/** `new Router()` and, as in Express, `Router()`. */
+export interface RouterConstructor {
+  new <Inherited = Record<string, string>>(options?: RouterOptions): RouterClass<Inherited>;
+  <Inherited = Record<string, string>>(options?: RouterOptions): RouterClass<Inherited>;
+  prototype: RouterClass;
+}
+
+export type Router<Inherited = Record<string, string>> = RouterClass<Inherited>;
+export const Router = function Router(options?: RouterOptions) {
+  return Reflect.construct(RouterClass, [options], new.target ?? RouterClass);
+} as unknown as RouterConstructor;
+Router.prototype = RouterClass.prototype;
 
 /** Headers that describe a body which is being replaced. */
 const BODY_HEADERS = ["content-encoding", "content-language", "content-range", "content-length", "etag", "last-modified", "cache-control", "content-disposition"];

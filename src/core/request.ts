@@ -1,6 +1,8 @@
 import { getPathname, getQueryString } from "../utils/url";
+import { NodeRequest } from "./node-request";
 import { headerView, type HeaderView } from "./header-view";
 import { parseFlat, parseNested, Query, type NestedOptions } from "../utils/qs";
+import type { Readable } from "node:stream";
 import type { UploadedFile, AuthUser, QueryValues } from "../types";
 import type { BunResponse } from "./response";
 import type { Session, SessionData, SessionStore } from "../middleware/session";
@@ -33,11 +35,23 @@ export interface RangeSpec {
 
 export type RangeResult = RangeSpec[] & { type: string } | -1 | -2;
 
+/** What is left of a body that other middleware listens to as well. */
+function toWebStream(stream: Readable): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    start(controller) {
+      if (stream.readableEnded) return controller.close();
+      stream.on("data", (chunk) => controller.enqueue(typeof chunk === "string" ? Buffer.from(chunk) : chunk));
+      stream.once("end", () => controller.close());
+      stream.once("error", (error) => controller.error(error));
+    },
+  });
+}
+
 function payloadTooLarge(): Error {
   return Object.assign(new Error("Payload Too Large"), { status: 413 });
 }
 
-export class BunRequest<P = Record<string, string>, B = any, Q = QueryValues> {
+export class BunRequest<P = Record<string, string>, B = any, Q = QueryValues> extends NodeRequest {
   private _original: Request;
   private _url: URL | null = null; // Lazy - only parsed when needed
   private _pathname: string; // Pre-computed or extracted
@@ -100,6 +114,7 @@ export class BunRequest<P = Record<string, string>, B = any, Q = QueryValues> {
    * @param pathname - Optional pre-computed pathname (avoids URL parsing)
    */
   constructor(original: Request, pathname?: string) {
+    super();
     this._original = original;
     // Use pre-computed pathname if provided, otherwise extract lazily
     this._pathname = pathname ?? getPathname(original.url);
@@ -632,6 +647,14 @@ export class BunRequest<P = Record<string, string>, B = any, Q = QueryValues> {
     return result;
   }
 
+  protected peerIp(): string {
+    return this._socketIp ?? "127.0.0.1";
+  }
+
+  protected bodyTaken(): boolean {
+    return this._rawBody !== null || this._original.bodyUsed;
+  }
+
   isBodyParsed(): boolean {
     return this._bodyParsed;
   }
@@ -645,14 +668,14 @@ export class BunRequest<P = Record<string, string>, B = any, Q = QueryValues> {
       const length = this.get("content-length");
       if (length !== undefined && Number(length) > limit) throw payloadTooLarge();
 
-      const stream = this._original.body;
-      if (limit === Infinity || length !== undefined || !stream) {
+      const stream = (this.streaming && toWebStream(this.streaming)) ?? this._original.body;
+      if (!this.streaming && (limit === Infinity || length !== undefined || !stream)) {
         this._rawBody = await this._original.bytes();
       } else {
         // No declared length (chunked): count while reading
         const chunks: Uint8Array[] = [];
         let size = 0;
-        const reader = stream.getReader();
+        const reader = stream!.getReader();
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;

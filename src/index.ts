@@ -144,7 +144,7 @@ export type { RouteParams } from "./core/route-params";
 export type { StandardSchema } from "./utils/standard-schema";
 export type { HandlerArgument, RoutePath, Validated, ValidatingHandler, QueryValues, Handler, ErrorHandler, NextFunction, RouterOptions, ListenOptions, TlsOptions, CookieOptions, SendFileOptions } from "./types";
 export type { RangeResult, RangeSpec } from "./core/request";
-export type { BunWayOptions } from "./core/app";
+export type { BunWayOptions, BunWayServer } from "./core/app";
 export type { HttpErrorOptions } from "./core/errors";
 export type { JsonOptions, BodyType, UrlencodedOptions, TextOptions, RawOptions } from "./middleware/body-parser";
 export type { CorsOptions, CorsOptionsDelegate, OriginCallback } from "./middleware/cors";

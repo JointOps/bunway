@@ -1,5 +1,7 @@
 import type { Server as BunServer } from "bun";
-import { Router } from "./router";
+import { EventEmitter } from "node:events";
+import { RouterClass } from "./router";
+import { renderView, type EngineFn } from "./view";
 import { BunRequest } from "./request";
 import { BunResponse } from "./response";
 import type { OwnParamsOnly } from "./route-params";
@@ -25,6 +27,20 @@ export interface AppSettings {
   "logger"?: BunWayLogger;
   [key: string]: unknown;
 }
+
+type NodeServerEvents = "close" | "error" | "listening" | (string & {});
+
+/** Bun's server, with the methods of a Node http.Server that programs use. */
+export type BunWayServer = Omit<ReturnType<typeof Bun.serve>, "address"> & {
+  address: (() => { address: string; family: string; port: number } | null) & { address: string; family: string; port: number };
+  close(callback?: () => void): BunWayServer;
+  closeAllConnections(): void;
+  readonly listening: boolean;
+  on(event: NodeServerEvents, listener: (...args: any[]) => void): BunWayServer;
+  once(event: NodeServerEvents, listener: (...args: any[]) => void): BunWayServer;
+  off(event: NodeServerEvents, listener: (...args: any[]) => void): BunWayServer;
+  emit(event: NodeServerEvents, ...args: unknown[]): boolean;
+};
 
 // Default console-based logger
 const defaultLogger: BunWayLogger = {
@@ -56,10 +72,10 @@ function toPort(value: number | string): number {
   return port;
 }
 
-export class BunWayApp extends Router<OwnParamsOnly> {
+export class BunWayApp extends RouterClass<OwnParamsOnly> {
   private settings: AppSettings = { ...DEFAULT_SETTINGS };
   public locals: Record<string, any> = {};
-  private engines: Map<string, (path: string, options: Record<string, unknown>, callback: (err: Error | null, html?: string) => void) => void> = new Map();
+  private engines: Map<string, EngineFn> = new Map();
   private _server: ReturnType<typeof Bun.serve> | null = null;
   private readonly sockets = new Set<BunWebSocket>();
   private _mountpath: string = "/";
@@ -134,15 +150,26 @@ export class BunWayApp extends Router<OwnParamsOnly> {
     return !this.settings[setting];
   }
 
-  engine(ext: string, fn: (path: string, options: Record<string, unknown>, callback: (err: Error | null, html?: string) => void) => void): this {
+  engine(ext: string, fn: EngineFn): this {
     const extension = ext.startsWith(".") ? ext.slice(1) : ext;
     this.engines.set(extension, fn);
     return this;
   }
 
-  getEngine(ext: string): ((path: string, options: Record<string, unknown>, callback: (err: Error | null, html?: string) => void) => void) | undefined {
+  getEngine(ext: string): EngineFn | undefined {
     const extension = ext.startsWith(".") ? ext.slice(1) : ext;
     return this.engines.get(extension);
+  }
+
+  /** Render a view without sending it. */
+  render(view: string, options?: Record<string, unknown>): Promise<string>;
+  render(view: string, options: Record<string, unknown>, callback: (err: Error | null, html?: string) => void): void;
+  render(view: string, callback: (err: Error | null, html?: string) => void): void;
+  render(view: string, options?: any, callback?: (err: Error | null, html?: string) => void): Promise<string> | void {
+    if (typeof options === "function") [options, callback] = [undefined, options];
+    const work = renderView(this, view, options);
+    if (!callback) return work;
+    work.then((html) => callback(null, html), callback);
   }
 
   getSettings(): Readonly<AppSettings> {
@@ -176,11 +203,11 @@ export class BunWayApp extends Router<OwnParamsOnly> {
     if (callback) callback();
   }
 
-  listen(port?: number | string, callback?: () => void): ReturnType<typeof Bun.serve>;
-  listen(port: number | string, hostname: string, callback?: () => void): ReturnType<typeof Bun.serve>;
-  listen(options?: ListenOptions, callback?: () => void): ReturnType<typeof Bun.serve>;
-  listen(callback: () => void): ReturnType<typeof Bun.serve>;
-  listen(...args: Array<number | string | ListenOptions | (() => void) | undefined>): ReturnType<typeof Bun.serve> {
+  listen(port?: number | string, callback?: () => void): BunWayServer;
+  listen(port: number | string, hostname: string, callback?: () => void): BunWayServer;
+  listen(options?: ListenOptions, callback?: () => void): BunWayServer;
+  listen(callback: () => void): BunWayServer;
+  listen(...args: Array<number | string | ListenOptions | (() => void) | undefined>): BunWayServer {
     const callback = args.find((arg): arg is () => void => typeof arg === "function");
     const [first, second] = args;
     const options: ListenOptions =
@@ -220,10 +247,35 @@ export class BunWayApp extends Router<OwnParamsOnly> {
     } as Parameters<typeof Bun.serve<WebSocketData>>[0]);
 
     this._server = server;
+    return this.withNodeMethods(server, callback);
+  }
 
-    if (callback) callback();
+  /** What programs written for Node call on the server they got from listen(). */
+  private withNodeMethods(server: BunServer<WebSocketData>, callback?: () => void): BunWayServer {
+    const { address } = server as unknown as { address: { address: string; family: string; port: number } | null };
+    const events = new EventEmitter();
+    const own = {
+      address: Object.assign(() => address && { address: address.address, family: address.family, port: address.port }, address),
+      close: (done?: () => void) => {
+        void (this._server === server ? this.close() : server.stop()).then(() => {
+          done?.();
+          events.emit("close");
+        });
+        return server;
+      },
+      closeAllConnections: () => void server.stop(true),
+      listening: true,
+    };
+    for (const [name, value] of Object.entries(own)) Object.defineProperty(server, name, { value, configurable: true });
+    for (const name of ["on", "once", "off", "addListener", "removeListener", "removeAllListeners"] as const) {
+      const method = (...args: [string, () => void]) => { events[name](...args); return server; };
+      Object.defineProperty(server, name, { value: method, configurable: true });
+    }
+    Object.defineProperty(server, "emit", { value: events.emit.bind(events), configurable: true });
 
-    return server;
+    process.nextTick(() => events.emit("listening"));
+    callback?.();
+    return server as unknown as BunWayServer;
   }
 
   private async handleWebSocketUpgrade(req: Request, server: BunServer<WebSocketData>): Promise<Response | undefined> {
@@ -302,7 +354,7 @@ export class BunWayApp extends Router<OwnParamsOnly> {
   }
 }
 
-const addRoute = Router.prototype.get;
+const addRoute = RouterClass.prototype.get;
 BunWayApp.prototype.get = function (this: BunWayApp, path: RoutePath, ...handlers: HandlerArgument[]) {
   if (handlers.length === 0 && typeof path === "string") return this.getSettings()[path];
   return addRoute.call(this, path, ...handlers);

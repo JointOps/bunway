@@ -157,12 +157,7 @@ export function serveStatic(root: string, options: StaticOptions = {}): Handler 
       }
     }
 
-    if (req.method === "HEAD") {
-      res.status(200).send(null);
-      return;
-    }
-
-    res.status(200).send(Bun.file(filePath));
+    res.status(200)._sendFilePart(Bun.file(filePath), stat.size, acceptRanges, req.method);
   }
 
   return async (req, res, next) => {

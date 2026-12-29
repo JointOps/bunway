@@ -6,11 +6,7 @@ export type OutgoingHeaders = Record<string, HeaderValue | undefined>;
 
 type Listener = (...args: any[]) => void;
 
-/**
- * The part of Node's ServerResponse that Express middleware relies on: header methods,
- * writeHead(), and the "finish" and "close" events. Stream methods are left out on
- * purpose, because half a stream fails in stranger ways than a missing method.
- */
+/** The part of Node's ServerResponse that Express middleware and stream.pipe() rely on. */
 export abstract class NodeResponse {
   // Created by the first listener, so requests without listeners pay nothing
   private emitter: EventEmitter | null = null;
@@ -19,6 +15,9 @@ export abstract class NodeResponse {
 
   abstract statusCode: number;
   abstract setHeader(name: string, value: HeaderValue): this;
+  abstract hasHeader(name: string): boolean;
+  /** Break the response off, so that the client sees an error. */
+  protected abstract breakOff(error?: Error): void;
   protected abstract isEnded(): boolean;
   protected abstract closeSignal(): AbortSignal | undefined;
 
@@ -72,6 +71,78 @@ export abstract class NodeResponse {
 
   removeListener(event: string, listener: Listener): this {
     return this.off(event, listener);
+  }
+
+  addListener(event: string, listener: Listener): this {
+    return this.on(event, listener);
+  }
+
+  prependListener(event: string, listener: Listener): this {
+    this.events().prependListener(event, listener);
+    return this;
+  }
+
+  prependOnceListener(event: string, listener: Listener): this {
+    this.events().prependOnceListener(event, listener);
+    return this;
+  }
+
+  removeAllListeners(event?: string): this {
+    this.emitter?.removeAllListeners(event);
+    return this;
+  }
+
+  listeners(event: string): Function[] {
+    return this.emitter?.listeners(event) ?? [];
+  }
+
+  rawListeners(event: string): Function[] {
+    return this.emitter?.rawListeners(event) ?? [];
+  }
+
+  eventNames(): (string | symbol)[] {
+    return this.emitter?.eventNames() ?? [];
+  }
+
+  setMaxListeners(count: number): this {
+    this.events().setMaxListeners(count);
+    return this;
+  }
+
+  getMaxListeners(): number {
+    return this.emitter?.getMaxListeners() ?? EventEmitter.defaultMaxListeners;
+  }
+
+  get writable(): boolean {
+    return !this.closed && !this.isEnded();
+  }
+
+  get writableFinished(): boolean {
+    return this.isEnded();
+  }
+
+  get destroyed(): boolean {
+    return this.closed;
+  }
+
+  destroy(error?: Error): this {
+    if (!this.isEnded()) this.breakOff(error);
+    this.announceClose();
+    return this;
+  }
+
+  /** Chunks are sent as they come, so there is nothing to hold back. */
+  cork(): void {}
+  uncork(): void {}
+
+  setHeaders(headers: Headers | Map<string, HeaderValue>): this {
+    for (const [name, value] of headers) {
+      if (headers instanceof Headers && name === "set-cookie") continue;
+      this.setHeader(name, value);
+    }
+    const cookies = headers instanceof Headers ? headers.getSetCookie() : [];
+    if (cookies.length > 0) this.setHeader("set-cookie", cookies);
+    return this;
   }
 
   emit(event: string, ...args: unknown[]): boolean {

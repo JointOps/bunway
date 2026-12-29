@@ -6,8 +6,12 @@ import { existsSync, statSync } from "fs";
 import { join, extname, basename, resolve, relative, isAbsolute } from "path";
 import { hasDotSegment, isInside } from "../utils/path";
 import { getBaseMimeType, getMimeType } from "../utils/mime";
+import { parseByteRange, rangeStillValid } from "../utils/range";
+import { toMilliseconds } from "../utils/duration";
+import { renderView, type ViewContext } from "./view";
+import type { NodeSocket } from "./node-request";
 import { ReportedPromise } from "../utils/reported-promise";
-import { generateBodyETag, sign } from "../utils/crypto";
+import { generateBodyETag, generateETag, sign } from "../utils/crypto";
 import type { Encoder, Encoding } from "../utils/compress";
 
 export interface RenderOptions {
@@ -83,6 +87,8 @@ export class BunResponse extends NodeResponse {
 
   /** Internal: set by compression(). */
   _compression: Compression | null = null;
+  /** Internal: what the router made of this response. */
+  _built: Response | Promise<Response> | null = null;
   private _hooks: (() => void)[] | null = null;
 
   // Streaming support
@@ -107,7 +113,9 @@ export class BunResponse extends NodeResponse {
 
   /** Internal: call `listener` once, when the response is sent, its stream starts, or it fails. */
   _onSent(listener: (err?: unknown) => void): void {
-    this._sentListener = listener;
+    // A router called like middleware waits for the same response as the router around it
+    const other = this._sentListener;
+    this._sentListener = other ? (err) => { other(err); listener(err); } : listener;
   }
 
   /** Internal: call `hook` once, before the headers are sent. */
@@ -137,6 +145,24 @@ export class BunResponse extends NodeResponse {
       if (this._sentListener) this.wakeRouter(err);
       else (this._app?.getLogger?.() ?? console).error(err instanceof Error ? err.stack ?? err.message : String(err));
     });
+  }
+
+  get socket(): NodeSocket | undefined {
+    return this._req?.socket;
+  }
+
+  get connection(): NodeSocket | undefined {
+    return this.socket;
+  }
+
+  setTimeout(milliseconds: number, listener?: () => void): this {
+    this.socket?.setTimeout(milliseconds, listener);
+    return this;
+  }
+
+  protected breakOff(error?: Error): void {
+    if (!this._streaming) this._initStream();
+    this._abort(error ?? new Error("Response destroyed"));
   }
 
   protected isEnded(): boolean {
@@ -746,11 +772,13 @@ export class BunResponse extends NodeResponse {
 
       // Add Cache-Control header if cacheControl !== false
       if (options.cacheControl !== false) {
-        const maxAge = options.maxAge !== undefined ? Math.floor(options.maxAge / 1000) : 0;
+        const maxAge = Math.floor(toMilliseconds(options.maxAge ?? 0, "sendFile(): maxAge") / 1000);
         let cacheValue = `public, max-age=${maxAge}`;
         if (options.immutable) cacheValue += ", immutable";
         this.headersMap().set("cache-control", cacheValue);
       }
+
+      if (options.etag !== false && !this.hasHeader("etag")) this.setHeader("etag", generateETag(fileSize, stat.mtimeMs));
 
       if (options.headers) {
         for (const [key, value] of Object.entries(options.headers)) {
@@ -758,64 +786,7 @@ export class BunResponse extends NodeResponse {
         }
       }
 
-      // Check for Range header
-      const rangeHeader = this._req?.get("range");
-      if (rangeHeader && fileSize > 0) {
-        const index = rangeHeader.indexOf("=");
-        if (index !== -1 && rangeHeader.slice(0, index) === "bytes") {
-          const rangesStr = rangeHeader.slice(index + 1);
-          const firstRange = rangesStr.split(",")[0]?.trim();
-
-          if (firstRange) {
-            const dashIndex = firstRange.indexOf("-");
-            if (dashIndex !== -1) {
-              const startStr = firstRange.slice(0, dashIndex);
-              const endStr = firstRange.slice(dashIndex + 1);
-
-              let start: number;
-              let end: number;
-
-              if (startStr === "") {
-                const suffixLength = parseInt(endStr, 10);
-                if (!isNaN(suffixLength) && suffixLength > 0) {
-                  start = Math.max(0, fileSize - suffixLength);
-                  end = fileSize - 1;
-                } else {
-                  start = 0;
-                  end = fileSize - 1;
-                }
-              } else {
-                start = parseInt(startStr, 10);
-                end = endStr === "" ? fileSize - 1 : parseInt(endStr, 10);
-              }
-
-              if (!isNaN(start) && !isNaN(end) && start <= end && start < fileSize) {
-                if (end >= fileSize) end = fileSize - 1;
-
-                const file = Bun.file(fullPath);
-                this._statusCode = 206;
-                this.headersMap().set("content-range", `bytes ${start}-${end}/${fileSize}`);
-                this.headersMap().set("content-length", String(end - start + 1));
-                this.complete(await file.slice(start, end + 1).arrayBuffer());
-                if (callback) callback();
-                return;
-              }
-
-              // Unsatisfiable range
-              this._statusCode = 416;
-              this.headersMap().set("content-range", `bytes */${fileSize}`);
-              this.complete(null);
-              if (callback) callback();
-              return;
-            }
-          }
-        }
-      }
-
-      // No range or non-bytes range — send full file
-      this.headersMap().set("content-length", String(fileSize));
-      const file = Bun.file(fullPath);
-      this.complete(await file.arrayBuffer());
+      this._sendFilePart(Bun.file(fullPath), fileSize, options.acceptRanges !== false);
       if (callback) callback();
     } catch (err) {
       if (callback) {
@@ -824,6 +795,30 @@ export class BunResponse extends NodeResponse {
         throw err;
       }
     }
+  }
+
+  /** Internal: send a file, or the part of it that the request asks for. */
+  _sendFilePart(file: Blob, size: number, ranges: boolean, method = this._req?.method): void {
+    const range =
+      ranges && this._statusCode === 200 && rangeStillValid(this._req?.get("if-range"), this.get("etag"), this.get("last-modified"))
+        ? parseByteRange(this._req?.get("range"), size)
+        : null;
+    if (range === "unsatisfiable") {
+      this._statusCode = 416;
+      this.setHeader("content-range", `bytes */${size}`);
+      this.removeHeader("content-length");
+      this.complete(null);
+      return;
+    }
+    if (range) {
+      this._statusCode = 206;
+      this.setHeader("content-range", `bytes ${range.start}-${range.end}/${size}`);
+      this.setHeader("content-length", String(range.end - range.start + 1));
+      this.complete(method === "HEAD" ? null : file.slice(range.start, range.end + 1));
+      return;
+    }
+    this.setHeader("content-length", String(size));
+    this.complete(method === "HEAD" ? null : file);
   }
 
   download(filePath: string, filename?: string, options?: SendFileOptions | ((err?: Error) => void), callback?: (err?: Error) => void): Promise<void> {
@@ -1176,100 +1171,25 @@ export class BunResponse extends NodeResponse {
     return this._sent;
   }
 
-  render(view: string, options?: RenderOptions, callback?: (err: Error | null, html?: string) => void): Promise<void> {
+  /** Render a view and send it, or hand the text to `callback` and send nothing. */
+  render(view: string, options?: RenderOptions | RenderCallback, callback?: RenderCallback): Promise<void> {
+    if (typeof options === "function") [options, callback] = [undefined, options];
     return this.reportUnused(this.renderNow(view, options, callback));
   }
 
-  private async renderNow(view: string, options?: RenderOptions, callback?: (err: Error | null, html?: string) => void): Promise<void> {
-    if (typeof options === "function") {
-      callback = options;
-      options = {};
+  private async renderNow(view: string, options?: RenderOptions, callback?: RenderCallback): Promise<void> {
+    let html: string;
+    try {
+      if (!this._app) throw new Error("No app context available for render. Use BunWayApp instead of Router for template rendering.");
+      html = await renderView(this._app as ViewContext, view, { ...this.locals, ...options });
+    } catch (err) {
+      if (!callback) throw err;
+      callback(err as Error);
+      return;
     }
-
-    const opts = options || {};
-
-    if (!this._app) {
-      const err = new Error("No app context available for render. Use BunWayApp instead of Router for template rendering.");
-      if (callback) {
-        callback(err);
-        return;
-      }
-      throw err;
-    }
-
-    const viewEngine = this._app.get("view engine") as string | undefined;
-    const viewsDir = this._app.get("views") as string || "./views";
-
-    // Determine file extension
-    let viewPath = view;
-    let ext = extname(view);
-
-    if (!ext && viewEngine) {
-      ext = `.${viewEngine}`;
-      viewPath = `${view}${ext}`;
-    }
-
-    if (!ext) {
-      const err = new Error("No view engine specified and no file extension provided");
-      if (callback) {
-        callback(err);
-        return;
-      }
-      throw err;
-    }
-
-    // Get the engine
-    const engine = this._app.getEngine(ext);
-    if (!engine) {
-      const err = new Error(`No engine registered for extension "${ext}"`);
-      if (callback) {
-        callback(err);
-        return;
-      }
-      throw err;
-    }
-
-    // Resolve view path
-    const fullPath = resolve(viewsDir, viewPath);
-
-    if (!existsSync(fullPath)) {
-      const err = new Error(`View "${view}" not found at ${fullPath}`);
-      if (callback) {
-        callback(err);
-        return;
-      }
-      throw err;
-    }
-
-    // Merge locals
-    const renderOptions: Record<string, unknown> = {
-      ...this._app.locals,
-      ...this.locals,
-      ...opts,
-    };
-
-    return new Promise((resolvePromise, rejectPromise) => {
-      engine(fullPath, renderOptions, (err, html) => {
-        if (err) {
-          if (callback) {
-            callback(err);
-            resolvePromise();
-            return;
-          }
-          rejectPromise(err);
-          return;
-        }
-
-        if (html) {
-          this.headersMap().set("content-type", "text/html");
-          this.complete(html);
-        }
-
-        if (callback) {
-          callback(null, html);
-        }
-        resolvePromise();
-      });
-    });
+    if (callback) callback(null, html);
+    else this.send(html);
   }
 }
+
+type RenderCallback = (err: Error | null, html?: string) => void;

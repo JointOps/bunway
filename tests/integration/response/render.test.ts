@@ -42,7 +42,7 @@ describe("Template Rendering", () => {
 
       const response = await app.handle(new Request("http://localhost/hello"));
       expect(response.status).toBe(200);
-      expect(response.headers.get("Content-Type")).toBe("text/html");
+      expect(response.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
 
       const body = await response.text();
       expect(body).toBe("Hello, World!");
@@ -189,18 +189,14 @@ describe("Template Rendering", () => {
       });
 
       app.get("/", async (_req, res) => {
-        // Use await to ensure the render completes before handler returns
         await res.render("callback", { value: "Test" }, (_err, html) => {
-          // Callback still gets called, but we use the promise for flow control
-          if (html) {
-            // html is already set by render, this is just for verification
-          }
+          res.send(html + "!"); // as in Express, nothing is sent before
         });
       });
 
       const response = await app.handle(new Request("http://localhost/"));
       const body = await response.text();
-      expect(body).toBe("Callback: Test");
+      expect(body).toBe("Callback: Test!");
     });
 
     it("renders with explicit file extension", async () => {
