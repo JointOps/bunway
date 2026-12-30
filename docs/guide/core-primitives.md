@@ -54,7 +54,7 @@ app.post("/users/:id", (req, res) => {
 | `headers`      | object                   | Request headers: `req.headers.host`, or `req.headers.get("host")` |
 | `cookies`      | `Record<string, string>` | Cookies, also without `cookieParser()` |
 | `signedCookies`| `Record<string, string \| false>` | Signed cookies, checked by `cookieParser(secret)`; `false` if the signature is wrong |
-| `ip` / `ips`   | `string` / `string[]`    | Client address, and the proxy chain, according to `trust proxy` |
+| `ip` / `ips`   | `string` / `string[]`    | Client address, and the proxy chain, according to `trust proxy`. On a machine with IPv6 an IPv4 client appears as `::ffff:127.0.0.1`, as in Node; `ipFilter()`, `rateLimit()` and `trust proxy` treat it as IPv4 |
 | `hostname` / `protocol` / `secure` | | Read `X-Forwarded-Host` and `X-Forwarded-Proto` when the proxy is trusted |
 | `subdomains` / `xhr` | `string[]` / `boolean` | As in Express |
 | `fresh` / `stale` | `boolean`             | Whether the client's cached copy is valid |

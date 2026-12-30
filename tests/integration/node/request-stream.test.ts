@@ -90,7 +90,7 @@ describe("the request as a Node stream", () => {
       version: [req.httpVersion, req.httpVersionMajor, req.httpVersionMinor],
       raw: req.rawHeaders.includes("x-a") || req.rawHeaders.includes("X-A"),
       distinct: req.headersDistinct["x-a"],
-      socket: [req.socket.remoteAddress, req.socket.encrypted, req.socket.readable, req.connection === req.socket, res.socket === req.socket],
+      socket: [req.socket.remoteAddress.replace("::ffff:", ""), req.socket.encrypted, req.socket.readable, req.connection === req.socket, res.socket === req.socket],
       port: req.socket.remotePort > 0,
       trailers: req.trailers,
       aborted: req.aborted,

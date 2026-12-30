@@ -390,6 +390,7 @@ describe("ipFilter", () => {
     expect(await status({ allow: ["10.0.0.0/8", "2001:db8::/32"] }, "2001:db8::5")).toBe(200);
     expect(await status({ allow: ["10.0.0.0/8", "2001:db8::/32"] }, "2001:db9::5")).toBe(403);
     expect(await status({ allow: ["10.0.0.0/8"] }, "::ffff:10.1.2.3")).toBe(200);
+    expect(await status({ deny: ["203.0.113.7"] }, "::ffff:203.0.113.7")).toBe(403);
     expect(await status({ deny: ["192.0.2.7"] }, "192.0.2.7")).toBe(403);
     expect(await status({ deny: ["192.0.2.7"] }, "192.0.2.8")).toBe(200);
     expect(await status({ allow: ["10.0.0.0/8"], deny: ["10.0.0.5"] }, "10.0.0.5")).toBe(403);
