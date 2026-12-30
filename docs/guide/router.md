@@ -408,6 +408,8 @@ app.printRoutes(); // prints method and path of every route
 app.getRegisteredRoutes(); // [{ method: "GET", path: "/x", fullPath: "/api/x" }, …]
 ```
 
+`router.stack` has the same as Express: layers in order, with `name`, `handle` and `route`. It is read-only.
+
 ### Raw body access
 
 ```ts

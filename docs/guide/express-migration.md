@@ -81,9 +81,8 @@ app.listen(3000)
 7. **Default body limit**: 1 MB for `json()`, `urlencoded()` and `text()`, not 100 KB, and `json()` accepts any JSON value. *
 8. **Port in use**: `listen()` throws; Express emits an `error` event. *
 9. **`req.headers`** works as an object and as `Headers`, but is neither itself: pass `req.original.headers` to code that needs a real `Headers` object, or `{ ...req.headers }` for a plain one.
-10. **`res.send(42)`** and `res.send(true)` answer with `text/plain`; Express 5 sends JSON. Use `res.json()`. Express mode does not change this.
-11. **A few Node and Express members are missing**, see [compatibility](./compatibility#missing-members).
-12. **Middleware order still matters**: whatever is registered after a route does not run for it, as in Express.
+10. **`router.stack`** is read-only, and a few rare members behave differently, see [compatibility](./compatibility#limits).
+11. **Middleware order still matters**: whatever is registered after a route does not run for it, as in Express.
 
 ### Express mode
 
@@ -232,7 +231,7 @@ Delete the npm package and update the import. The common options have the same n
 | Sub-app mounting | <span class="badge-same">same</span> | `app.mountpath` + `app.path()` |
 | `app.listen({ tls: opts })` | <span class="badge-plus">differs</span> | No `https.createServer()` |
 | `app.listen()` | <span class="badge-plus">differs</span> | Returns Bun's `Server`. `address()`, `close()` and `on()` work as in Node |
-| `http.createServer(app)` | <span class="badge-same">same</span> | Slower than `app.listen()` |
+| `http.createServer(app)` | <span class="badge-same">same</span> | About as fast as Express on Bun; `app.listen()` is faster |
 | `app.render()`, `app.on("mount")`, `app.request`, `app.response` | <span class="badge-same">same</span> | |
 | `app.set("view engine", "ejs")` | <span class="badge-same">same</span> | Loads the engine by name |
 | `app.close(cb)` | <span class="badge-plus">differs</span> | Express: `server.close(cb)`. Also returns a promise |

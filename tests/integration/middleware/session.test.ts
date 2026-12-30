@@ -4,7 +4,7 @@ import { cookieParser } from "../../../src/middleware/cookie-parser";
 import { sign, signSessionId } from "../../../src/utils/crypto";
 import type { SessionStore } from "../../../src/middleware/session";
 import { SpyStore } from "../../utils/test-helpers";
-import { rmdir, mkdir } from "fs/promises";
+import { rm, mkdir } from "fs/promises";
 
 function buildRequest(
   path: string,
@@ -279,7 +279,7 @@ describe("Session Middleware", () => {
     });
 
     afterEach(async () => {
-      await rmdir(testPath, { recursive: true });
+      await rm(testPath, { recursive: true });
     });
 
     it("stores and retrieves sessions", async () => {

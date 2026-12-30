@@ -224,7 +224,7 @@ interface SessionStore {
   get(sid: string): Promise<SessionData | null>;
   set(sid: string, session: SessionData, maxAge?: number): Promise<void>;
   destroy(sid: string): Promise<void>;
-  touch?(sid: string, session: SessionData): Promise<void>;
+  touch?(sid: string, session: SessionData, maxAge?: number): Promise<void>;
 }
 ```
 
@@ -252,8 +252,8 @@ class RedisStore implements SessionStore {
     await this.redis.del(`sess:${sid}`);
   }
 
-  async touch(sid: string, session: SessionData) {
-    await this.redis.expire(`sess:${sid}`, 86400);
+  async touch(sid: string, _session: SessionData, maxAge?: number) {
+    await this.redis.expire(`sess:${sid}`, maxAge ? Math.ceil(maxAge / 1000) : 86400);
   }
 }
 ```

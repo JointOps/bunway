@@ -242,6 +242,25 @@ app.ws('/stream', {
 });
 ```
 
+## With express-ws
+
+Handlers written for the `express-ws` package work unchanged. Functions instead of a handler object make a route for it:
+
+```ts
+import expressWs from "express-ws";
+
+const app = bunway();
+expressWs(app); // app.listen() now starts a server of node:http
+
+app.ws("/echo", (ws, req) => {
+  ws.on("message", (message) => ws.send(message));
+});
+
+app.listen(3000);
+```
+
+It needs `bun add express-ws express`. Without the package, use a handler object as above: that needs no dependency and runs on Bun's own WebSockets.
+
 ## Type Exports
 
 Import WebSocket types for TypeScript:

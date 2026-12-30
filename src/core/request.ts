@@ -1,4 +1,5 @@
 import { getPathname, getQueryString } from "../utils/url";
+import { LazyRequest } from "./stand-in";
 import { NodeRequest } from "./node-request";
 import { headerView, type HeaderView } from "./header-view";
 import { parseFlat, parseNested, Query, type NestedOptions } from "../utils/qs";
@@ -394,6 +395,11 @@ export class BunRequest<P = Record<string, string>, B = any, Q = QueryValues> ex
   }
 
   get original(): Request {
+    return this._original instanceof LazyRequest ? this._original.real() : this._original;
+  }
+
+  /** The original request, or what stands in for it. */
+  get _source(): Request {
     return this._original;
   }
 

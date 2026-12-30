@@ -17,7 +17,7 @@ The [Express Migration Guide](./express-migration.md) shows what changes, and th
 bun add bunway
 ```
 
-bunway runs on Bun only, not on Node.js.
+bunway runs on Bun only, not on Node.js. Use [Bun 1.4 or later](./compatibility#bun-versions).
 
 ## Hello world
 

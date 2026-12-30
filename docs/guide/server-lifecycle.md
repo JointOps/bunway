@@ -62,7 +62,7 @@ app.server.port;    // 3000
 
 ### Running on a Node server
 
-An app is also a request handler for Node's `http` module. Use that for packages that attach to a server, such as `socket.io` or `ws`, and for `supertest`:
+An app is also a request handler for Node's `http` module. Use that for packages that attach to a server, such as `socket.io`, `ws` or `express-ws`, and for `supertest`:
 
 ```ts
 import { createServer } from "node:http";
@@ -74,7 +74,7 @@ const io = new Server(server);
 server.listen(3000);
 ```
 
-Without such a package, prefer `app.listen()`: it handled about twice as many requests in our measurements. `app.ws()` and `app.close()` belong to `app.listen()`.
+Without such a package, prefer `app.listen()`: it handled about one and a half times as many requests in our measurements. `app.ws()` with a handler object and `app.close()` belong to `app.listen()`.
 
 ## HTTPS / TLS
 

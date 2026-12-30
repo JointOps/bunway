@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `res.redirect()` and `res.location()` encode characters that may not appear in a URL
 - `next("route")` in middleware is a plain `next()`, as in Express
 - `res.json()` sends `application/json; charset=utf-8`
+- `res.send()` of a number or boolean sends JSON, as in Express 5. It sent `text/plain`
 - A conditional `GET` whose `ETag` matches gets `304`
 - **`static`**: `maxAge` is in milliseconds, as documented and as in Express. It was read as seconds: multiply your value by 1000 if you had adjusted it
 - **`logger`**: the line is written when the response is finished, not while the handler runs
@@ -79,6 +80,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`compression`**: `brotli`, `enforceEncoding`, `filter(req, res)`, `res.flush()` and zlib options
 - **`logger`**: `logger.token()`, `logger.format()`, `:req[…]`, `:res[…]`, `:total-time`, `:pid` and arguments such as `:date[iso]`
 - **`jwt`**: `unless()` and `onExpired`. **`csrf`**: `getSessionIdentifier`, `skipCsrfProtection`, `getCsrfTokenFromRequest`, `errorConfig`. **`hpp`**: `checkBodyOnlyForContentType`, nested names. **`methodOverride`**: `methods`. **`errorHandler`**: `log`. **`responseTime`**: a function. **`upload`**: `dest` and storage engines made for `multer`
+- **Express and Node members**: `router.stack` (read-only), the remaining EventEmitter methods of `app`, `res.writeEarlyHints()` and `addTrailers()` under `http.createServer(app)`, and the iterator helpers on `req`
+- **`express-ws`** works: `app.ws(path, (ws, req) => …)` registers a route for it
+- A bunWay app mounted in an Express app passes on what it does not answer
 - `listen()` returns a server with `address()`, `close(callback)` and `on()`
 - `req.params` is typed from the path: `app.get("/users/:id", …)` knows `req.params.id`. Exported as `RouteParams`
 - **`validate`** accepts Zod, Valibot, ArkType and any other Standard Schema, and types `req.body`, `req.query` and `req.params` for the handlers after it
@@ -88,7 +92,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Paths support `{/:id}`, `*path`, several parameters in one segment, and arrays of paths
 - `res.on("finish")`, `res.on("close")`, `res.writeHead()`, `res.setHeader()`, `res.statusMessage`, `res.writableEnded` and `req.signal`
 - `"query parser"` setting: `"simple"`, `"extended"` or a function
-- `bun run compat` sends the same requests to bunWay and Express 5; the result is on the new compatibility page. 55 of 56 packages and patterns work
+- `bun run compat` sends the same requests to bunWay and Express 5; the result is on the new compatibility page. 56 of 56 packages and patterns work
 
 ### Fixed
 - A path with several parameters in a row, such as `/:a:b:c`, took seconds for a long URL

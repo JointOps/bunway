@@ -120,7 +120,7 @@ app.listen(3000)
 - `app.mountpath` and `app.path()` are set when an app is mounted in another.
 - `res.sendFile(path, options?, callback?)` answers Range requests. For paths from a client always pass `root`.
 - A wrong method gives 405 with `Allow`, not 404. Errors are JSON. `app.enable("express mode")` gives the behaviour of Express for these, the 100 KB body limit, X-Powered-By and a port in use.
-- `req` and `res` are Node streams. Packages that attach to a server (socket.io, ws) need `http.createServer(app)`.
+- `req` and `res` are Node streams. Packages that attach to a server (socket.io, ws, express-ws) need `http.createServer(app)`.
 
 ## Key API Surface
 

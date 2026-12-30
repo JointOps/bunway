@@ -215,6 +215,37 @@ export class BunWayApp extends RouterClass<OwnParamsOnly> {
     return this;
   }
 
+  prependListener(event: string, listener: (...args: any[]) => void): this {
+    (this.events ??= new EventEmitter()).prependListener(event, listener);
+    return this;
+  }
+
+  prependOnceListener(event: string, listener: (...args: any[]) => void): this {
+    (this.events ??= new EventEmitter()).prependOnceListener(event, listener);
+    return this;
+  }
+
+  listeners(event: string): Function[] {
+    return this.events?.listeners(event) ?? [];
+  }
+
+  rawListeners(event: string): Function[] {
+    return this.events?.rawListeners(event) ?? [];
+  }
+
+  eventNames(): Array<string | symbol> {
+    return this.events?.eventNames() ?? [];
+  }
+
+  setMaxListeners(count: number): this {
+    (this.events ??= new EventEmitter()).setMaxListeners(count);
+    return this;
+  }
+
+  getMaxListeners(): number {
+    return this.events?.getMaxListeners() ?? EventEmitter.defaultMaxListeners;
+  }
+
   listenerCount(event: string): number {
     return this.events?.listenerCount(event) ?? 0;
   }

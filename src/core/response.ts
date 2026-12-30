@@ -1,4 +1,6 @@
 import type { BunWayLogger, CookieOptions, SendFileOptions } from "../types";
+import type { ServerResponse } from "node:http";
+import { LazyResponse, type CompleteBody } from "./stand-in";
 import type { BunRequest } from "./request";
 import { NodeResponse, type HeaderValue } from "./node-compat";
 import { STATUS_CODES } from "node:http";
@@ -66,6 +68,10 @@ export type FormatHandlers = {
   [contentType: string]: (() => void) | undefined;
 };
 
+const TOKEN = /^[\w!#$%&'*+.^`|~-]+$/;
+/** Visible characters, with spaces only between them. */
+const FIELD_VALUE = /^(?:[\x21-\x7e](?:[\t\x20-\x7e]*[\x21-\x7e])?)?$/;
+
 export class BunResponse extends NodeResponse {
   private _statusCode = 200;
   private _headersMap: Map<string, string> | null = null;
@@ -89,6 +95,8 @@ export class BunResponse extends NodeResponse {
   _compression: Compression | null = null;
   /** Internal: what the router made of this response. */
   _built: Response | Promise<Response> | null = null;
+  /** Internal: what node:http sends this with. It takes the parts of an answer instead of a Response. */
+  _out: ServerResponse | null = null;
   private _hooks: (() => void)[] | null = null;
 
   // Streaming support
@@ -518,14 +526,17 @@ export class BunResponse extends NodeResponse {
 
   send(body?: unknown): this {
     if (this.alreadySent()) return this;
-    // Express auto-detection: object → json(), string → text/html, Buffer/Uint8Array → octet-stream
+    // Express auto-detection: object, number, boolean → json(), string → text/html, Buffer/Uint8Array → octet-stream
     if (body === undefined || body === null) {
       this.complete("");
       return this;
     }
 
-    if (typeof body === "object" && !(body instanceof Uint8Array) && !(body instanceof ArrayBuffer) && !(body instanceof Blob)) {
-      // Object/array → delegate to json()
+    if (ArrayBuffer.isView(body) && !(body instanceof Uint8Array)) body = new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+
+    if (typeof body === "number" || typeof body === "boolean" ||
+      (typeof body === "object" && !(body instanceof Uint8Array) && !(body instanceof ArrayBuffer) && !(body instanceof Blob))) {
+      // As in Express, everything that is neither text nor bytes is JSON
       this.json(body);
       return this;
     }
@@ -1115,11 +1126,27 @@ export class BunResponse extends NodeResponse {
       }
     }
 
-    return new Response(body, {
+    const build = () => new Response(body, {
       status: this._statusCode,
       statusText: this.customReason(),
       headers: this.toHeaders(),
     });
+    return this._out && this.fitsInParts(body) ? new LazyResponse({
+      body,
+      status: this._statusCode,
+      statusText: this.customReason(),
+      headers: this._headersMap,
+      cookies: this._multiHeaders?.get("set-cookie"),
+    }, build) : build();
+  }
+
+  /** What a Response would change or refuse is left to a Response. */
+  private fitsInParts(body: unknown): body is CompleteBody {
+    if (body !== null && typeof body !== "string" && !(body instanceof Uint8Array) && !(body instanceof ArrayBuffer)) return false;
+    if (this._statusCode < 200 || this._statusCode > 599 || [204, 205, 304].includes(this._statusCode)) return false;
+    for (const [name, value] of this._headersMap ?? []) if (!TOKEN.test(name) || !FIELD_VALUE.test(value)) return false;
+    for (const [name, values] of this._multiHeaders ?? []) if (name !== "set-cookie" || !values.every((value) => FIELD_VALUE.test(value))) return false;
+    return true;
   }
 
   /** The encoding to use for a body of `size` bytes, or null to send it as it is. */
@@ -1165,6 +1192,30 @@ export class BunResponse extends NodeResponse {
       statusText: this.customReason(),
       headers: this.toHeaders(),
     });
+  }
+
+  /**
+   * Tell the browser what to load while the answer is prepared. Bun.serve() cannot send this,
+   * or the other informational responses; under http.createServer(app) they are sent.
+   */
+  writeEarlyHints(hints: Record<string, string | string[]>, callback?: () => void): void {
+    if (this._out) this._out.writeEarlyHints(hints, callback);
+    else callback?.();
+  }
+
+  writeContinue(callback?: () => void): void {
+    if (this._out) this._out.writeContinue(callback);
+    else callback?.();
+  }
+
+  writeProcessing(callback?: () => void): void {
+    if (this._out) (this._out as unknown as { writeProcessing(done?: () => void): void }).writeProcessing(callback);
+    else callback?.();
+  }
+
+  /** Headers after a streamed body. Sent under http.createServer(app) only. */
+  addTrailers(headers: Record<string, string>): void {
+    this._out?.addTrailers(headers);
   }
 
   getHeaders(): Headers {

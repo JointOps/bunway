@@ -103,7 +103,7 @@ What has shipped, what may come next, and how to take part.
     <p>Not promised, and without a date.</p>
     <ul>
       <li class="todo">Metrics endpoint (Prometheus)</li>
-      <li class="todo">The <a href="/guide/compatibility#missing-members">Express members that are still missing</a></li>
+      <li class="todo">The <a href="/guide/compatibility#limits">Express members that are still missing</a></li>
     </ul>
   </div>
 </div>

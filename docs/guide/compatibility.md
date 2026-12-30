@@ -13,21 +13,15 @@ Every change to bunWay is compared with a real Express 5 app. Both get the same 
 |---|---|
 | Core behaviour | **35 of 40** checks |
 | Core behaviour in [express mode](./express-migration#express-mode) | **40 of 40** checks |
-| npm packages and Node patterns | **55 of 56** checks |
+| npm packages and Node patterns | **56 of 56** checks |
 
 These are the cases we test, not everything Express can do. Run them yourself with `bun run compat`.
 
 ## What works
 
-`cors`, `helmet`, `morgan`, `compression`, `express-session`, `cookie-parser`, `express-rate-limit`, `body-parser`, `multer`, `express-fileupload`, `express-validator`, `http-proxy-middleware`, `swagger-ui-express`, `serve-static`, `passport`, `connect-timeout`, `response-time`, `method-override`, `socket.io`, `supertest`, `http.createServer(app)`, `ejs`, `express-winston`, `pino-http`, `express-prom-bundle`, `@trpc/server`, `@apollo/server`, `graphql-http`, `express-openapi-validator`, `better-auth`, `express-basic-auth`, `csrf-csrf`, `req.pipe / stream`, `stream.pipe(res)`, `res.on('finish')`, `async throw to error mw`, `express5 /{*splat}`, `express5 optional {/:id}`, `ws`, `express-slow-down`, `connect-flash`, `cookie-session`, `express-jwt`, `passport-jwt`, `serve-favicon`, `serve-index`, `errorhandler`, `hpp`, `pug`, `express-handlebars`, `vhost`, `express-http-proxy`, `i18next-http-middleware`, `apicache`, `req.query.foo (plain object)`
+`cors`, `helmet`, `morgan`, `compression`, `express-session`, `cookie-parser`, `express-rate-limit`, `body-parser`, `multer`, `express-fileupload`, `express-validator`, `http-proxy-middleware`, `swagger-ui-express`, `serve-static`, `passport`, `connect-timeout`, `response-time`, `method-override`, `socket.io`, `supertest`, `http.createServer(app)`, `ejs`, `express-winston`, `pino-http`, `express-prom-bundle`, `@trpc/server`, `@apollo/server`, `graphql-http`, `express-openapi-validator`, `better-auth`, `express-basic-auth`, `csrf-csrf`, `req.pipe / stream`, `stream.pipe(res)`, `res.on('finish')`, `async throw to error mw`, `express5 /{*splat}`, `express5 optional {/:id}`, `ws`, `express-ws`, `express-slow-down`, `connect-flash`, `cookie-session`, `express-jwt`, `passport-jwt`, `serve-favicon`, `serve-index`, `errorhandler`, `hpp`, `pug`, `express-handlebars`, `vhost`, `express-http-proxy`, `i18next-http-middleware`, `apicache`, `req.query.foo (plain object)`
 
-Packages that attach to a server, such as `socket.io` and `ws`, need [`http.createServer(app)`](./server-lifecycle#running-on-a-node-server) instead of `app.listen()`.
-
-## What does not work yet
-
-| Package or pattern | Why | Use instead |
-|---|---|---|
-| `express-ws` | adds `app.ws(path, handler)`, a name that bunWay has already | the built-in [`app.ws()`](./websockets) |
+Packages that attach to a server, such as `socket.io`, `ws` and `express-ws`, need [`http.createServer(app)`](./server-lifecycle#running-on-a-node-server) instead of `app.listen()`.
 
 ## Deliberate differences
 
@@ -41,13 +35,17 @@ Packages that attach to a server, such as `socket.io` and `ws`, need [`http.crea
 | Default `json()` limit | 100 KB | 1 MB |
 | Port already in use | `listen()` emits an `error` event | `listen()` throws |
 
-Outside these checks, `res.send(42)` and `res.send(true)` answer with `text/plain`, where Express 5 sends JSON. Express mode does not change that.
+## Limits
 
-## Missing members
+- `router.stack` lists what is registered, but changing the list changes nothing
+- `Bun.serve()` cannot send informational responses or trailers. `res.writeEarlyHints()`, `writeContinue()`, `writeProcessing()` and `addTrailers()` therefore only work under [`http.createServer(app)`](./server-lifecycle#running-on-a-node-server); under `app.listen()` they do nothing
+- A few internal members of Express and Node are missing, such as `app.init()`, `app.cache` and `res.assignSocket()`
 
-These exist in Express or Node, but not in bunWay:
+## Bun versions
 
-- `router.stack`: use [`app.getRegisteredRoutes()`](./router#list-the-routes) to list the routes
-- `app.listeners()`, `eventNames()`, `rawListeners()`, `prependListener()`, `prependOnceListener()`, `getMaxListeners()` and `setMaxListeners()`. `on()`, `once()`, `off()` and `emit()` exist
-- `res.writeEarlyHints()`, `writeContinue()`, `writeProcessing()` and `addTrailers()`
-- The iterator helpers of Node streams on `req`, such as `map()` and `toArray()`. `for await` works
+Use Bun 1.4 or later: all tests pass on 1.4.0, 1.4.5 and 1.5.0. On 1.3.14 and 1.2.23 everything we test works except this:
+
+- the `cookies` package, and `cookie-session` with it, set no cookies
+- `app.close()` keeps waiting while WebSockets are open
+- `res.destroy()` during a streamed answer: the client may take it for complete
+- under `http.createServer(app)`, informational responses do not arrive

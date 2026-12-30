@@ -5,9 +5,8 @@ import { join } from "node:path";
 const ROOT = join(import.meta.dir, "..");
 const { core, packages } = await Bun.file(join(ROOT, "tests/ecosystem/results.json")).json();
 
-const NOTES = {
-  "express-ws": ["adds `app.ws(path, handler)`, a name that bunWay has already", "the built-in [`app.ws()`](./websockets)"],
-};
+/** For what does not work: name: [why, what to use instead]. */
+const NOTES = {};
 
 const names = Object.keys(packages);
 const works = names.filter((name) => packages[name].bunway === "PASS");
@@ -40,15 +39,15 @@ These are the cases we test, not everything Express can do. Run them yourself wi
 
 ${works.map((name) => `\`${name}\``).join(", ")}
 
-Packages that attach to a server, such as \`socket.io\` and \`ws\`, need [\`http.createServer(app)\`](./server-lifecycle#running-on-a-node-server) instead of \`app.listen()\`.
+Packages that attach to a server, such as \`socket.io\`, \`ws\` and \`express-ws\`, need [\`http.createServer(app)\`](./server-lifecycle#running-on-a-node-server) instead of \`app.listen()\`.
 
-## What does not work yet
+${fails.length ? `## What does not work yet
 
 | Package or pattern | Why | Use instead |
 |---|---|---|
 ${fails.map((name) => `| \`${name}\` | ${NOTES[name][0]} | ${NOTES[name][1]} |`).join("\n")}
 
-## Deliberate differences
+` : ""}## Deliberate differences
 
 \`app.enable("express mode")\` switches all five to the behaviour of Express.
 
@@ -60,16 +59,20 @@ ${fails.map((name) => `| \`${name}\` | ${NOTES[name][0]} | ${NOTES[name][1]} |`)
 | Default \`json()\` limit | 100 KB | 1 MB |
 | Port already in use | \`listen()\` emits an \`error\` event | \`listen()\` throws |
 
-Outside these checks, \`res.send(42)\` and \`res.send(true)\` answer with \`text/plain\`, where Express 5 sends JSON. Express mode does not change that.
+## Limits
 
-## Missing members
+- \`router.stack\` lists what is registered, but changing the list changes nothing
+- \`Bun.serve()\` cannot send informational responses or trailers. \`res.writeEarlyHints()\`, \`writeContinue()\`, \`writeProcessing()\` and \`addTrailers()\` therefore only work under [\`http.createServer(app)\`](./server-lifecycle#running-on-a-node-server); under \`app.listen()\` they do nothing
+- A few internal members of Express and Node are missing, such as \`app.init()\`, \`app.cache\` and \`res.assignSocket()\`
 
-These exist in Express or Node, but not in bunWay:
+## Bun versions
 
-- \`router.stack\`: use [\`app.getRegisteredRoutes()\`](./router#list-the-routes) to list the routes
-- \`app.listeners()\`, \`eventNames()\`, \`rawListeners()\`, \`prependListener()\`, \`prependOnceListener()\`, \`getMaxListeners()\` and \`setMaxListeners()\`. \`on()\`, \`once()\`, \`off()\` and \`emit()\` exist
-- \`res.writeEarlyHints()\`, \`writeContinue()\`, \`writeProcessing()\` and \`addTrailers()\`
-- The iterator helpers of Node streams on \`req\`, such as \`map()\` and \`toArray()\`. \`for await\` works
+Use Bun 1.4 or later: all tests pass on 1.4.0, 1.4.5 and 1.5.0. On 1.3.14 and 1.2.23 everything we test works except this:
+
+- the \`cookies\` package, and \`cookie-session\` with it, set no cookies
+- \`app.close()\` keeps waiting while WebSockets are open
+- \`res.destroy()\` during a streamed answer: the client may take it for complete
+- under \`http.createServer(app)\`, informational responses do not arrive
 `;
 await Bun.write(join(ROOT, "docs/guide/compatibility.md"), page);
 console.log(`docs/guide/compatibility.md: core ${same}/${Object.keys(core).length}, packages ${works.length}/${names.length}`);

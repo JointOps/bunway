@@ -175,7 +175,30 @@ Median requests per second of five runs of 2 seconds, taken in turns (`wrk -t2 -
 | `/route50/:id` | 51,855 | 37,794 | 1.37× |
 | `/mw10` | 55,657 | 40,227 | 1.38× |
 
-These are requests to `app.listen()`. Under `http.createServer(app)` bunWay handled about half as many.
+Requests to `app.listen()`.
+
+## Other frameworks and `http.createServer()`
+
+Median requests per second of five runs of 1 second, taken in turns on the same machine on the same day, but in a separate and noisier session (runs differ by up to about 30%), so compare only within a table. Hono 4.13, Elysia 1.4, Fastify 5.12 and Express 5.3:
+
+| | Runtime | `/json` | `/params/:id` | `/route50/:id` | `/mw10` |
+|---|---|---|---|---|---|
+| Elysia | Bun 1.4.5 | 96k | 91k | 86k | 89k |
+| Hono | Bun 1.4.5 | 72k | 61k | 60k | 33k |
+| **bunWay** | Bun 1.4.5 | 55k | 44k | 45k | 48k |
+| Express 5 | Bun 1.4.5 | 32k | 34k | 25k | 29k |
+| Fastify | Node.js 22 | 42k | 39k | 38k | 40k |
+| Express 5 | Node.js 22 | 11k | 11k | 10k | 9k |
+
+Hono and Elysia are faster in most of these, with APIs of their own. bunWay is for apps that want the Express API.
+
+bunWay under a server of `node:http`, which packages such as `socket.io` need (`NODE_HTTP=1`):
+
+| | Runtime | `/json` | `/params/:id` | `/route50/:id` | `/mw10` |
+|---|---|---|---|---|---|
+| bunWay, `app.listen()` | Bun 1.4.5 | 46k | 42k | 46k | 44k |
+| bunWay, `http.createServer(app)` | Bun 1.4.5 | 30k | 30k | 30k | 29k |
+| Express 5 | Bun 1.4.5 | 34k | 31k | 25k | 29k |
 
 ---
 

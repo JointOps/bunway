@@ -53,7 +53,7 @@ const copyInstall = async () => {
           <span class="stat-label">middleware</span>
         </div>
         <div class="stat">
-          <span class="stat-value">55/56</span>
+          <span class="stat-value">56/56</span>
           <span class="stat-label"><a href="/guide/compatibility">packages work</a></span>
         </div>
       </div>

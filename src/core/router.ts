@@ -1,7 +1,7 @@
 import { canonicalPath } from "../utils/path";
 import type { Server as BunServer } from "bun";
 import { METHODS, ServerResponse, type IncomingMessage } from "node:http";
-import { handleNodeRequest } from "./node-server";
+import { adoptSocket, handleNodeRequest, type NodeExchange } from "./node-server";
 import { BunRequest } from "./request";
 import { BunResponse } from "./response";
 import type {
@@ -34,6 +34,24 @@ interface Layer {
   handlers: Handler[];
   router?: Router;
 }
+
+/** One entry of `router.stack`, as in Express. */
+export interface RouterLayer {
+  /** The function's name, "router" or "mounted_app", or "handle" for a route. */
+  readonly name: string;
+  readonly handle: Function;
+  /** Where it is mounted; undefined for middleware that runs on every path. */
+  readonly path: string | RegExp | undefined;
+  readonly route?: {
+    readonly path: RoutePath;
+    /** Such as `{ get: true }`, or `{ _all: true }`. */
+    readonly methods: Readonly<Record<string, boolean>>;
+    readonly stack: ReadonlyArray<{ readonly name: string; readonly method: string | undefined; readonly handle: Function }>;
+  };
+}
+
+/** What express-ws passes to the functions of `app.ws()`: a socket of the "ws" package. */
+export type SocketHandler = (socket: any, req: BunRequest<any, any, any>, next: (err?: unknown) => void) => unknown;
 
 /** Middleware that must pass before a WebSocket upgrade, with the path each group sees. */
 export interface WebSocketGuard {
@@ -74,6 +92,7 @@ const HANGING_AFTER = 5000;
 
 const isPath = (value: unknown): value is string | RegExp => typeof value === "string" || value instanceof RegExp;
 const isPromise = (value: unknown): value is Promise<unknown> => typeof (value as Promise<unknown> | undefined)?.then === "function";
+const nameOf = (handler: Function) => handler.name || "<anonymous>";
 const joinPath = (parent: string, child: string) => (parent.endsWith("/") ? parent.slice(0, -1) + child : parent + child);
 
 /** Split a handler list into normal handlers and error handlers, which take four arguments. */
@@ -114,6 +133,7 @@ export class RouterClass<Inherited = Record<string, string>> extends Callable {
   private errorHandlerOrder: number[] = []; // where each of them was registered
   protected layers: Layer[] = [];
   private runs: MergedLayer[] | null = null;
+  private readonly listed: RouterLayer[] = [];
   private order = 0;
   protected routerOptions: RouterOptions;
   protected paramHandlers: Map<string, ParamHandler[]> = new Map();
@@ -141,6 +161,27 @@ export class RouterClass<Inherited = Record<string, string>> extends Callable {
     this._appContext = context;
   }
 
+  /** Everything registered here, in order. To look at only: changing the list would change nothing. */
+  get stack(): readonly RouterLayer[] {
+    return Object.freeze([...this.listed]);
+  }
+
+  get params(): Record<string, ParamHandler[]> {
+    return Object.fromEntries(this.paramHandlers);
+  }
+
+  get mergeParams(): boolean {
+    return this._mergeParams;
+  }
+
+  get caseSensitive(): boolean {
+    return this.routerOptions.caseSensitive === true;
+  }
+
+  get strict(): boolean {
+    return this.routerOptions.strict === true;
+  }
+
   param(name: string, handler: ParamHandler): this {
     const handlers = this.paramHandlers.get(name) || [];
     handlers.push(handler);
@@ -152,6 +193,19 @@ export class RouterClass<Inherited = Record<string, string>> extends Callable {
   _addRoutes(methods: string[], path: RoutePath, args: HandlerArgument[]): this {
     const { handlers, errorHandlers } = sortHandlers("A route", args);
     const listed = methods === ALL ? COMMON_METHODS : methods;
+    const names = methods === ALL ? ["_all"] : methods.map((method) => method.toLowerCase());
+    this.listed.push({
+      name: "handle",
+      handle: (req: BunRequest, res: BunResponse, next: (err?: unknown) => void) => handlers.length > 0 ? handlers[0]!(req, res, next) : next(),
+      path: undefined,
+      route: {
+        path,
+        methods: Object.fromEntries(names.map((name) => [name, true])),
+        stack: names.flatMap((name) => (args as unknown[]).flat(Infinity).map((handle) => ({
+          name: nameOf(handle as Function), method: name === "_all" ? undefined : name, handle: handle as Function,
+        }))),
+      },
+    });
     for (const one of (Array.isArray(path) ? path : [path])) {
       const order = this.order++;
       if (one instanceof RegExp) {
@@ -236,9 +290,11 @@ export class RouterClass<Inherited = Record<string, string>> extends Callable {
         if (item instanceof RouterClass) {
           flush();
           this.mount(path ?? "/", item);
+          this.listed.push({ name: "mountpath" in item ? "mounted_app" : "router", handle: item, path: path ?? undefined });
           continue;
         }
         const { handlers, errorHandlers } = sortHandlers("use()", [item as Handler]);
+        this.listed.push({ name: nameOf(item), handle: item, path: path ?? undefined });
         group.push(...handlers);
         for (const handler of errorHandlers) this.addErrorHandler(path, handler);
       }
@@ -298,12 +354,24 @@ export class RouterClass<Inherited = Record<string, string>> extends Callable {
       callback(router);
     }
     this.addLayer(prefix, [], router);
+    this.listed.push({ name: "router", handle: router, path: prefix });
     return this;
   }
 
   ws(path: string, handlers: WebSocketHandlers): this;
   ws(path: string, ...args: [...Handler[], WebSocketHandlers]): this;
-  ws(path: string, ...args: (Handler | WebSocketHandlers)[]): this {
+  /** With functions alone: a route for the express-ws package, which passes sockets of "ws". */
+  ws(path: string, ...handlers: SocketHandler[]): this;
+  ws(path: string, ...args: (Handler | WebSocketHandlers | SocketHandler)[]): this {
+    if (typeof args[args.length - 1] === "function") {
+      const steps = (args as SocketHandler[]).map((handler): Handler => (req, _res, next) => {
+        const { ws } = req as { ws?: unknown };
+        if (!ws) return next();
+        (req as { wsHandled?: boolean }).wsHandled = true;
+        return handler(ws, req, next) as ReturnType<Handler>;
+      });
+      return this._addRoutes(["GET"], `${path.replace(/\/$/, "")}/.websocket`, steps);
+    }
     const { source, keys } = compilePath(path);
     const regex = new RegExp(`^${source}$`, this.routerOptions.caseSensitive ? "" : "i");
 
@@ -463,7 +531,7 @@ export class RouterClass<Inherited = Record<string, string>> extends Callable {
   /** Internal: `router(req, res, next)`, or `app(req, res)` as the listener of a Node server. */
   _call(req: BunRequest | IncomingMessage, res: BunResponse | ServerResponse, next?: (err?: unknown) => void): Promise<unknown> {
     if (!(req instanceof BunRequest) || !(res instanceof BunResponse)) {
-      return handleNodeRequest((request, server) => this.handle(request, server), req as IncomingMessage, res as ServerResponse);
+      return this.handle(req as IncomingMessage, res as ServerResponse, next);
     }
     const { app, params } = req;
     const work = this.dispatch(req, res, params as Params, true).then((response) => {
@@ -481,15 +549,33 @@ export class RouterClass<Inherited = Record<string, string>> extends Callable {
   /** Called before anything else runs for a request. */
   protected begin(_res: BunResponse): void {}
 
-  async handle(original: Request, server?: BunServer<unknown>): Promise<Response> {
+  handle(request: Request, server?: BunServer<unknown>): Promise<Response>;
+  /** Answer a request of node:http. `done` runs instead of a 404 when nothing here answers. */
+  handle(message: IncomingMessage, out: ServerResponse, done?: () => void): Promise<void>;
+  async handle(request: Request | IncomingMessage, server?: BunServer<unknown> | ServerResponse, done?: () => void): Promise<Response | void> {
+    if (!("rawHeaders" in request)) return (await this.respond(request, server as BunServer<unknown> | undefined))!;
+    return handleNodeRequest((...args) => this.respond(...args), request, server as ServerResponse, done);
+  }
+
+  private async respond(original: Request, server?: BunServer<unknown>, node?: NodeExchange): Promise<Response | null> {
     const req = new BunRequest(original, getPathname(original.url));
     const res = new BunResponse();
     res.setReq(req);
+    if (node) {
+      res._out = node.out;
+      if (node.message.ws) adoptSocket(req, node.message);
+    }
     this.begin(res);
     if (server?.requestIP) req.setSocketIp(req.setServer(server)?.address ?? null);
 
     try {
-      return (await this.dispatch(req, res)) ?? (await this.unmatched(req, res));
+      const response = await this.dispatch(req, res);
+      if (response) return response;
+      if (node?.done && !res.headersSent) {
+        node.done();
+        return null;
+      }
+      return await this.unmatched(req, res);
     } catch (err) {
       // The response itself could not be built. Without this, Bun would show its own error
       // page, which includes source code when NODE_ENV is not "production".
@@ -855,7 +941,7 @@ export class RouterClass<Inherited = Record<string, string>> extends Callable {
 
   /** Outside production, say so when a handler neither responds nor calls next(). */
   private watchForHang(req: BunRequest, res: BunResponse): (() => void) | undefined {
-    if ((req.app?.get("env") ?? process.env.NODE_ENV) === "production") return undefined;
+    if ((req.app?.get("env") ?? process.env.NODE_ENV) === "production" || "ws" in req) return undefined;
     const signal = req.signal;
     const stop = () => {
       clearTimeout(timer);

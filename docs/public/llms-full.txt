@@ -280,7 +280,7 @@ req.acceptsLanguages("en", "fr") // "en" matches Accept-Language: en-US
 res.send("Hello")        // Content-Type: text/html; charset=utf-8
 res.send({ ok: true })   // Content-Type: application/json (delegates to json())
 res.send(buffer)         // Content-Type: application/octet-stream
-res.send(42)             // Content-Type: text/plain (Express 5 sends JSON)
+res.send(42)             // Content-Type: application/json, also for booleans
 ```
 
 ### Paths
@@ -901,7 +901,7 @@ app.set("trust proxy", "10.0.0.5") // or its address, a range such as "10.0.0.0/
 ### What changes
 1. Import from `"bunway"` instead of `"express"`
 2. Call `bunway()` instead of `express()`
-3. Packages that attach to a server (socket.io, ws) need `http.createServer(app)` instead of `app.listen()`. Tested packages: https://bunway.jointops.dev/guide/compatibility.html
+3. Packages that attach to a server (socket.io, ws, express-ws) need `http.createServer(app)` instead of `app.listen()`. Tested packages: https://bunway.jointops.dev/guide/compatibility.html
 4. Differences: 405 instead of 404 for a wrong method, JSON error pages, no X-Powered-By, 1 MB JSON limit, listen() throws when the port is taken. `app.enable("express mode")` switches all of these to what Express does
 
 The handler signature `(req, res, next)` is the same. Middleware and routes run in the order written: put auth before the routes it guards.
@@ -951,7 +951,7 @@ It has 2,700+ tests, is compared with Express 5 in CI and has no production depe
 The same API with some documented differences, 1.2-1.6x the requests per second of Express on the same Bun runtime in our benchmark, no dependencies, types included, and 31 middleware built in.
 
 ### Can I use my existing Express middleware with bunWay?
-bunWay includes built-in equivalents for the most common Express middleware. Third-party middleware is tested against bunWay and Express 5: 55 of 56 packages and patterns work.
+bunWay includes built-in equivalents for the most common Express middleware. Third-party middleware is tested against bunWay and Express 5: 56 of 56 packages and patterns work.
 
 ### Does bunWay support TypeScript?
 Yes, natively. bunWay is written in TypeScript with strict mode. All types are included — no @types packages needed. Types include BunRequest, BunResponse, NextFunction, Router, Handler, and all middleware option types.
@@ -991,9 +991,9 @@ Anywhere Bun runs, for example with the `oven/bun` Docker image. Start with `bun
 ### What Express features are NOT supported?
 - `app.listen()` returns Bun's server, not an `http.Server`; use `http.createServer(app)` where a package needs one
 - `req.headers` is not a real `Headers` object; pass `req.original.headers` where one is needed
-- `express-ws`: use the built-in `app.ws()`
-- `res.send(42)` and `res.send(true)` answer with text/plain, where Express 5 sends JSON
-- Missing members: `router.stack`; `app.listeners()`, `setMaxListeners()` and a few other EventEmitter methods (`on`, `once`, `off` and `emit` exist); `res.writeEarlyHints()`, `res.writeContinue()`, `res.addTrailers()`
+- `router.stack` is read-only
+- `res.writeEarlyHints()`, `res.writeContinue()`, `res.writeProcessing()` and `res.addTrailers()` only work under `http.createServer(app)`
+- Bun before 1.4: `cookie-session` and a few details do not work
 
 ## Project Info
 
@@ -1005,6 +1005,6 @@ Anywhere Bun runs, for example with the `oven/bun` Docker image. Start with `bun
 - License: MIT
 - Author: JointOps (https://jointops.dev)
 - Test suite: 2,700+ tests
-- Express compatibility: 35 of 40 core checks, 55 of 56 packages and patterns, measured against Express 5
+- Express compatibility: 35 of 40 core checks, 56 of 56 packages and patterns, measured against Express 5
 - Production dependencies: 0
 - Built-in middleware: 31

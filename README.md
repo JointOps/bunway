@@ -57,7 +57,7 @@ bunWay ships all of that in a single import with zero dependencies.
 | **Middleware** | Install, configure, and maintain separately | **31 built-in**, one import |
 | **TypeScript** | `@types/express` + build step | Native. Strict types included. |
 | **TLS/HTTPS** | `https.createServer(opts, app)` | `app.listen({ tls: { cert, key } })` |
-| **API compatibility** | — | Tested against Express 5: [35 of 40 core checks, 55 of 56 packages and patterns](https://bunway.jointops.dev/guide/compatibility.html) |
+| **API compatibility** | — | Tested against Express 5: [35 of 40 core checks, 56 of 56 packages and patterns](https://bunway.jointops.dev/guide/compatibility.html) |
 | **Speed** | 1× (Express on Bun) | 1.2–1.6× in [our benchmark](./benchmark), same machine and runtime |
 
 ### By the numbers
@@ -106,7 +106,7 @@ bunWay implements the Express API on `Bun.serve()`. CI sends the same requests t
 |---------|--------|-------|
 | `app.get()`, `post()`, `put()`, `delete()` | Same | All HTTP methods |
 | `app.patch()`, `options()`, `head()` | Same | And `propfind()`, `purge()`, `query()`: every method Node knows |
-| `http.createServer(app)` | Same | Slower than `app.listen()`; for packages that need a Node server |
+| `http.createServer(app)` | Same | `app.listen()` is faster; for packages that need a Node server |
 | `app.render()`, `app.on("mount")`, `app.request`, `app.response` | Same | |
 | `app.use(middleware)` | Same | Middleware chains |
 | `app.route('/path').get().post()` | Same | Chainable routes |

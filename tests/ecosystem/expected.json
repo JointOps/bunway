@@ -106,6 +106,7 @@
     "express-slow-down",
     "express-validator",
     "express-winston",
+    "express-ws",
     "express5 /{*splat}",
     "express5 optional {/:id}",
     "graphql-http",

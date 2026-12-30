@@ -7,6 +7,7 @@ const STREAM_METHODS = [
   "on", "once", "off", "addListener", "removeListener", "removeAllListeners", "prependListener", "prependOnceListener",
   "emit", "listeners", "rawListeners", "listenerCount", "eventNames", "setMaxListeners", "getMaxListeners",
   "pipe", "unpipe", "pause", "resume", "isPaused", "read", "unshift", "setEncoding", "wrap",
+  "compose", "drop", "every", "filter", "find", "flatMap", "forEach", "iterator", "map", "push", "reduce", "some", "take", "toArray",
 ] as const;
 const STREAM_PROPERTIES = [
   "readableEnded", "readableFlowing", "readableLength", "readableHighWaterMark", "readableObjectMode", "readableEncoding",
@@ -33,11 +34,11 @@ export class NodeSocket extends EventEmitter {
 
   constructor(private readonly request: NodeRequest, address: string, peer: PeerAddress | null, private readonly server: BunServer<unknown> | null) {
     super();
-    this.encrypted = request.original.url.startsWith("https:");
+    this.encrypted = request._source.url.startsWith("https:");
     this.remoteAddress = address;
     this.remotePort = peer?.port;
     this.remoteFamily = peer?.family;
-    request.original.signal.addEventListener("abort", () => this.closed(), { once: true });
+    request._source.signal.addEventListener("abort", () => this.closed(), { once: true });
   }
 
   /** Allow the connection to be idle for this long. 0: without limit, as event streams need. */
@@ -87,6 +88,8 @@ export abstract class NodeRequest {
   aborted = false;
 
   abstract get original(): Request;
+  /** Internal: `original`, or what stands in for it. */
+  abstract get _source(): Request;
   abstract get res(): BunResponse | undefined;
   /** The address the connection comes from, whatever a proxy says. */
   protected abstract peerIp(): string;
@@ -96,7 +99,7 @@ export abstract class NodeRequest {
   /** Internal: the server the request came in on. */
   setServer(server: BunServer<unknown>): PeerAddress | null {
     this._server = server;
-    return (this._peer = server.requestIP(this.original));
+    return (this._peer = server.requestIP(this._source));
   }
 
   /** Whether someone reads the body as a stream, so that it cannot be read in another way. */
@@ -114,7 +117,7 @@ export abstract class NodeRequest {
     const stream = (this._stream = new Readable({
       read() {
         if (!self._reading) {
-          if (!self.bodyTaken()) reader = self.original.body?.getReader() as typeof reader;
+          if (!self.bodyTaken()) reader = self._source.body?.getReader() as typeof reader;
           self._reading = true;
         }
         if (!reader) {
@@ -134,7 +137,7 @@ export abstract class NodeRequest {
     // As in Node: without a listener, a client that left is no reason to end the process
     const fail = (error: Error) => stream.destroy(stream.listenerCount("error") > 0 ? error : undefined);
 
-    this.original.signal.addEventListener("abort", () => {
+    this._source.signal.addEventListener("abort", () => {
       if (stream.destroyed || self.res?.writableEnded) return;
       self.aborted = true;
       stream.emit("aborted");
@@ -153,7 +156,7 @@ export abstract class NodeRequest {
   }
 
   get complete(): boolean {
-    return this.bodyTaken() || this.original.body === null || this._stream?.readableEnded === true;
+    return this.bodyTaken() || this._source.body === null || this._stream?.readableEnded === true;
   }
 
   get readable(): boolean {
@@ -166,12 +169,12 @@ export abstract class NodeRequest {
   }
 
   get rawHeaders(): string[] {
-    return [...this.original.headers].flat();
+    return [...this._source.headers].flat();
   }
 
   get headersDistinct(): Record<string, string[]> {
     const distinct: Record<string, string[]> = {};
-    for (const [name, value] of this.original.headers) (distinct[name] ??= []).push(value);
+    for (const [name, value] of this._source.headers) (distinct[name] ??= []).push(value);
     return distinct;
   }
 
@@ -196,6 +199,7 @@ export interface NodeRequest extends Pick<Readable, (typeof STREAM_METHODS)[numb
   readonly httpVersionMinor: number;
   readonly trailers: Record<string, string>;
   readonly rawTrailers: string[];
+  readonly trailersDistinct: Record<string, string[]>;
 }
 
 const prototype = NodeRequest.prototype as unknown as Record<string, unknown> & { stream(): any };
@@ -212,6 +216,6 @@ for (const name of STREAM_PROPERTIES) {
 for (const [name, value] of Object.entries({ httpVersion: "1.1", httpVersionMajor: 1, httpVersionMinor: 1 })) {
   Object.defineProperty(prototype, name, { configurable: true, writable: true, value });
 }
-for (const [name, empty] of [["trailers", () => ({})], ["rawTrailers", () => []]] as const) {
+for (const [name, empty] of [["trailers", () => ({})], ["trailersDistinct", () => ({})], ["rawTrailers", () => []]] as const) {
   Object.defineProperty(prototype, name, { configurable: true, get: empty });
 }
