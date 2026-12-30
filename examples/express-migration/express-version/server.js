@@ -75,7 +75,8 @@ const storage = multer.diskStorage({
 
 const upload = multer({
   storage,
-  limits: { fileSize: 5 * 1024 * 1024 },
+  // Without fieldArrayIndexLimit a field named "a[4294967294]" can block the server
+  limits: { fileSize: 5 * 1024 * 1024, fieldArrayIndexLimit: 100 },
   fileFilter: (req, file, cb) => {
     if (file.mimetype.startsWith("image/")) {
       cb(null, true);

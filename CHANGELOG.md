@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`passport`**: the session id changes on login and logout
 - **`jwt`**: rejects malformed headers, non-numeric `exp`/`nbf`, and HMAC tokens checked against a PEM public key
 - **`csrf`**: also checks the original method when `methodOverride` changed it
+- **Example app**: `multer` 1.x is replaced by 2.5 with `fieldArrayIndexLimit`. bunWay's own `upload()` does not have that flaw
 - **`sse`**, **`res.cookie`**, **`res.attachment`**: values can no longer inject fields, attributes or parameters
 
 ### Breaking

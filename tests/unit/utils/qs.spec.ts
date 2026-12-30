@@ -102,4 +102,9 @@ describe("hpp()", () => {
     const { url } = serve((app) => { app.use(hpp()); app.get("/", (q: any, s: any) => s.json(q.query)); });
     expect((await fetch(url + "/?a=%zz&a=%E0%A4%A")).status).toBe(200);
   });
+
+  it("turns a huge index into a key instead of a huge array", () => {
+    const { items } = parseNested("items[4294967294]=a&items[x]=b") as { items: Record<string, string> };
+    expect(items).toEqual({ "4294967294": "a", x: "b" });
+  });
 });

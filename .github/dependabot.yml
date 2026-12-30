@@ -52,13 +52,12 @@ updates:
     commit-message:
       prefix: "ci(deps)"
 
-  # Benchmark directory dependencies (if separate)
+  # The Express example, which has dependencies of its own
   - package-ecosystem: npm
-    directory: "/benchmark"
+    directory: "/examples/express-migration/express-version"
     schedule:
       interval: monthly
     labels:
       - dependencies
-      - benchmark
     commit-message:
-      prefix: "chore(benchmark)"
+      prefix: "chore(examples)"
