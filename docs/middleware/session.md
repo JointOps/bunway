@@ -329,4 +329,4 @@ import { session } from 'bunway';
 app.use(session({ secret: 'my-secret' }));
 ```
 
-Differences: `cookie.maxAge` is 24 hours by default (`express-session`: until the browser closes) and `cookie.sameSite` is `'lax'`; `cookie.domain`, `proxy` and `unset` do not exist; `secret` is required. The `express-session` package itself runs on bunWay too.
+Differences: `cookie.maxAge` is 24 hours by default (`express-session`: until the browser closes) and `cookie.sameSite` is `'lax'`; `secret` is required; and stores written for `express-session` go through `fromExpressStore()`. The `express-session` package itself runs on bunWay too.

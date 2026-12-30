@@ -172,7 +172,7 @@ app.ws("/chat", { open(ws) {}, message(ws, msg) {}, close(ws) {} })
 
 - Elysia: its own API with schema validation and end-to-end types, mainly for Bun
 - Hono: its own API, runs on Bun, Node.js, Deno and Cloudflare Workers
-- Express: runs on Bun too. bunWay answers 1.4-1.6x as many requests per second in our benchmark, and needs no further packages
+- Express: runs on Bun too. bunWay answers 1.2-1.6x as many requests per second in our benchmark, and needs no further packages
 
 ## Project Info
 

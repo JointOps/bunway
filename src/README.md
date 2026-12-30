@@ -75,6 +75,16 @@ That's CORS, security headers, parameter pollution protection, rate limiting, lo
 | JWT auth | `express-jwt` | `jwt()` / `jwtSign()` / `jwtDecode()` |
 | Passport auth | `passport` | `passportInitialize()` / `passportSession()` / `passportAuthenticate()` |
 | Token rotation | Custom | `tokenVault()` |
+| CSRF protection without tokens | Custom | `originCheck()` |
+| Allow or refuse addresses | `express-ipfilter` | `ipFilter()` |
+| Server-Sent Events | `express-sse` | `sse()` |
+| Request IDs | `express-request-id` | `requestId()` |
+| Response time header | `response-time` | `responseTime()` |
+| Server-Timing header | `server-timing` | `serverTiming()` |
+| PUT and DELETE from forms | `method-override` | `methodOverride()` |
+| Favicon | `serve-favicon` | `favicon()` |
+| One address per page | `express-slash` | `trailingSlash()` |
+| Language of the visitor | Custom | `detectLanguage()` |
 
 The [docs](https://bunway.jointops.dev/middleware/index.html) list where the options differ. Many of the original packages run on bunWay too.
 

@@ -1,6 +1,6 @@
 ---
 title: Roadmap & Contributions
-description: Explore bunWay's community roadmap, contribution guidelines, and current focus areas for Bun-native features.
+description: Explore bunWay's community roadmap, what has shipped, and how to contribute.
 ---
 
 # Roadmap & Contributions
@@ -61,7 +61,7 @@ What has shipped, what may come next, and how to take part.
   <div class="timeline__node">
     <span class="timeline__badge success">Phase 4 · Complete</span>
     <h3>QoS & protection</h3>
-    <p>Production-ready quality of service features.</p>
+    <p>Limits for clients and slow requests.</p>
     <ul>
       <li><code>rateLimit()</code> – rate limiting with Memory store</li>
       <li><code>timeout()</code> – request timeout with configurable response</li>
@@ -93,6 +93,7 @@ What has shipped, what may come next, and how to take part.
       <li>Byte ranges in <code>serveStatic()</code></li>
       <li>Node request streams and <code>http.createServer(app)</code></li>
       <li>The options of the Express counterparts, IETF rate limit headers, compression of files and streams</li>
+      <li>Five new middleware: <code>originCheck()</code>, <code>ipFilter()</code>, <code>serverTiming()</code>, <code>trailingSlash()</code>, <code>detectLanguage()</code></li>
       <li>An express mode for the few deliberate differences</li>
     </ul>
   </div>
@@ -102,6 +103,7 @@ What has shipped, what may come next, and how to take part.
     <p>Not promised, and without a date.</p>
     <ul>
       <li class="todo">Metrics endpoint (Prometheus)</li>
+      <li class="todo">The <a href="/guide/compatibility#missing-members">Express members that are still missing</a></li>
     </ul>
   </div>
 </div>

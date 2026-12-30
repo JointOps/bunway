@@ -4,7 +4,7 @@
 [![CI](https://github.com/JointOps/bunway/actions/workflows/ci.yml/badge.svg)](https://github.com/JointOps/bunway/actions/workflows/ci.yml)
 [![bun only](https://img.shields.io/badge/runtime-bun-1e7c73?logo=bun&logoColor=white)](https://bun.sh)
 [![zero deps](https://img.shields.io/badge/dependencies-0-brightgreen)](https://www.npmjs.com/package/bunway)
-[![tests](https://img.shields.io/badge/tests-2500%2B%20passing-brightgreen)]()
+[![tests](https://img.shields.io/badge/tests-2700%2B%20passing-brightgreen)]()
 [![docs](https://img.shields.io/badge/docs-bunway.jointops.dev-3fc5b7)](https://bunway.jointops.dev/)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey.svg)](./LICENSE)
 
@@ -53,12 +53,12 @@ bunWay ships all of that in a single import with zero dependencies.
 | | Express + ecosystem | bunWay |
 |---|---|---|
 | **Runtime** | Node.js or Bun | Bun |
-| **Production dependencies** | About 100 installed packages for Express and the 12 above | **0** |
+| **Production dependencies** | 147 installed packages for Express and the 12 above (npm, December 2026) | **0** |
 | **Middleware** | Install, configure, and maintain separately | **31 built-in**, one import |
 | **TypeScript** | `@types/express` + build step | Native. Strict types included. |
 | **TLS/HTTPS** | `https.createServer(opts, app)` | `app.listen({ tls: { cert, key } })` |
 | **API compatibility** | — | Tested against Express 5: [35 of 40 core checks, 55 of 56 packages and patterns](https://bunway.jointops.dev/guide/compatibility.html) |
-| **Speed** | 1× (Express on Bun) | 1.4–1.6× in [our benchmark](./benchmark), same machine and runtime |
+| **Speed** | 1× (Express on Bun) | 1.2–1.6× in [our benchmark](./benchmark), same machine and runtime |
 
 ### By the numbers
 
@@ -202,7 +202,7 @@ if (app.enabled("strict routing")) { /* ... */ }
 | Express | bunWay | Notes |
 |---------|--------|-------|
 | `res.json()` | Same | Returns `this` for chaining |
-| `res.send('hello')` | Same | Auto-detects Content-Type (string→html, object→JSON, buffer→octet-stream). Numbers and booleans are sent as text, not JSON |
+| `res.send('hello')` | Same | Auto-detects Content-Type (string→html, object→JSON, buffer→octet-stream). Numbers and booleans are sent as text; Express 5 sends JSON |
 | `res.text(data)` | bunWay | Sends `text/plain` |
 | `res.html(data)` | bunWay | Sends `text/html` |
 | `res.status(201).json({...})` | Same | Chainable |
@@ -330,8 +330,16 @@ import {
 ### Middleware in Action
 
 ```ts
+// Middleware runs in the order you write it, so these come before the routes
+
 // Log every request
 app.use(logger("dev"));
+
+// Request ID — generates UUID, sets req.id and X-Request-Id header
+app.use(requestId());
+
+// Response time — writes X-Response-Time on every response
+app.use(responseTime());
 
 // Security
 app.use(helmet());
@@ -351,6 +359,7 @@ app.use(json({ limit: "10mb" }));
 app.use(urlencoded({ extended: true }));
 
 // These read the parsed body, so they come after it
+app.use(methodOverride()); // PUT/DELETE from HTML forms: X-HTTP-Method-Override in header, query or form
 app.use(hpp());
 app.use(csrf({ secret: process.env.CSRF_SECRET! }));
 
@@ -379,15 +388,6 @@ app.use("/assets", serveStatic("assets", { maxAge: 86400000 }));
 
 // Favicon — cached at startup, ETag + Cache-Control out of the box
 app.use(favicon("./public/favicon.ico"));
-
-// Request ID — generates UUID, sets req.id and X-Request-Id header
-app.use(requestId());
-
-// Response time — writes X-Response-Time on every response
-app.use(responseTime());
-
-// Method override — PUT/DELETE from HTML forms
-app.use(methodOverride()); // X-HTTP-Method-Override in header, query or form
 
 // Server-Sent Events
 app.get("/events", sse({ heartbeatInterval: 15_000 }), (req, res) => {
@@ -1415,20 +1415,14 @@ Client Request
                │
                ▼
 ┌──────────────────────────────────────┐
-│         BunWayApp.dispatch()         │
+│          BunWayApp.handle()          │
 │  - Wraps into BunRequest/BunResponse │
 │  - Sets cross-refs (req.res, res.req)│
 └──────────────┬───────────────────────┘
                │
                ▼
 ┌──────────────────────────────────────┐
-│       Global Middleware Stack        │
-│  cors → helmet → logger → json → …  │
-└──────────────┬───────────────────────┘
-               │
-               ▼
-┌──────────────────────────────────────┐
-│         Router (fast-matcher)        │
+│   Router: middleware and routes      │
 │  - in the order of registration      │
 │  - static, :param and RegExp paths   │
 │  - Sub-routers with mergeParams      │
@@ -1436,7 +1430,7 @@ Client Request
                │
                ▼
 ┌──────────────────────────────────────┐
-│           Route Handler              │
+│       Middleware or handler          │
 │     (req, res, next) => { ... }      │
 └──────────────┬───────────────────────┘
                │
@@ -1484,6 +1478,12 @@ src/
 │   ├── crypto.ts               # HMAC signing, ETag generation
 │   ├── mime.ts                 # MIME type lookup
 │   ├── path.ts                 # Path containment checks
+│   ├── body.ts, compress.ts    # Decompressing bodies, compressing responses
+│   ├── trust-proxy.ts, ip.ts   # Client addresses and ranges
+│   ├── range.ts                # Range header
+│   ├── options.ts, unless.ts   # Warnings about unknown options, jwt().unless()
+│   ├── size.ts, duration.ts    # "10mb", "1d"
+│   ├── reported-promise.ts     # Reports errors of sendFile() and render()
 │   ├── qs.ts                   # Nested query and form parsing
 │   ├── standard-schema.ts      # Zod, Valibot and ArkType support
 │   ├── url.ts                  # Pathname extraction
@@ -1505,6 +1505,11 @@ src/
     ├── validation.ts     # Request validation
     ├── favicon.ts        # Serve favicon.ico with ETag caching
     ├── method-override.ts # PUT/DELETE/PATCH from HTML forms
+    ├── origin-check.ts  # CSRF protection without tokens
+    ├── ip-filter.ts     # Allow or refuse client addresses
+    ├── server-timing.ts # Server-Timing header
+    ├── trailing-slash.ts # One address per page
+    ├── detect-language.ts # req.language
     ├── request-id.ts     # X-Request-Id generation
     ├── response-time.ts  # X-Response-Time header
     ├── sse.ts            # Server-Sent Events with heartbeat

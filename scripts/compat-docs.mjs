@@ -50,7 +50,7 @@ ${fails.map((name) => `| \`${name}\` | ${NOTES[name][0]} | ${NOTES[name][1]} |`)
 
 ## Deliberate differences
 
-\`app.enable("express mode")\` switches all of them to the behaviour of Express.
+\`app.enable("express mode")\` switches all five to the behaviour of Express.
 
 | Case | Express | bunWay |
 |---|---|---|
@@ -59,6 +59,17 @@ ${fails.map((name) => `| \`${name}\` | ${NOTES[name][0]} | ${NOTES[name][1]} |`)
 | \`X-Powered-By\` | sent by default | not sent |
 | Default \`json()\` limit | 100 KB | 1 MB |
 | Port already in use | \`listen()\` emits an \`error\` event | \`listen()\` throws |
+
+Outside these checks, \`res.send(42)\` and \`res.send(true)\` answer with \`text/plain\`, where Express 5 sends JSON. Express mode does not change that.
+
+## Missing members
+
+These exist in Express or Node, but not in bunWay:
+
+- \`router.stack\`: use [\`app.getRegisteredRoutes()\`](./router#list-the-routes) to list the routes
+- \`app.listeners()\`, \`eventNames()\`, \`rawListeners()\`, \`prependListener()\`, \`prependOnceListener()\`, \`getMaxListeners()\` and \`setMaxListeners()\`. \`on()\`, \`once()\`, \`off()\` and \`emit()\` exist
+- \`res.writeEarlyHints()\`, \`writeContinue()\`, \`writeProcessing()\` and \`addTrailers()\`
+- The iterator helpers of Node streams on \`req\`, such as \`map()\` and \`toArray()\`. \`for await\` works
 `;
 await Bun.write(join(ROOT, "docs/guide/compatibility.md"), page);
 console.log(`docs/guide/compatibility.md: core ${same}/${Object.keys(core).length}, packages ${works.length}/${names.length}`);

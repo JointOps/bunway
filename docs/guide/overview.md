@@ -1,6 +1,6 @@
 ---
 title: Overview
-description: Discover bunWay's mission to bring Express-style routing to Bun, its goals, current features, and the roadmap ahead.
+description: Discover bunWay's mission to bring Express-style routing to Bun, its goals and what it can do today.
 ---
 
 # Overview

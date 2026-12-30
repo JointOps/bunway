@@ -35,7 +35,7 @@ app.<span class="fn">use</span>(<span class="fn">json</span>({ limit: <span clas
 app.<span class="fn">use</span>(<span class="fn">urlencoded</span>({ extended: <span class="kw">true</span> }))   <span class="comment">// HTML forms</span>
 app.<span class="fn">use</span>(<span class="fn">text</span>())                             <span class="comment">// text/plain</span>
 app.<span class="fn">use</span>(<span class="fn">raw</span>({                               <span class="comment">// binary + webhooks</span>
-  verify: (req, buf) => <span class="fn">verifyWebhook</span>(buf)
+  verify: (req, res, buf) => <span class="fn">checkSignature</span>(buf) <span class="comment">// throw to refuse</span>
 }))`
   },
   {
@@ -47,18 +47,18 @@ app.<span class="fn">use</span>(<span class="fn">raw</span>({                   
 
 <span class="kw">const</span> app = <span class="fn">bunway</span>()
 
-app.<span class="fn">use</span>(<span class="fn">helmet</span>())                           <span class="comment">// 14 security headers</span>
+app.<span class="fn">use</span>(<span class="fn">helmet</span>())                           <span class="comment">// 13 security headers</span>
 app.<span class="fn">use</span>(<span class="fn">cors</span>({ origin: <span class="str">/\\.myapp\\.com$/</span> }))  <span class="comment">// CORS + preflight</span>
 app.<span class="fn">use</span>(<span class="fn">rateLimit</span>({ windowMs: <span class="num">60_000</span>, max: <span class="num">100</span> }))
-app.<span class="fn">use</span>(<span class="fn">csrf</span>())                             <span class="comment">// double-submit cookie</span>
+app.<span class="fn">use</span>(<span class="fn">csrf</span>({ secret: <span class="str">'your-secret'</span> }))      <span class="comment">// signed tokens</span>
 app.<span class="fn">use</span>(<span class="fn">hpp</span>({ whitelist: [<span class="str">'tags'</span>] }))      <span class="comment">// parameter pollution</span>`
   },
   {
     id: 'sessions',
     icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>`,
     name: 'Sessions & Auth',
-    replaces: 'express-session · passport · cookie-parser',
-    code: `<span class="kw">import</span> { bunway, session, passport, cookieParser } <span class="kw">from</span> <span class="str">'bunway'</span>
+    replaces: 'express-session · express-jwt · cookie-parser',
+    code: `<span class="kw">import</span> { bunway, session, jwt, cookieParser } <span class="kw">from</span> <span class="str">'bunway'</span>
 
 <span class="kw">const</span> app = <span class="fn">bunway</span>()
 
@@ -68,7 +68,7 @@ app.<span class="fn">use</span>(<span class="fn">session</span>({
   name:   <span class="str">'sid'</span>,
   cookie: { maxAge: <span class="num">86400_000</span>, secure: <span class="kw">true</span> }
 }))
-app.<span class="fn">use</span>(<span class="fn">passport</span>())                           <span class="comment">// strategy-based auth</span>`
+app.<span class="fn">use</span>(<span class="str">'/api'</span>, <span class="fn">jwt</span>({ secret: <span class="str">'your-secret'</span> }))  <span class="comment">// Bearer tokens</span>`
   },
   {
     id: 'files',
@@ -108,18 +108,19 @@ app.<span class="fn">get</span>(<span class="str">'/events'</span>, <span class=
     icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93a10 10 0 010 14.14M4.93 4.93a10 10 0 000 14.14"/></svg>`,
     name: 'Utilities',
     replaces: 'compression · connect-timeout · express-validator · method-override',
-    code: `<span class="kw">import</span> { bunway, compression, timeout, validate, methodOverride } <span class="kw">from</span> <span class="str">'bunway'</span>
+    code: `<span class="kw">import</span> { bunway, json, compression, timeout, validate, methodOverride } <span class="kw">from</span> <span class="str">'bunway'</span>
 
 <span class="kw">const</span> app = <span class="fn">bunway</span>()
 
 app.<span class="fn">use</span>(<span class="fn">compression</span>())       <span class="comment">// Brotli > gzip > deflate</span>
 app.<span class="fn">use</span>(<span class="fn">timeout</span>(<span class="num">5000</span>))        <span class="comment">// 5s request timeout</span>
 app.<span class="fn">use</span>(<span class="fn">methodOverride</span>())
+app.<span class="fn">use</span>(<span class="fn">json</span>())
 
 app.<span class="fn">post</span>(<span class="str">'/contact'</span>, <span class="fn">validate</span>({
   body: {
     email: { required: <span class="kw">true</span>, type: <span class="str">'email'</span> },
-    name:  { required: <span class="kw">true</span>, minLength: <span class="num">2</span> }
+    name:  { required: <span class="kw">true</span>, min: <span class="num">2</span> }
   }
 }), handleContact)`
   }
@@ -136,10 +137,10 @@ app.<span class="fn">post</span>(<span class="str">'/contact'</span>, <span clas
     <section class="section explorer-section">
       <div class="section-inner reveal-up">
         <p class="section-eyebrow">What's inside</p>
-        <h2 class="section-title">Everything included.<br>Nothing to install.</h2>
+        <h2 class="section-title">31 middleware.<br>One package.</h2>
         <p class="section-subtitle">
-          Every package Express developers reach for — already inside bunWay.
-          No npm install. No version conflicts. No supply chain risk.
+          The middleware most Express apps install separately, inside bunWay.
+          One version to update, and no other dependencies.
         </p>
 
         <div class="explorer">
@@ -304,14 +305,14 @@ app.<span class="fn">listen</span>(<span class="num">3000</span>)
          serveStatic } <span class="kw">from</span> <span class="str">'bunway'</span>
 
 <span class="kw">const</span> app   = <span class="fn">bunway</span>()
-<span class="kw">const</span> store = <span class="fn">upload</span>()
+<span class="kw">const</span> store = <span class="fn">upload</span>({ dest: <span class="str">'./uploads'</span> })
 
 app.<span class="fn">use</span>(<span class="str">'/files'</span>, <span class="fn">serveStatic</span>(<span class="str">'./uploads'</span>))
 
 app.<span class="fn">post</span>(<span class="str">'/upload'</span>,
   store.<span class="fn">single</span>(<span class="str">'photo'</span>),
   (req, res) =&gt; res.<span class="fn">json</span>({
-    name: req.file?.originalname
+    name: req.file?.filename
   })
 )
 app.<span class="fn">listen</span>(<span class="num">3000</span>)</code></pre>
@@ -330,8 +331,8 @@ app.<span class="fn">listen</span>(<span class="num">3000</span>)</code></pre>
       <div class="section-inner reveal-up">
         <div class="migration-header">
           <p class="section-eyebrow">Express → bunWay</p>
-          <h2 class="migration-headline">Your existing code.<br>One import changed.</h2>
-          <p class="migration-sub">Everything else stays exactly the same. No rewrites, no new patterns to learn.</p>
+          <h2 class="migration-headline">Your existing routes.<br>Fewer packages.</h2>
+          <p class="migration-sub">Change the import and swap the middleware packages. Routes and handlers stay as they are. <a href="/guide/compatibility">See what differs</a>.</p>
         </div>
 
         <div class="mig-compare">
@@ -339,7 +340,7 @@ app.<span class="fn">listen</span>(<span class="num">3000</span>)</code></pre>
           <div class="mig-panel mig-panel--before">
             <div class="mig-panel-header">
               <span class="mig-label mig-label--bad">Before</span>
-              <span class="mig-panel-meta">Express + 14 packages</span>
+              <span class="mig-panel-meta">Express + 12 packages</span>
             </div>
             <div class="mig-terminal">
 <pre><span class="t-dim">$</span> npm install express
@@ -347,15 +348,15 @@ app.<span class="fn">listen</span>(<span class="num">3000</span>)</code></pre>
 <span class="t-dim">$</span> npm install express-session
 <span class="t-dim">$</span> npm install morgan compression
 <span class="t-dim">$</span> npm install express-rate-limit
-<span class="t-dim">$</span> <span class="t-muted">...9 more packages</span>
-<span class="t-muted">+ 26 transitive dependencies</span></pre>
+<span class="t-dim">$</span> <span class="t-muted">...6 more packages</span>
+<span class="t-muted">147 packages installed in total</span></pre>
             </div>
             <div class="mig-code">
 <pre><code><span class="kw">const</span> express = <span class="fn">require</span>(<span class="str">'express'</span>)
 <span class="kw">const</span> cors    = <span class="fn">require</span>(<span class="str">'cors'</span>)
 <span class="kw">const</span> helmet  = <span class="fn">require</span>(<span class="str">'helmet'</span>)
 <span class="kw">const</span> session = <span class="fn">require</span>(<span class="str">'express-session'</span>)
-<span class="comment">// 10 more require() calls...</span></code></pre>
+<span class="comment">// 9 more require() calls...</span></code></pre>
             </div>
           </div>
 
@@ -388,7 +389,7 @@ app.<span class="fn">listen</span>(<span class="num">3000</span>)</code></pre>
 
         <!-- Shared unchanged block — minimal chrome, no dots -->
         <div class="mig-shared">
-          <p class="mig-shared-label">Everything below stays identical</p>
+          <p class="mig-shared-label">The rest of the file</p>
           <div class="mig-shared-window">
             <div class="mig-shared-chrome">
               <div class="mig-chrome-tab">
@@ -399,7 +400,7 @@ app.<span class="fn">listen</span>(<span class="num">3000</span>)</code></pre>
                 </svg>
                 app.ts
               </div>
-              <span class="mig-shared-badge">unchanged</span>
+              <span class="mig-shared-badge">one line changed</span>
             </div>
 <pre class="mig-shared-code"><code><span class="kw">const</span> app = <span class="fn">bunway</span>()  <span class="comment">// was: express()</span>
 
@@ -422,8 +423,8 @@ app.<span class="fn">listen</span>(<span class="num">3000</span>)</code></pre>
       <div class="section-inner reveal-up">
         <div class="cta-block">
           <p class="section-eyebrow">Start now</p>
-          <h2 class="cta-headline">Start in 30 seconds.</h2>
-          <p class="cta-sub">One command. No config. Your Express app runs on Bun today.</p>
+          <h2 class="cta-headline">Try it on your app.</h2>
+          <p class="cta-sub">Install it, change the import, run your tests.</p>
 
           <button class="cta-install" @click="copyInstall" aria-label="Copy install command">
             <span class="prompt">$</span>

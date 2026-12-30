@@ -88,7 +88,6 @@ app.listen(3000, () => console.log("API running on :3000"))
 import { bunway, upload, diskStorage, type UploadedFile } from "bunway"
 
 const app = bunway()
-app.use(json())
 
 // Memory storage (default)
 app.post("/avatar", upload.single("avatar"), (req, res) => {
@@ -949,7 +948,7 @@ app.get("/users/:id", (req, res) => {
 It has 2,700+ tests, is compared with Express 5 in CI and has no production dependencies. Check the compatibility page for the packages you use.
 
 ### How does bunWay compare to Express?
-The same API with some documented differences, 1.4-1.6x the requests per second of Express on the same Bun runtime in our benchmark, no dependencies, types included, and 31 middleware built in.
+The same API with some documented differences, 1.2-1.6x the requests per second of Express on the same Bun runtime in our benchmark, no dependencies, types included, and 31 middleware built in.
 
 ### Can I use my existing Express middleware with bunWay?
 bunWay includes built-in equivalents for the most common Express middleware. Third-party middleware is tested against bunWay and Express 5: 55 of 56 packages and patterns work.
@@ -993,6 +992,8 @@ Anywhere Bun runs, for example with the `oven/bun` Docker image. Start with `bun
 - `app.listen()` returns Bun's server, not an `http.Server`; use `http.createServer(app)` where a package needs one
 - `req.headers` is not a real `Headers` object; pass `req.original.headers` where one is needed
 - `express-ws`: use the built-in `app.ws()`
+- `res.send(42)` and `res.send(true)` answer with text/plain, where Express 5 sends JSON
+- Missing members: `router.stack`; `app.listeners()`, `setMaxListeners()` and a few other EventEmitter methods (`on`, `once`, `off` and `emit` exist); `res.writeEarlyHints()`, `res.writeContinue()`, `res.addTrailers()`
 
 ## Project Info
 

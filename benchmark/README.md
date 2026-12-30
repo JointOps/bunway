@@ -166,14 +166,16 @@ benchmark/results/
 
 ## bunWay 1.2.0 and Express on Bun
 
-Median requests per second of five runs of 5 seconds, taken in turns (`wrk -t2 -c100`, Bun 1.4.5, 4-core Linux VM, 29 December 2026):
+Median requests per second of five runs of 2 seconds, taken in turns (`wrk -t2 -c100`, Bun 1.4.5, `NODE_ENV=production`, 4-core Linux VM, 30 December 2026). Single runs differ by up to about 15%:
 
 | Endpoint | bunWay | Express 5 | |
 |----------|--------|-----------|---|
-| `/json` | 63,093 | 40,620 | 1.55× |
-| `/params/:id` | 58,254 | 41,646 | 1.40× |
-| `/route50/:id` | 50,080 | 35,153 | 1.42× |
-| `/mw10` | 54,871 | 38,515 | 1.42× |
+| `/json` | 67,150 | 43,191 | 1.55× |
+| `/params/:id` | 54,248 | 44,303 | 1.22× |
+| `/route50/:id` | 51,855 | 37,794 | 1.37× |
+| `/mw10` | 55,657 | 40,227 | 1.38× |
+
+These are requests to `app.listen()`. Under `http.createServer(app)` bunWay handled about half as many.
 
 ---
 
@@ -263,7 +265,7 @@ To add a new framework to the benchmark:
   displayName: "YourFramework",
   runtime: "bun", // or "node"
   serverFile: "your-framework.ts",
-  port: 3006,
+  port: 3007, // 3001 to 3006 are taken
 }
 ```
 
@@ -288,9 +290,11 @@ for (let i = 0; i < 100; i++) {
   app.get(`/route${i}/:id`, ({ params }) => ({ route: i, id: params.id }));
 }
 
-// Middleware benchmark - ONLY here
-app.use("/middleware", middlewareChain);
-app.get("/middleware", () => ({ processed: true }));
+// Middleware benchmark - ONLY here: 5 and 10 functions that only call next()
+app.get("/mw5", ...mw5, () => ({ ok: true }));
+app.get("/mw10", ...mw10, () => ({ ok: true }));
+
+// Also: /params/:id, /params/:a/:b/:c and /db, see servers/bunway.ts
 
 // Body parsing - middleware ONLY on this route
 app.post("/body", bodyParser, (req) => ({

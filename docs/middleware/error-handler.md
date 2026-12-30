@@ -132,10 +132,10 @@ app.use(
 );
 ```
 
-Or use the output of the [`logger()`](./logger) middleware:
+Or write to the app's [`"logger"` setting](/guide/core-primitives#custom-logger), which is the console unless you set another:
 
 ```ts
-app.use(logger("combined"));
+app.set("logger", myLogger); // an object with info, warn and error
 app.use(errorHandler({ useAppLogger: true }));
 ```
 
@@ -168,7 +168,7 @@ In development mode, another error gives:
 | Option           | Type                              | Default                           | Description                      |
 | ---------------- | --------------------------------- | --------------------------------- | -------------------------------- |
 | `logger`         | `(error, req) => void`            | –                                 | Custom error logging function    |
-| `useAppLogger`   | `boolean`                         | `false`                           | Log through the `logger()` middleware |
+| `useAppLogger`   | `boolean`                         | `false`                           | Log to the app's `"logger"` setting |
 | `log`            | `boolean` or `(error, text, req, res) => void` | –                    | As in the `errorhandler` package. `false` logs nothing |
 | `development`    | `boolean`                         | the `env` setting is not `"production"` | Enable verbose error responses   |
 | `includeStack`   | `boolean`                         | `false` (auto in dev)             | Include stack traces             |

@@ -71,6 +71,7 @@ The routes and handlers are the same, apart from a few type annotations.
 ```bash
 cd express-version
 npm install
+mkdir -p uploads   # multer does not create it here
 npm start
 ```
 
@@ -79,7 +80,10 @@ Visit http://localhost:3000
 ### Run bunway Version
 
 ```bash
-cd bunway-version
+# in the root of the repository, once: the example uses the local bunWay
+bun install && bun run prepare:dist
+
+cd examples/express-migration/bunway-version
 bun install
 bun start
 ```
@@ -89,7 +93,7 @@ Visit http://localhost:3000
 ## Migration Checklist
 
 1. Change `import express from "express"` to `import bunway from "bunway"`, and `express()` to `bunway()`
-2. Replace `multer`, which does not run on bunWay, with `bunway.upload`. The other middleware packages can stay or be replaced by the built-in ones
+2. Replace the middleware packages with the built-in ones, or keep them: those used here, `multer` included, run on bunWay too
 3. Check your packages on the [compatibility page](https://bunway.jointops.dev/guide/compatibility.html)
 4. Run your tests
 

@@ -35,7 +35,7 @@ The `(req, res, next)` signature, the routing and the middleware patterns are th
     <span class="stat-label">npm dependencies</span>
   </div>
   <div class="stat-item">
-    <span class="stat-number">1.4–1.6×</span>
+    <span class="stat-number">1.2–1.6×</span>
     <span class="stat-label">Express on Bun, <a href="https://github.com/JointOps/bunway/tree/main/benchmark">our benchmark</a></span>
   </div>
 </div>
@@ -81,7 +81,9 @@ app.listen(3000)
 7. **Default body limit**: 1 MB for `json()`, `urlencoded()` and `text()`, not 100 KB, and `json()` accepts any JSON value. *
 8. **Port in use**: `listen()` throws; Express emits an `error` event. *
 9. **`req.headers`** works as an object and as `Headers`, but is neither itself: pass `req.original.headers` to code that needs a real `Headers` object, or `{ ...req.headers }` for a plain one.
-10. **Middleware order still matters**: whatever is registered after a route does not run for it, as in Express.
+10. **`res.send(42)`** and `res.send(true)` answer with `text/plain`; Express 5 sends JSON. Use `res.json()`. Express mode does not change this.
+11. **A few Node and Express members are missing**, see [compatibility](./compatibility#missing-members).
+12. **Middleware order still matters**: whatever is registered after a route does not run for it, as in Express.
 
 ### Express mode
 
@@ -199,7 +201,7 @@ Delete the npm package and update the import. The common options have the same n
 | Method | Status | Notes |
 |---|---|---|
 | `res.json()` | <span class="badge-same">same</span> | |
-| `res.send()` | <span class="badge-same">same</span> | Numbers and booleans are sent as text, not JSON |
+| `res.send()` | <span class="badge-plus">differs</span> | Numbers and booleans are sent as text; Express 5 sends JSON. All else is the same |
 | `res.status()` | <span class="badge-same">same</span> | |
 | `res.set()` | <span class="badge-same">same</span> | |
 | `res.cookie()` | <span class="badge-same">same</span> | |

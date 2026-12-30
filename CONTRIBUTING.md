@@ -19,7 +19,7 @@ By participating in this project you agree to follow our [Code of Conduct](./COD
 - `bun run compat` – send the same requests to bunWay and to Express 5 and compare the answers.
 - `bun run docs:build` – build the VitePress guides (regenerates TypeDoc automatically).
 - `bun run prepare:dist` – build the distributable package into `dist/`.
-- `bun run check:dist` – verify the built package before publishing.
+- `bun run check:dist` – verify the built package before publishing. It needs a clean working tree.
 
 ### Working on docs
 
@@ -31,10 +31,10 @@ All tests use Bun’s built-in runner. Please add coverage for new behaviour in 
 
 ## Pull requests
 
-1. **Discuss first** – open an issue (bug or feature request) before large changes. Check the [Roadmap](https://bunway.jointops.dev/community/build-together.html) for active phases.
+1. **Discuss first** – open an issue (bug or feature request) before large changes. Check the [Roadmap](https://bunway.jointops.dev/community/build-together.html) for ideas.
 2. **Branch naming** – any descriptive branch name is fine (e.g. `feature/cookies-support`).
 3. **Keep commits focused** – small, logical commits are easier to review.
-4. **Run the checklist** – make sure tests, type checks, docs, and formatters pass before opening a PR.
+4. **Run the checklist** – make sure `bun run test`, `bun run typecheck`, `bun run compat` and `bun run docs:build` pass before opening a PR.
 5. **Fill out the PR template** – include context, test commands, and relevant docs.
 
 ## Filing issues

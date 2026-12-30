@@ -25,7 +25,7 @@ app.patch("/users/:id", async (req, res) => {
 });
 ```
 
-`get`, `post`, `put`, `patch`, `delete`, `options`, `head` and `all` exist. A `HEAD` request without its own route runs the `GET` route.
+`get`, `post`, `put`, `patch`, `delete`, `options`, `head` and every other method Node knows, such as `propfind` or `purge`, exist, and `all` for any method. A `HEAD` request without its own route runs the `GET` route.
 
 ### Paths
 

@@ -46,8 +46,8 @@ app.post("/users/:id", (req, res) => {
 | -------------- | ------------------------ | ------------------------------------- |
 | `params`       | from the path            | Route parameters: `/users/:id` gives `{ id: string }` |
 | `query`        | object                   | Query parameters: `req.query.foo`, or `get()`, `getAll()` and `has()`. A repeated parameter is an array |
-| `body`         | `unknown`                | Set by a body parser, otherwise `undefined`. `validate()` gives it a type |
-| `locals`       | `Record<string, unknown>` | Per-request storage for middleware (bunWay only) |
+| `body`         | `any`                    | Set by a body parser, otherwise `undefined`. `validate()` gives it a type |
+| `locals`       | `Record<string, any>`     | Per-request storage for middleware (bunWay only) |
 | `path`         | `string`                 | URL pathname; relative to the mount path inside a router |
 | `url` / `originalUrl` / `baseUrl` | `string` | Path and query seen by this router / as requested / the mount path |
 | `method`       | `string`                 | HTTP method                           |

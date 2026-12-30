@@ -17,6 +17,7 @@ Reference implementation of TaskAPI using Express.js.
 
 ```bash
 npm install
+mkdir -p uploads   # for the uploaded files
 ```
 
 ## Run
@@ -53,4 +54,4 @@ Server runs on http://localhost:3000
 
 ## Migration to bunway
 
-See `../bunway-version/` for the bunway equivalent with minimal changes.
+See `../bunway-version/` for the same app on bunWay.

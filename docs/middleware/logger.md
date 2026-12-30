@@ -143,6 +143,7 @@ interface LoggerOptions {
   skip?: (req, res) => boolean;   // Skip logging for certain requests
   stream?: { write: (msg: string) => void };  // Custom output stream
   immediate?: boolean;            // Log on request instead of response
+  useAppLogger?: boolean;         // Write to the app's "logger" setting instead of stream
 }
 ```
 
@@ -231,4 +232,4 @@ import { logger } from 'bunway';
 app.use(logger('dev'));
 ```
 
-For `morgan.token()`, `morgan.format()` or header tokens, keep the `morgan` package: it runs on bunWay.
+`morgan.token()` and `morgan.format()` become `logger.token()` and `logger.format()`. The `morgan` package itself runs on bunWay too.
