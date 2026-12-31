@@ -74,7 +74,8 @@ const FIELD_VALUE = /^(?:[\x21-\x7e](?:[\t\x20-\x7e]*[\x21-\x7e])?)?$/;
 
 export class BunResponse extends NodeResponse {
   private _statusCode = 200;
-  private _headersMap: Map<string, string> | null = null;
+  private _fields: Map<string, string> | null = null;
+  private _jsonHeaders: Record<string, string> | null = null;
   private _multiHeaders: Map<string, string[]> | null = null;
   private _body: ResponseBody = null;
   private _isSent = false;
@@ -240,12 +241,23 @@ export class BunResponse extends NodeResponse {
     this.writeHead(this._statusCode);
   }
 
+  // A plain JSON reply can pass its own fields directly to Response.
+  // Materialize the normal map on inspection or mutation (including hooks,
+  // conditional requests and the Node adapter), keeping a single owner.
+  private get _headersMap(): Map<string, string> | null {
+    if (this._jsonHeaders) {
+      this._fields = new Map(Object.entries(this._jsonHeaders));
+      this._jsonHeaders = null;
+    }
+    return this._fields;
+  }
+
   private headersMap(): Map<string, string> {
-    if (this._headersMap === null) this._headersMap = new Map();
-    return this._headersMap;
+    return this._headersMap ?? (this._fields = new Map());
   }
 
   private multiHeaders(): Map<string, string[]> {
+    if (this._jsonHeaders) this.headersMap();
     if (this._multiHeaders === null) this._multiHeaders = new Map();
     return this._multiHeaders;
   }
@@ -256,6 +268,7 @@ export class BunResponse extends NodeResponse {
 
   hasHeader(name: string): boolean {
     const key = this.headerKey(name);
+    if (this._jsonHeaders) return Object.hasOwn(this._jsonHeaders, key);
     return (this._headersMap?.has(key) ?? false) || (this._multiHeaders?.has(key) ?? false);
   }
 
@@ -472,9 +485,14 @@ export class BunResponse extends NodeResponse {
     if (this.alreadySent()) return this;
     const spaces = this._app?.get("json spaces") as number | undefined;
     // Keep a type the handler chose, such as "application/problem+json"
-    const type = this._headersMap?.get("content-type");
-    if (!type?.includes("json") || type === "application/json") {
-      this.headersMap().set("content-type", "application/json; charset=utf-8");
+    const jsonType = "application/json; charset=utf-8";
+    if (!this._fields && !this._multiHeaders && !this._out) {
+      this._jsonHeaders = { "content-type": jsonType };
+    } else {
+      const type = this._headersMap?.get("content-type");
+      if (!type?.includes("json") || type === "application/json") {
+        this.headersMap().set("content-type", jsonType);
+      }
     }
     this.complete(spaces ? JSON.stringify(data, null, spaces) : JSON.stringify(data));
     return this;
@@ -1094,7 +1112,10 @@ export class BunResponse extends NodeResponse {
         const tag = custom
           ? (setting as (body: string | Buffer) => string | undefined)(typeof body === "string" ? body : Buffer.from(body as ArrayBuffer))
           : generateBodyETag(body as string, setting === "strong");
-        if (tag) this.headersMap().set("etag", tag);
+        if (tag) {
+          if (this._jsonHeaders && !custom) this._jsonHeaders.etag = tag;
+          else this.headersMap().set("etag", tag);
+        }
       }
     }
 
@@ -1129,7 +1150,7 @@ export class BunResponse extends NodeResponse {
     const build = () => new Response(body, {
       status: this._statusCode,
       statusText: this.customReason(),
-      headers: this.toHeaders(),
+      headers: this._jsonHeaders ?? this.toHeaders(),
     });
     return this._out && this.fitsInParts(body) ? new LazyResponse({
       body,

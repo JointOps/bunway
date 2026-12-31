@@ -60,7 +60,7 @@ export class BunRequest<P = Record<string, string>, B = any, Q = QueryValues> ex
   private _rawBody: Uint8Array | null = null;
   private _bodyParsed = false;
   private _cookies: Record<string, string> | null = null;
-  private _signedCookies: Record<string, string | false> = {};
+  private _signedCookies?: Record<string, string | false>;
   private _app?: RequestAppContext;
   private _secret: string | undefined = undefined;
   private _socketIp: string | null = null;
@@ -415,7 +415,7 @@ export class BunRequest<P = Record<string, string>, B = any, Q = QueryValues> ex
   }
 
   get signedCookies(): Record<string, string | false> {
-    return this._signedCookies;
+    return (this._signedCookies ??= {});
   }
 
   set signedCookies(value: Record<string, string | false>) {

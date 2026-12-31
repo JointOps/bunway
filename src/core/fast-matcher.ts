@@ -30,20 +30,22 @@ interface Entry {
 interface Table {
   /** Routes without parameters, by normalised path. */
   literals: Map<string, { entries: Entry[]; first: boolean | undefined }>;
-  /** Every other route, in registration order. */
+  /** First simple /fixed/prefix/:param route per prefix. */
+  byPrefix: Map<string, Entry>;
+  /** All nonliteral routes, including indexed ones, in registration order. */
   patterns: Entry[];
-  /** All of our own patterns as one expression, with the position of each one's first group. */
+  /** Remaining string patterns as one expression, with offsets for their capture groups. */
   combined: RegExp | null;
   combinedEntries: Array<{ entry: Entry; offset: number; marker: number }>;
-  /** Patterns the user wrote as a RegExp, which cannot be combined. */
-  custom: Entry[];
+  /** User regexes and lone patterns can be run directly without capture markers. */
+  individual: Entry[];
 }
 
 /**
  * Finds routes in the order they were registered.
  *
- * Paths without parameters are found with one Map lookup, and the rest with one combined
- * regular expression. Only when a handler calls next() are the later routes tried one by one.
+ * Literal paths and common resource prefixes use Map lookups. Remaining string patterns
+ * share a combined regular expression. Only when a handler calls next() are the later routes tried one by one.
  */
 export class FastMatcher {
   private entries: Entry[] = [];
@@ -119,7 +121,7 @@ export class FastMatcher {
     const cached = this.tables.get(key);
     if (cached) return cached;
 
-    const table: Table = { literals: new Map(), patterns: [], combined: null, combinedEntries: [], custom: [] };
+    const table: Table = { literals: new Map(), byPrefix: new Map(), patterns: [], combined: null, combinedEntries: [], individual: [] };
     const sources: string[] = [];
     let offset = 1;
 
@@ -133,8 +135,22 @@ export class FastMatcher {
         continue;
       }
       table.patterns.push(entry);
-      if (entry.source === null) {
-        table.custom.push(entry);
+    }
+
+    // Small expressions are faster than a second lookup.
+    const indexPrefixes = table.patterns.length >= 16;
+    for (const entry of table.patterns) {
+      if (entry.source === null || table.patterns.length === 1) {
+        table.individual.push(entry);
+        continue;
+      }
+      // Keep common resource routes out of the combined expression. Their
+      // prefixes cannot overlap for a given URL. Later duplicates are still
+      // in patterns for next() and next("route").
+      const prefix = indexPrefixes && /^((?:\/[a-zA-Z0-9_-]+)+)\/:\w+$/.exec(entry.path)?.[1];
+      if (prefix) {
+        const key = this.normalise(prefix);
+        if (!table.byPrefix.has(key)) table.byPrefix.set(key, entry);
         continue;
       }
       const marker = offset + entry.keys.length;
@@ -153,7 +169,8 @@ export class FastMatcher {
   /** The first route registered after position `after` that matches, or null. */
   match(method: string, pathname: string, after = -1): MatchResult | null {
     const table = this.table(method);
-    const slot = table.literals.get(this.normalise(pathname));
+    const path = this.normalise(pathname);
+    const slot = table.literals.get(path);
     if (after >= 0) return this.matchAfter(table, slot?.entries, pathname, after);
 
     const literal = slot?.entries[0];
@@ -171,7 +188,16 @@ export class FastMatcher {
       const hit = table.combinedEntries.find(({ marker }) => match[marker] !== undefined);
       if (hit) found = this.result(hit.entry, readParams(hit.entry, match, hit.offset));
     }
-    for (const entry of table.custom) {
+    if (table.byPrefix.size) {
+      const slash = path.lastIndexOf("/");
+      const entry = slash > 0 && table.byPrefix.get(path.slice(0, slash));
+      if (entry && (!found || entry.order < found.order)) {
+        // Verify against the original path to preserve case, escapes and strict routing.
+        const own = this.exec(entry, pathname);
+        if (own) found = this.result(entry, readParams(entry, own));
+      }
+    }
+    for (const entry of table.individual) {
       if (found && found.order < entry.order) break;
       const own = this.exec(entry, pathname);
       if (own) {

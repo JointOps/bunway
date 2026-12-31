@@ -545,6 +545,54 @@ describe("BunResponse (Unit)", () => {
   });
 
   describe("toResponse", () => {
+    it("applies late header hooks to a plain JSON reply", () => {
+      res._beforeSend(() => {
+        expect(res.hasHeader("Content-Type")).toBe(true);
+        res.append("Set-Cookie", "a=1");
+        res.append("Set-Cookie", "b=2");
+        res.set("Content-Type", "application/problem+json");
+        res.set("ETag", '"late"');
+      });
+      res.json({ ok: false });
+      const headers = res.toResponse().headers;
+      expect(headers.getSetCookie()).toEqual(["a=1", "b=2"]);
+      expect(headers.get("content-type")).toBe("application/problem+json");
+      expect(headers.get("etag")).toBe('"late"');
+    });
+
+    it("keeps generated JSON fields visible without sharing state across responses", () => {
+      res.json({ ok: true });
+      const first = res.toResponse();
+      expect(first.headers.get("etag")).toBeTruthy();
+      expect(res.get("etag")).toBe(first.headers.get("etag")!);
+      res.removeHeader("content-type");
+      const second = new BunResponse();
+      second.json({ ok: false });
+      const output = second.toResponse();
+      expect(output.headers.get("content-type")).toBe("application/json; charset=utf-8");
+      expect(output.headers.get("etag")).not.toBe(first.headers.get("etag"));
+    });
+
+    it("keeps explicit content type and ETag on JSON responses", async () => {
+      res.set("Content-Type", "application/problem+json");
+      res.set("ETag", 'W/"custom"');
+      res.json({ code: 42 });
+      const output = res.toResponse();
+      expect(output.headers.get("content-type")).toBe("application/problem+json");
+      expect(output.headers.get("etag")).toBe('W/"custom"');
+      expect(await output.json()).toEqual({ code: 42 });
+    });
+
+    it("keeps repeated cookies alongside JSON and an automatic ETag", () => {
+      res.append("Set-Cookie", "a=1");
+      res.append("Set-Cookie", "b=2");
+      res.json({ ok: true });
+      const headers = res.toResponse().headers;
+      expect(headers.getSetCookie()).toEqual(["a=1", "b=2"]);
+      expect(headers.has("etag")).toBe(true);
+      expect(headers.get("content-type")).toBe("application/json; charset=utf-8");
+    });
+
     it("should create Response object", () => {
       res.status(201).json({ created: true });
       const response = res.toResponse();

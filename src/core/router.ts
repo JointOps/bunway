@@ -552,8 +552,8 @@ export class RouterClass<Inherited = Record<string, string>> extends Callable {
   handle(request: Request, server?: BunServer<unknown>): Promise<Response>;
   /** Answer a request of node:http. `done` runs instead of a 404 when nothing here answers. */
   handle(message: IncomingMessage, out: ServerResponse, done?: () => void): Promise<void>;
-  async handle(request: Request | IncomingMessage, server?: BunServer<unknown> | ServerResponse, done?: () => void): Promise<Response | void> {
-    if (!("rawHeaders" in request)) return (await this.respond(request, server as BunServer<unknown> | undefined))!;
+  handle(request: Request | IncomingMessage, server?: BunServer<unknown> | ServerResponse, done?: () => void): Promise<Response | void> {
+    if (!("rawHeaders" in request)) return this.respond(request, server as BunServer<unknown> | undefined) as Promise<Response>;
     return handleNodeRequest((...args) => this.respond(...args), request, server as ServerResponse, done);
   }
 
@@ -601,7 +601,9 @@ export class RouterClass<Inherited = Record<string, string>> extends Callable {
   ): Promise<Response | null> {
     this._appContext?.setApp(req, res);
     const inherited = this._mergeParams && parentParams ? parentParams : undefined;
-    req.params = { ...inherited };
+    // A new request already owns an empty params object. Mounted routers
+    // still need to isolate their parameters from those of their parent.
+    if (nested) req.params = inherited ? { ...inherited } : {};
 
     const layers: MergedLayer[] = (this.runs ??= this.mergeLayers());
     let position = 0;
@@ -639,7 +641,7 @@ export class RouterClass<Inherited = Record<string, string>> extends Callable {
         } else if (route) {
           done = route.order;
           errorHandlers = route.errorHandlers;
-          const params = decodeParams(route.params);
+          const params = route.keys.length ? decodeParams(route.params) : route.params;
           req.params = inherited ? { ...inherited, ...params } : params;
           req.route = { path: route.path, method };
 
@@ -891,6 +893,11 @@ export class RouterClass<Inherited = Record<string, string>> extends Callable {
         this.reportLate(err, req, res, !called);
         return "stopped";
       }
+
+      // Synchronous next() with no return value needs neither a thenable
+      // check nor an error continuation. Keep each next closure independent
+      // so a delayed second call cannot advance a later handler.
+      if (called && result === undefined && !error) continue;
 
       if (called || res.headersSent) {
         if (isPromise(result)) result.then(undefined, (err) => this.reportLate(err, req, res, !called));
