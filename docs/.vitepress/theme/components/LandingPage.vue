@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import HeroSection from './HeroSection.vue'
 import { useScrollReveal } from '../composables/useScrollReveal'
 
 const activeCategory = ref('security')
+const activeCode = computed(() => featureCategories.find(c => c.id === activeCategory.value)?.code ?? '')
 const installCopied = ref(false)
 const revealTargets = ref<HTMLElement[]>([])
 
@@ -16,7 +17,7 @@ onMounted(() => {
 useScrollReveal(revealTargets)
 
 const copyInstall = async () => {
-  await navigator.clipboard.writeText('bun add bunway')
+  await navigator.clipboard.writeText('bun add bunway@2')
   installCopied.value = true
   setTimeout(() => { installCopied.value = false }, 2000)
 }
@@ -50,7 +51,7 @@ app.<span class="fn">use</span>(<span class="fn">raw</span>({                   
 app.<span class="fn">use</span>(<span class="fn">helmet</span>())                           <span class="comment">// 13 security headers</span>
 app.<span class="fn">use</span>(<span class="fn">cors</span>({ origin: <span class="str">/\\.myapp\\.com$/</span> }))  <span class="comment">// CORS + preflight</span>
 app.<span class="fn">use</span>(<span class="fn">rateLimit</span>({ windowMs: <span class="num">60_000</span>, max: <span class="num">100</span> }))
-app.<span class="fn">use</span>(<span class="fn">csrf</span>({ secret: <span class="str">'your-secret'</span> }))      <span class="comment">// signed tokens</span>
+app.<span class="fn">use</span>(<span class="fn">csrf</span>({ secret: <span class="str">process.env.CSRF_SECRET!</span> }))      <span class="comment">// signed tokens</span>
 app.<span class="fn">use</span>(<span class="fn">hpp</span>({ whitelist: [<span class="str">'tags'</span>] }))      <span class="comment">// parameter pollution</span>`
   },
   {
@@ -62,13 +63,13 @@ app.<span class="fn">use</span>(<span class="fn">hpp</span>({ whitelist: [<span 
 
 <span class="kw">const</span> app = <span class="fn">bunway</span>()
 
-app.<span class="fn">use</span>(<span class="fn">cookieParser</span>(<span class="str">'your-secret'</span>))
+app.<span class="fn">use</span>(<span class="fn">cookieParser</span>(<span class="str">process.env.JWT_SECRET!</span>))
 app.<span class="fn">use</span>(<span class="fn">session</span>({
-  secret: <span class="str">'keyboard cat'</span>,
+  secret: <span class="str">process.env.SESSION_SECRET!</span>,
   name:   <span class="str">'sid'</span>,
   cookie: { maxAge: <span class="num">86400_000</span>, secure: <span class="kw">true</span> }
 }))
-app.<span class="fn">use</span>(<span class="str">'/api'</span>, <span class="fn">jwt</span>({ secret: <span class="str">'your-secret'</span> }))  <span class="comment">// Bearer tokens</span>`
+app.<span class="fn">use</span>(<span class="str">'/api'</span>, <span class="fn">jwt</span>({ secret: <span class="str">process.env.JWT_SECRET!</span> }))  <span class="comment">// Bearer tokens</span>`
   },
   {
     id: 'files',
@@ -177,8 +178,7 @@ app.<span class="fn">post</span>(<span class="str">'/contact'</span>, <span clas
               <pre
                 class="explorer-code"
                 :key="activeCategory"
-                v-html="'<code>' + featureCategories.find(c => c.id === activeCategory)?.code + '</code>'"
-              ></pre>
+                ><code v-html="activeCode"></code></pre>
             </Transition>
           </div>
         </div>
@@ -332,7 +332,7 @@ app.<span class="fn">listen</span>(<span class="num">3000</span>)</code></pre>
         <div class="migration-header">
           <p class="section-eyebrow">Express → bunWay</p>
           <h2 class="migration-headline">Your existing routes.<br>Fewer packages.</h2>
-          <p class="migration-sub">Change the import and swap the middleware packages. Routes and handlers stay as they are. <a href="/guide/compatibility">See what differs</a>.</p>
+          <p class="migration-sub">Change the import and swap the middleware packages. Test route patterns and middleware order. <a href="/guide/compatibility">See what differs</a>.</p>
         </div>
 
         <div class="mig-compare">
@@ -349,7 +349,7 @@ app.<span class="fn">listen</span>(<span class="num">3000</span>)</code></pre>
 <span class="t-dim">$</span> npm install morgan compression
 <span class="t-dim">$</span> npm install express-rate-limit
 <span class="t-dim">$</span> <span class="t-muted">...6 more packages</span>
-<span class="t-muted">147 packages installed in total</span></pre>
+<span class="t-muted">plus transitive dependencies</span></pre>
             </div>
             <div class="mig-code">
 <pre><code><span class="kw">const</span> express = <span class="fn">require</span>(<span class="str">'express'</span>)
@@ -375,7 +375,7 @@ app.<span class="fn">listen</span>(<span class="num">3000</span>)</code></pre>
               <span class="mig-panel-meta">bunWay</span>
             </div>
             <div class="mig-terminal mig-terminal--good">
-<pre><span class="t-dim">$</span> <span class="t-teal">bun add bunway</span>
+<pre><span class="t-dim">$</span> <span class="t-teal">bun add bunway@2</span>
 <span class="t-teal"># that's it.</span></pre>
             </div>
             <div class="mig-code">
@@ -406,7 +406,7 @@ app.<span class="fn">listen</span>(<span class="num">3000</span>)</code></pre>
 
 app.<span class="fn">use</span>(<span class="fn">cors</span>())
 app.<span class="fn">use</span>(<span class="fn">helmet</span>())
-app.<span class="fn">use</span>(<span class="fn">session</span>({ secret: <span class="str">'keyboard cat'</span> }))
+app.<span class="fn">use</span>(<span class="fn">session</span>({ secret: <span class="str">process.env.SESSION_SECRET!</span> }))
 
 app.<span class="fn">get</span>(<span class="str">'/users/:id'</span>, (req, res) =&gt; {
   res.<span class="fn">json</span>({ id: req.params.id })
@@ -428,7 +428,7 @@ app.<span class="fn">listen</span>(<span class="num">3000</span>)</code></pre>
 
           <button class="cta-install" @click="copyInstall" aria-label="Copy install command">
             <span class="prompt">$</span>
-            <span class="cmd">bun add bunway</span>
+            <span class="cmd">bun add bunway@2</span>
             <span class="copy-icon" :class="{ copied: installCopied }">
               <svg v-if="!installCopied" width="14" height="14" viewBox="0 0 24 24"
                    fill="none" stroke="currentColor" stroke-width="2">
@@ -473,6 +473,7 @@ app.<span class="fn">listen</span>(<span class="num">3000</span>)</code></pre>
           <div class="footer-col">
             <p class="footer-col-title">Documentation</p>
             <a href="/guide/getting-started">Getting Started</a>
+            <a href="/guide/upgrade">Upgrade to 2.0.0 · Bun 1.4.0+</a>
             <a href="/guide/express-migration">Coming from Express</a>
             <a href="/middleware/index">Middleware</a>
             <a href="/guide/websockets">WebSockets</a>

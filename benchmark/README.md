@@ -1,5 +1,7 @@
 # bunWay Benchmark Suite
 
+Use Bun 1.4.0 or later for bunWay 2.0.0. The archived runs below predate the final release. Rerun them on your target hardware before drawing conclusions.
+
 Compares bunWay with other frameworks on your machine. The numbers are requests per second for tiny handlers: an app that waits for a database will see much less difference.
 
 ## Quick Start
@@ -111,7 +113,7 @@ bun benchmark/fair-bench.ts --install
 
 ### Sample Output
 
-May 2026, bunWay 1.1.0, before the changes of 1.2.0:
+May 2026, bunWay 1.1.0, before the changes planned for 2.0.0:
 
 ```
 BUN FRAMEWORKS (darwin arm64, Bun 1.3.10, oha, c=100, 30s×3):
@@ -164,7 +166,7 @@ benchmark/results/
 
 ---
 
-## bunWay 1.2.0 and Express on Bun
+## Development snapshot (then labelled 1.2.0) and Express on Bun
 
 Median requests per second of five runs of 2 seconds, taken in turns (`wrk -t2 -c100`, Bun 1.4.5, `NODE_ENV=production`, 4-core Linux VM, 30 December 2026). Single runs differ by up to about 15%:
 

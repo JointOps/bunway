@@ -25,7 +25,7 @@ description: Which Express behaviour and npm packages work on bunWay, measured a
 
 # Compatibility
 
-Every change to bunWay is compared with a real Express 5 app. Both get the same requests, and the answers must match.
+For bunWay 2.0.0, the core checks compare responses to identical requests against Express 5. [Review registration order when upgrading from 1.x](./upgrade.md).
 
 | | Same as Express |
 |---|---|
@@ -67,7 +67,7 @@ ${fails.map((name) => `| \`${name}\` | ${NOTES[name][0]} | ${NOTES[name][1]} |`)
 
 ## Bun versions
 
-Use Bun 1.4 or later: all tests pass on 1.4.0, 1.4.5 and 1.5.0. On 1.3.14 and 1.2.23 everything we test works except this:
+bunWay 2 requires Bun 1.4.0 or later. Known issues on unsupported Bun 1.3.14 and 1.2.23 include the following.
 
 - the \`cookies\` package, and \`cookie-session\` with it, set no cookies
 - \`app.close()\` keeps waiting while WebSockets are open

@@ -160,6 +160,7 @@ export default defineConfig({
         items: [
           { text: "Overview",              link: "/guide/overview" },
           { text: "Getting Started",       link: "/guide/getting-started" },
+          { text: "Upgrading from 1.x",         link: "/guide/upgrade" },
           { text: "Migrating from Express",link: "/guide/express-migration" },
           { text: "Compatibility",         link: "/guide/compatibility" },
         ],

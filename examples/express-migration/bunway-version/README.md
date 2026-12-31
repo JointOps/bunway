@@ -1,5 +1,7 @@
 # TaskAPI - bunway Version
 
+Use Bun 1.4.0 or later. This checkout links bunWay 2.0.0 via `file:../../..`. The dependency list below shows the registry equivalent after publication.
+
 The TaskAPI of `../express-version` on bunWay.
 
 ## What Changed?
@@ -22,7 +24,7 @@ The TaskAPI of `../express-version` on bunWay.
 **bunway version dependencies (3 packages):**
 ```json
 {
-  "bunway": "^1.2.0",
+  "bunway": "^2.0.0",
   "passport": "^0.7.0",
   "passport-local": "^1.0.0"
 }
@@ -80,7 +82,7 @@ The routes and handlers are the same, apart from type annotations. In this repos
 ## Installation
 
 ```bash
-bun install
+bun install --frozen-lockfile
 ```
 
 ## Run

@@ -8,8 +8,8 @@ By participating in this project you agree to follow our [Code of Conduct](./COD
 
 ## Getting started
 
-1. **Install Bun** – bunWay depends on Bun’s runtime and test runner. Install the latest Bun release from [bun.sh](https://bun.sh/).
-2. **Install dependencies** – run `bun install` once you have cloned the repository.
+1. **Install Bun** – bunWay depends on Bun’s runtime and test runner. Install Bun 1.4.0 or later from [bun.sh](https://bun.sh/).
+2. **Install dependencies** – run `bun install --frozen-lockfile` once you have cloned the repository.
 3. **Preferred tooling** – keep it Bun-native. Reach for Bun APIs first and add no runtime dependencies.
 
 ## Development workflow
@@ -46,8 +46,10 @@ All tests use Bun’s built-in runner. Please add coverage for new behaviour in 
 ## Release process (maintainers)
 
 1. Update the version in the `VERSION` file following semver (this is the source of truth).
-2. Describe the changes in `CHANGELOG.md`.
-3. Merge to `main`. A push to `main` that changes `VERSION` starts `.github/workflows/publish.yml`, which tests and builds the package, publishes it to npm, and creates the tag and the GitHub release.
+2. Run `bun run sync:version`, update the migration guide and changelog, and open a PR. Keep the entry unreleased until approval.
+3. Review CI and inspect the package with `bun run prepare:dist`, `bun run check:dist` and `(cd dist && npm pack --dry-run)` on a clean checkout. Avoid `bun run release` during review because it publishes.
+4. Before merging, confirm the version and tag are unused, verify npm publishing access, and set the release date and comparison links.
+5. Merge only after release approval. A push to `main` that changes `VERSION` starts `.github/workflows/publish.yml`, which tests and builds the package, publishes it to npm, and creates the tag and the GitHub release.
 
 ## Community guidelines
 

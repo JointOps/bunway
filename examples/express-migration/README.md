@@ -1,5 +1,7 @@
 # Express → bunway Migration Example
 
+The bunWay 2.0.0 demo uses Bun 1.4.0 or later and the local checkout. [Review middleware order](../../docs/guide/upgrade.md) before porting protected routes.
+
 The same small app twice, on Express and on bunWay, to compare the code.
 
 ## What's Inside

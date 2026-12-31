@@ -5,6 +5,8 @@ description: Discover bunWay's mission to bring Express-style routing to Bun, it
 
 # Overview
 
+bunWay 2.0.0 requires Bun 1.4.0 or later. [Upgrading from 1.x?](./upgrade.md) Move auth before protected routes first.
+
 bunway brings the Express API to Bun. The goal: **if you know Express, you know bunway**.
 
 ::: tip Express Compatibility
@@ -88,7 +90,8 @@ app.use(logger("dev"));
 app.use(cors({ origin: true }));
 app.use(helmet());
 app.use(json());
-app.use(session({ secret: "keyboard cat" }));
+// Set SESSION_SECRET to a private random value before starting the app.
+app.use(session({ secret: process.env.SESSION_SECRET! }));
 
 // Express-style routes
 app.get("/", (req, res) => res.json({ message: "Hello bunway!" }));

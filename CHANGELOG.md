@@ -5,7 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.2.0] - 2026-12-30
+## [2.0.0] - Unreleased
+
+Requires Bun 1.4.0 or later. **Move authentication before protected routes and mounts before upgrading.** See the [1.x migration guide](docs/guide/upgrade.md).
 
 **This release fixes security vulnerabilities in 1.1.0 and earlier. Please upgrade, and read Breaking first.**
 
@@ -31,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 - **Order**: middleware and routes run in the order you write them, as in Express. Middleware registered after a route no longer runs for that route. **If you call `app.use(auth)` after the routes it protects, move it above them, or those routes are open**
-- **`cors`**: `credentials: true` without an explicit `origin` throws. Use a list of origins, or `origin: true` to allow every site as before
+- **`cors`**: `credentials: true` without an explicit `origin` throws. Use a list of origins, and avoid `origin: true`, which permits every origin
 - **`errorHandler()`** and unhandled errors: in production the message of a 5xx error is replaced by the standard text and logged, unless the error has `expose: true`. `err.status` is used for the status
 - **`tokenVault`**: equal secrets throw. A reused refresh token ends the whole login; `revokeOnReuse: false` restores the old behaviour
 - **`upload`**: at most 10 MB per file, 10 files (or your `maxCount`) and 100 fields by default. More gives `413`; set `limits` to change it
@@ -448,16 +450,9 @@ This release completes Phase 1 (Core Migration Blockers).
 
 ## Release Process
 
-1. Update `VERSION` file with new version number
-2. Update this `CHANGELOG.md` with changes
-3. Commit: `git commit -am "chore: bump version to X.Y.Z"`
-4. Push to main: `git push origin main`
-5. GitHub Actions automatically:
-   - Runs all tests
-   - Publishes to npm
-   - Creates GitHub release with auto-generated notes
-   - Tags the release
+Follow the [maintainer checklist](CONTRIBUTING.md#release-process-maintainers). Merging a version change into main triggers publication.
 
+[2.0.0]: https://github.com/JointOps/bunway/compare/v1.1.0...HEAD
 [Unreleased]: https://github.com/JointOps/bunway/compare/v1.1.0...HEAD
 [1.1.0]: https://github.com/JointOps/bunway/compare/v1.0.8...v1.1.0
 [1.0.8]: https://github.com/JointOps/bunway/compare/v1.0.7...v1.0.8

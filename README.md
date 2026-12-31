@@ -1,5 +1,7 @@
 # bunWay
 
+> **bunWay 2.0.0 requires Bun 1.4.0 or later.** Upgrading from 1.x? Register `app.use(auth)` **before** protected routes and mounts. Routes registered first can answer anonymous requests. [Review the migration checklist](https://bunway.jointops.dev/guide/upgrade.html).
+
 [![npm version](https://img.shields.io/npm/v/bunway.svg?logo=npm&label=npm)](https://www.npmjs.com/package/bunway)
 [![CI](https://github.com/JointOps/bunway/actions/workflows/ci.yml/badge.svg)](https://github.com/JointOps/bunway/actions/workflows/ci.yml)
 [![bun only](https://img.shields.io/badge/runtime-bun-1e7c73?logo=bun&logoColor=white)](https://bun.sh)
@@ -10,7 +12,7 @@
 
 **Express API. Bun speed. Zero dependencies.**
 
-bunWay is a web framework for Bun that speaks Express fluently. Same `(req, res, next)` signature, same middleware patterns, same routing, with 31 middleware built in. Most Express code runs after changing the import; [what works and what does not](https://bunway.jointops.dev/guide/compatibility.html) is tested against Express itself.
+bunWay is a web framework for Bun that speaks Express fluently. It supports the `(req, res, next)` signature and includes 31 middleware. Review path matching and middleware order when migrating. See [what we test against Express 5](https://bunway.jointops.dev/guide/compatibility.html).
 
 ```ts
 import { bunway, cors, helmet, logger, json, session } from "bunway";
@@ -21,7 +23,8 @@ app.use(cors());
 app.use(helmet());
 app.use(logger("dev"));
 app.use(json());
-app.use(session({ secret: "keyboard cat" }));
+// Set SESSION_SECRET to a private random value before starting the app.
+app.use(session({ secret: process.env.SESSION_SECRET! }));
 
 app.get("/users/:id", (req, res) => {
   res.json({ id: req.params.id });
@@ -53,12 +56,12 @@ bunWay ships all of that in a single import with zero dependencies.
 | | Express + ecosystem | bunWay |
 |---|---|---|
 | **Runtime** | Node.js or Bun | Bun |
-| **Production dependencies** | 147 installed packages for Express and the 12 above (npm, December 2026) | **0** |
+| **Production dependencies** | Depends on your middleware selection | **0** |
 | **Middleware** | Install, configure, and maintain separately | **31 built-in**, one import |
 | **TypeScript** | `@types/express` + build step | Native. Strict types included. |
 | **TLS/HTTPS** | `https.createServer(opts, app)` | `app.listen({ tls: { cert, key } })` |
 | **API compatibility** | — | Tested against Express 5: [35 of 40 core checks, 56 of 56 packages and patterns](https://bunway.jointops.dev/guide/compatibility.html) |
-| **Speed** | 1× (Express on Bun) | 1.2–1.6× in [our benchmark](./benchmark), same machine and runtime |
+| **Speed** | 1× (Express on Bun) | [Measure your workload](./benchmark) on the same runtime |
 
 ### By the numbers
 
@@ -74,7 +77,7 @@ bunWay ships all of that in a single import with zero dependencies.
 ## Getting Started
 
 ```bash
-bun add bunway
+bun add bunway@2
 ```
 
 ```ts

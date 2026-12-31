@@ -1,5 +1,7 @@
 # TaskAPI - Express Version
 
+This is the Express baseline for the [bunWay 2.0.0 demo](../bunway-version/README.md). Keep authentication before protected handlers in both apps.
+
 Reference implementation of TaskAPI using Express.js.
 
 ## Features

@@ -5,6 +5,8 @@ description: Learn how to install bunWay, wire up middleware, and build your fir
 
 # Getting Started
 
+bunWay 2.0.0 requires Bun 1.4.0 or later. [Upgrading from 1.x?](./upgrade.md) Move auth before protected routes first.
+
 bunway is a web framework for Bun with the Express API. If you know Express, you already know most of it.
 
 ::: tip Coming from Express?
@@ -14,7 +16,7 @@ The [Express Migration Guide](./express-migration.md) shows what changes, and th
 ## Installation
 
 ```bash
-bun add bunway
+bun add bunway@2
 ```
 
 bunway runs on Bun only, not on Node.js. Use [Bun 1.4 or later](./compatibility#bun-versions).
@@ -103,7 +105,8 @@ app.use(logger("dev"));
 app.use(cors({ origin: true }));
 app.use(helmet());
 app.use(json());
-app.use(session({ secret: "keyboard cat" }));
+// Set SESSION_SECRET to a private random value before starting the app.
+app.use(session({ secret: process.env.SESSION_SECRET! }));
 ```
 
 See the [Middleware Overview](/middleware/index) for the full list.

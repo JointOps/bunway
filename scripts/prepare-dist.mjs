@@ -33,7 +33,7 @@ const distPkg = {
   },
   types: "./index.d.ts",
   files: ["**/*.js", "**/*.d.ts", "**/*.map", "README.md", "LICENSE"],
-  engines: { bun: ">=1.0.0" },
+  engines: rootPkg.engines,
   keywords: rootPkg.keywords,
   license: rootPkg.license,
   repository: rootPkg.repository,

@@ -5,7 +5,7 @@
  * values with their types.
  *
  * Run: bun examples/validation-zod.ts
- * In your own project: bun add bunway zod, and import from "bunway"
+ * In your own project: bun add bunway@2 zod, and import from "bunway"
  */
 
 import bunway, { json, validate } from "../src";

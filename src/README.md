@@ -1,29 +1,31 @@
 # bunWay
 
+> **bunWay 2.0.0 requires Bun 1.4.0 or later.** Upgrading from 1.x? Register `app.use(auth)` **before** protected routes and mounts. Routes registered first can answer anonymous requests. [Review the migration checklist](https://bunway.jointops.dev/guide/upgrade.html).
+
 **Express API. Bun speed. Zero dependencies. 31 middleware built in.**
 
-Keep writing Express on Bun. Most apps change the import and swap a few middleware packages for the built-in ones.
+Keep writing Express on Bun. Start with the import and review the compatibility checklist.
 
 ```ts
 // before
 const express = require("express");
-const app = express();
+const expressApp = express();
 
 // after
 import { bunway } from "bunway";
 const app = bunway();
 
-// routes and handlers stay as they are
+// check route patterns and middleware order before porting handlers
 ```
 
-Same `(req, res, next)`, tested against Express 5. The [compatibility page](https://bunway.jointops.dev/guide/compatibility.html) lists what works and what does not. `app.enable("express mode")` switches off the differences that are on purpose.
+Same `(req, res, next)`, tested against Express 5. The [compatibility page](https://bunway.jointops.dev/guide/compatibility.html) lists what works and what does not. `app.enable("express mode")` aligns the five documented defaults. It does not change registration order.
 
 ---
 
 ## Install
 
 ```bash
-bun add bunway
+bun add bunway@2
 ```
 
 ## Quick Start

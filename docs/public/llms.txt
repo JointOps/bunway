@@ -1,5 +1,7 @@
 # bunWay
 
+> **bunWay 2.0.0 requires Bun 1.4.0 or later.** Upgrading from 1.x? Register `app.use(auth)` **before** protected routes and mounts. Routes registered first can answer anonymous requests. [Review the migration checklist](https://bunway.jointops.dev/guide/upgrade.html).
+
 > A web framework for Bun with the Express API. Same (req, res, next), zero dependencies, 31 built-in middleware, tested against Express 5.
 
 ## When it fits
@@ -19,7 +21,7 @@ bunWay is a web framework for Bun that implements the Express API. Same `app.get
 ## Installation
 
 ```bash
-bun add bunway
+bun add bunway@2
 ```
 
 ## Quick Start
@@ -172,7 +174,7 @@ app.ws("/chat", { open(ws) {}, message(ws, msg) {}, close(ws) {} })
 
 - Elysia: its own API with schema validation and end-to-end types, mainly for Bun
 - Hono: its own API, runs on Bun, Node.js, Deno and Cloudflare Workers
-- Express: runs on Bun too. bunWay answers 1.2-1.6x as many requests per second in our benchmark, and needs no further packages
+- Express: runs on Bun too. bunWay includes 31 middleware and has no runtime dependencies
 
 ## Project Info
 

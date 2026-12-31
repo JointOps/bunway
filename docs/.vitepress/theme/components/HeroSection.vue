@@ -3,7 +3,7 @@ import { ref, onMounted } from 'vue'
 
 const show    = ref(false)
 const copied  = ref(false)
-const installCmd = 'bun add bunway'
+const installCmd = 'bun add bunway@2'
 
 onMounted(() => setTimeout(() => { show.value = true }, 80))
 
@@ -21,9 +21,9 @@ const copyInstall = async () => {
     <div class="hero-left">
 
       <!-- Version badge -->
-      <a href="https://github.com/JointOps/bunway/releases" target="_blank" class="badge">
+      <a href="/guide/upgrade" target="_blank" class="badge">
         <span class="pulse"></span>
-        v1.2.0 — 31 built-in middleware
+        v2.0.0 · Bun 1.4.0+
         <svg width="11" height="11" viewBox="0 0 24 24" fill="none"
              stroke="currentColor" stroke-width="2.5">
           <path d="M5 12h14M12 5l7 7-7 7"/>

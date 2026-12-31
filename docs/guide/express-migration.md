@@ -5,7 +5,7 @@ description: What to change when you move an Express app to bunWay.
 
 # Coming from Express?
 
-The `(req, res, next)` signature, the routing and the middleware patterns are the same. Check your packages on the [compatibility page](./compatibility) first, then:
+bunWay 2.0.0 keeps the `(req, res, next)` signature on Bun 1.4.0 or later. Review path matching and middleware order. Check your packages on the [compatibility page](./compatibility) first, then:
 
 <div class="migration-steps">
   <div class="migration-step">
@@ -35,8 +35,8 @@ The `(req, res, next)` signature, the routing and the middleware patterns are th
     <span class="stat-label">npm dependencies</span>
   </div>
   <div class="stat-item">
-    <span class="stat-number">1.2–1.6×</span>
-    <span class="stat-label">Express on Bun, <a href="https://github.com/JointOps/bunway/tree/main/benchmark">our benchmark</a></span>
+    <span class="stat-number">35/40</span>
+    <span class="stat-label">default <a href="./compatibility.html">Express 5 core checks</a> passed</span>
   </div>
 </div>
 
@@ -61,7 +61,8 @@ app.use(morgan('dev')) // [!code --]
 app.use(logger('dev')) // [!code ++]
 app.use(express.json()) // [!code --]
 app.use(json())         // [!code ++]
-app.use(session({ secret: 'keyboard cat' }))
+// Set SESSION_SECRET to a private random value before starting the app.
+app.use(session({ secret: process.env.SESSION_SECRET! }))
 
 app.get('/users/:id', (req, res) => {
   res.json({ id: req.params.id })

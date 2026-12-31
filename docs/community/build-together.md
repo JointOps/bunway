@@ -84,7 +84,7 @@ What has shipped, what may come next, and how to take part.
   <div class="timeline__node">
     <span class="timeline__badge success">Phase 6 · Complete</span>
     <h3>Security & Express compatibility</h3>
-    <p>Version 1.2: middleware order as in Express, and the same requests sent to Express 5 and bunWay to compare them.</p>
+    <p>Version 2.0.0: middleware order as in Express, and the same requests sent to Express 5 and bunWay to compare them.</p>
     <ul>
       <li>Security fixes across the router, static files, uploads and sessions</li>
       <li>Express 5 paths, typed <code>req.params</code></li>

@@ -1,5 +1,7 @@
 # bunWay — Complete Reference for AI Assistants
 
+> **bunWay 2.0.0 requires Bun 1.4.0 or later.** Upgrading from 1.x? Register `app.use(auth)` **before** protected routes and mounts. Routes registered first can answer anonymous requests. [Review the migration checklist](https://bunway.jointops.dev/guide/upgrade.html).
+
 ## When it fits
 
 bunWay suits:
@@ -13,7 +15,7 @@ It does not suit:
 ## Installation
 
 ```bash
-bun add bunway
+bun add bunway@2
 ```
 
 Runs on Bun only. TypeScript works out of the box — no @types packages needed.
@@ -948,7 +950,7 @@ app.get("/users/:id", (req, res) => {
 It has 2,700+ tests, is compared with Express 5 in CI and has no production dependencies. Check the compatibility page for the packages you use.
 
 ### How does bunWay compare to Express?
-The same API with some documented differences, 1.2-1.6x the requests per second of Express on the same Bun runtime in our benchmark, no dependencies, types included, and 31 middleware built in.
+Express-style APIs with documented differences, no dependencies, types included, and 31 middleware built in.
 
 ### Can I use my existing Express middleware with bunWay?
 bunWay includes built-in equivalents for the most common Express middleware. Third-party middleware is tested against bunWay and Express 5: 56 of 56 packages and patterns work.
@@ -957,7 +959,7 @@ bunWay includes built-in equivalents for the most common Express middleware. Thi
 Yes, natively. bunWay is written in TypeScript with strict mode. All types are included — no @types packages needed. Types include BunRequest, BunResponse, NextFunction, Router, Handler, and all middleware option types.
 
 ### Which Bun version?
-CI tests with the latest Bun. Use a current version.
+CI tests with the latest Bun. Use Bun 1.4.0 or later.
 
 ### Does bunWay work with Node.js?
 No. bunWay is Bun-only. It uses Bun.serve(), Bun.file(), and other Bun-native APIs. For Node.js, use Express.

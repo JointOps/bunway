@@ -1,6 +1,6 @@
 # bunWay Performance Report - 5/27/2026, 8:16:57 AM
 
-> Measured with bunWay 1.1.0, before the changes of 1.2.0. "Errors" are requests still open when the time ran out.
+> Measured with bunWay 1.1.0, before the changes planned for 2.0.0. "Errors" are requests still open when the time ran out.
 
 ## Executive Summary
 bunWay achieves **66,515 req/s** on JSON - **92.0% of Hono** and **1.6x Express on Node.js**.
