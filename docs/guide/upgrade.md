@@ -29,6 +29,8 @@ app.use("/admin", adminRouter)
 
 Apply this change on 1.x first. Test both versions. A parent guard could be skipped for mounted routers on 1.x, so retain route-level checks during the transition. Check groups, static files and WebSocket upgrades too. For each protected path, assert an anonymous request is denied without returning private data, a user without permission is rejected, and an authorized user succeeds. Verify public health checks still work.
 
+The [routing, request, middleware and JSON optimizations](./performance.md) are automatic. Benchmark after verifying your authentication and route order.
+
 ## Update the runtime and dependency
 
 Use Bun 1.4.0 or later in development, CI and production. Once 2.0.0 is published, run `bun add bunway@2` on a branch and review the lockfile. During review, install a locally packed tarball from the built `dist` directory. Keep the previous build and its lockfile for rollback.

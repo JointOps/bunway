@@ -13,6 +13,8 @@ bunway is a web framework for Bun with the Express API. If you know Express, you
 The [Express Migration Guide](./express-migration.md) shows what changes, and the [compatibility page](./compatibility.md) which packages work.
 :::
 
+After trying the examples, see how the [HTTP benchmarks](./performance.md) measure a JSON endpoint, middleware and parameterized routes.
+
 ## Installation
 
 ```bash

@@ -7,6 +7,8 @@ description: Cache validation, range requests, files, JSONP, and cross-reference
 
 This page covers caching, ranges and files. For the list of properties and methods, see [Primitives](./core-primitives.md).
 
+Simple JSON responses avoid intermediate header copies. The [JSON benchmark](./performance.md) measures the full HTTP request, including serialization.
+
 ## Cache Validation
 
 ### `req.fresh` / `req.stale`

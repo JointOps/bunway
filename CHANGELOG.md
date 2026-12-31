@@ -31,6 +31,10 @@ Requires Bun 1.4.0 or later. **Move authentication before protected routes and m
 - **Example app**: `multer` 1.x is replaced by 2.5 with `fieldArrayIndexLimit`. bunWay's own `upload()` does not have that flaw
 - **`sse`**, **`res.cookie`**, **`res.attachment`**: values can no longer inject fields, attributes or parameters
 
+### Performance
+
+The 2.0.0 candidate indexes common parameterized routes, reduces per-request allocations, shortens synchronous `next()` handling and avoids intermediate header copies for simple JSON responses. Dynamic route throughput rose 48.8% against the previous PR build on macOS. [See the workloads and platform variation](benchmark/README.md#performance).
+
 ### Breaking
 - **Order**: middleware and routes run in the order you write them, as in Express. Middleware registered after a route no longer runs for that route. **If you call `app.use(auth)` after the routes it protects, move it above them, or those routes are open**
 - **`cors`**: `credentials: true` without an explicit `origin` throws. Use a list of origins, and avoid `origin: true`, which permits every origin

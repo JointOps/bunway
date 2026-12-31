@@ -232,7 +232,7 @@ Delete the npm package and update the import. The common options have the same n
 | Sub-app mounting | <span class="badge-same">same</span> | `app.mountpath` + `app.path()` |
 | `app.listen({ tls: opts })` | <span class="badge-plus">differs</span> | No `https.createServer()` |
 | `app.listen()` | <span class="badge-plus">differs</span> | Returns Bun's `Server`. `address()`, `close()` and `on()` work as in Node |
-| `http.createServer(app)` | <span class="badge-same">same</span> | About as fast as Express on Bun; `app.listen()` is faster |
+| `http.createServer(app)` | <span class="badge-same">same</span> | For packages requiring a Node server. The [benchmarks](./performance.md) use `app.listen()`. |
 | `app.render()`, `app.on("mount")`, `app.request`, `app.response` | <span class="badge-same">same</span> | |
 | `app.set("view engine", "ejs")` | <span class="badge-same">same</span> | Loads the engine by name |
 | `app.close(cb)` | <span class="badge-plus">differs</span> | Express: `server.close(cb)`. Also returns a promise |

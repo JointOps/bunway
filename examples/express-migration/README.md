@@ -4,6 +4,8 @@ The bunWay 2.0.0 demo uses Bun 1.4.0 or later and the local checkout. [Review mi
 
 The same small app twice, on Express and on bunWay, to compare the code.
 
+The Task API includes application logic outside the timed handlers. The [2.0.0 benchmarks](../../docs/guide/performance.md) measured a separate app with 500 dynamic routes, a JSON endpoint and a ten-middleware chain. This example was not timed.
+
 ## What's Inside
 
 - **`express-version/`** - Full-featured Express app with auth, CRUD, uploads, sessions

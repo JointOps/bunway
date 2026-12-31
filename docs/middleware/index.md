@@ -11,6 +11,8 @@ These ship with bunWay. Each page lists where the options differ from the Expres
 Choosing between JWT, Passport, and Token Vault? See the [Authentication overview](./auth) for how they compare and compose.
 :::
 
+The [ten-middleware benchmark](../guide/performance.md) measures synchronous `next()` calls and a JSON response. Async work and third-party middleware can change the result.
+
 ## Built-in Middleware
 
 | bunWay | Express Equivalent | Description |

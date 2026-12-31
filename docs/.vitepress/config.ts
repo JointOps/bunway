@@ -163,6 +163,7 @@ export default defineConfig({
           { text: "Upgrading from 1.x",         link: "/guide/upgrade" },
           { text: "Migrating from Express",link: "/guide/express-migration" },
           { text: "Compatibility",         link: "/guide/compatibility" },
+          { text: "Performance",           link: "/guide/performance" },
         ],
       },
       {

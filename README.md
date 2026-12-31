@@ -61,7 +61,6 @@ bunWay ships all of that in a single import with zero dependencies.
 | **TypeScript** | `@types/express` + build step | Native. Strict types included. |
 | **TLS/HTTPS** | `https.createServer(opts, app)` | `app.listen({ tls: { cert, key } })` |
 | **API compatibility** | — | Tested against Express 5: [35 of 40 core checks, 56 of 56 packages and patterns](https://bunway.jointops.dev/guide/compatibility.html) |
-| **Speed** | 1× (Express on Bun) | [Measure your workload](./benchmark) on the same runtime |
 
 ### By the numbers
 
@@ -73,6 +72,20 @@ bunWay ships all of that in a single import with zero dependencies.
 | TypeScript | **100%** strict mode |
 
 ---
+
+## Performance
+
+The 2.0.0 candidate indexes common parameterized routes, reduces per-request allocations, shortens synchronous `next()` handling and avoids intermediate header copies for simple JSON responses.
+
+Median requests per second on Apple silicon with Bun 1.5.0, 32 concurrent connections and eight rounds of 35,000 requests per case per server. Change compares the two PR commits.
+
+| Workload | Earlier PR `6bee92a` | 2.0.0 candidate `98a7963` | Change | Express 5.3.0 | bunWay 1.1.0 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Dynamic routes | 52,526 | 78,164 | +48.8% | 33,626 | 50,152 |
+| JSON | 79,872 | 81,502 | +2.0% | 62,900 | 80,667 |
+| 10 middleware | 77,586 | 81,122 | +4.6% | 60,060 | 72,438 |
+
+These tiny handlers use `app.listen()` with default settings. Results varied on shared Linux, where one series showed JSON down 0.9% and middleware down 2.7% against the earlier PR. Measure your own workload. [See latency, Linux results and methodology](./docs/guide/performance.md).
 
 ## Getting Started
 
@@ -109,7 +122,7 @@ bunWay implements the Express API on `Bun.serve()`. CI sends the same requests t
 |---------|--------|-------|
 | `app.get()`, `post()`, `put()`, `delete()` | Same | All HTTP methods |
 | `app.patch()`, `options()`, `head()` | Same | And `propfind()`, `purge()`, `query()`: every method Node knows |
-| `http.createServer(app)` | Same | `app.listen()` is faster; for packages that need a Node server |
+| `http.createServer(app)` | Same | For packages that need a Node server |
 | `app.render()`, `app.on("mount")`, `app.request`, `app.response` | Same | |
 | `app.use(middleware)` | Same | Middleware chains |
 | `app.route('/path').get().post()` | Same | Chainable routes |

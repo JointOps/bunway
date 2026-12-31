@@ -13,6 +13,8 @@ bunway brings the Express API to Bun. The goal: **if you know Express, you know 
 Handlers have the `(req, res, next)` signature of Express. The [compatibility page](./compatibility.md) lists what is tested against Express 5, including what does not work.
 :::
 
+The [performance guide](./performance.md) compares the 2.0.0 candidate with an earlier PR build, bunWay 1.1.0 and Express 5.3.0 on Bun.
+
 ## Who is bunway for?
 
 - **Express developers** wanting Bun's speed without learning a new API

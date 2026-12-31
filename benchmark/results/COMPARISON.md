@@ -1,3 +1,5 @@
+> Historical results. See the [2.0.0 candidate comparison](../README.md#performance) for the current routing, JSON and middleware workloads.
+
 # Benchmark Comparison Report
 
 > An early, short run with an older version. See [FAIR_COMPARISON.md](./FAIR_COMPARISON.md) instead.

@@ -474,6 +474,7 @@ app.<span class="fn">listen</span>(<span class="num">3000</span>)</code></pre>
             <p class="footer-col-title">Documentation</p>
             <a href="/guide/getting-started">Getting Started</a>
             <a href="/guide/upgrade">Upgrade to 2.0.0 · Bun 1.4.0+</a>
+            <a href="/guide/performance">Performance benchmarks</a>
             <a href="/guide/express-migration">Coming from Express</a>
             <a href="/middleware/index">Middleware</a>
             <a href="/guide/websockets">WebSockets</a>

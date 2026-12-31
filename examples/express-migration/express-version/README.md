@@ -4,6 +4,8 @@ This is the Express baseline for the [bunWay 2.0.0 demo](../bunway-version/READM
 
 Reference implementation of TaskAPI using Express.js.
 
+The Express baseline used Express 5.3.0 on Bun with three small handlers. The [2.0.0 benchmarks](../../../docs/guide/performance.md) measured a separate app with 500 dynamic routes, a JSON endpoint and a ten-middleware chain. This example was not timed.
+
 ## Features
 
 - **Authentication**: Passport.js with local strategy

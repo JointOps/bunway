@@ -7,6 +7,8 @@ description: Paths, middleware order, sub-routers, groups, parameters and error 
 
 Routing follows Express 5. This page covers paths, the order things run in, sub-routers and errors.
 
+The router can index fixed prefixes in large parameterized route tables while preserving registration order. See the [500-route benchmark](./performance.md).
+
 ## Anatomy of a request
 
 1. **Order**: middleware and routes that match the method and path run in the order you registered them.

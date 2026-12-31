@@ -35,6 +35,8 @@ For bunWay 2.0.0, the core checks compare responses to identical requests agains
 
 These are the cases we test, not everything Express can do. Run them yourself with \`bun run compat\`.
 
+These scores measure behavior. See [performance measurements](./performance.md) for throughput and latency.
+
 ## What works
 
 ${works.map((name) => `\`${name}\``).join(", ")}

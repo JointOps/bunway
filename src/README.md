@@ -198,6 +198,20 @@ process.on("SIGTERM", () => app.close());
 
 ---
 
+## Performance
+
+The 2.0.0 candidate indexes common parameterized routes, reduces per-request allocations, shortens synchronous `next()` handling and avoids intermediate header copies for simple JSON responses.
+
+Median requests per second on Apple silicon with Bun 1.5.0, 32 concurrent connections and eight rounds of 35,000 requests per case per server. Change compares the two PR commits.
+
+| Workload | Earlier PR `6bee92a` | 2.0.0 candidate `98a7963` | Change | Express 5.3.0 | bunWay 1.1.0 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Dynamic routes | 52,526 | 78,164 | +48.8% | 33,626 | 50,152 |
+| JSON | 79,872 | 81,502 | +2.0% | 62,900 | 80,667 |
+| 10 middleware | 77,586 | 81,122 | +4.6% | 60,060 | 72,438 |
+
+These tiny handlers use `app.listen()` with default settings. Results varied on shared Linux, where one series showed JSON down 0.9% and middleware down 2.7% against the earlier PR. Measure your own workload. [See latency, Linux results and methodology](https://bunway.jointops.dev/guide/performance.html).
+
 ## The Numbers
 
 | | Value |

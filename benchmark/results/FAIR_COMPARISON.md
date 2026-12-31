@@ -1,3 +1,5 @@
+> Historical results. See the [2.0.0 candidate comparison](../README.md#performance) for the current routing, JSON and middleware workloads.
+
 # bunWay Performance Report - 5/27/2026, 8:16:57 AM
 
 > Measured with bunWay 1.1.0, before the changes planned for 2.0.0. "Errors" are requests still open when the time ran out.

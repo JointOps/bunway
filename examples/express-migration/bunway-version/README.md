@@ -4,6 +4,8 @@ Use Bun 1.4.0 or later. This checkout links bunWay 2.0.0 via `file:../../..`. Th
 
 The TaskAPI of `../express-version` on bunWay.
 
+This example needs no flags for the routing, request, middleware and JSON optimizations. The [2.0.0 benchmarks](../../../docs/guide/performance.md) measured a separate app with 500 dynamic routes, a JSON endpoint and a ten-middleware chain. This example was not timed.
+
 ## What Changed?
 
 **Express version dependencies (9 packages):**

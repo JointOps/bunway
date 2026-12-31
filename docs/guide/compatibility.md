@@ -17,6 +17,8 @@ For bunWay 2.0.0, the core checks compare responses to identical requests agains
 
 These are the cases we test, not everything Express can do. Run them yourself with `bun run compat`.
 
+These scores measure behavior. See [performance measurements](./performance.md) for throughput and latency.
+
 ## What works
 
 `cors`, `helmet`, `morgan`, `compression`, `express-session`, `cookie-parser`, `express-rate-limit`, `body-parser`, `multer`, `express-fileupload`, `express-validator`, `http-proxy-middleware`, `swagger-ui-express`, `serve-static`, `passport`, `connect-timeout`, `response-time`, `method-override`, `socket.io`, `supertest`, `http.createServer(app)`, `ejs`, `express-winston`, `pino-http`, `express-prom-bundle`, `@trpc/server`, `@apollo/server`, `graphql-http`, `express-openapi-validator`, `better-auth`, `express-basic-auth`, `csrf-csrf`, `req.pipe / stream`, `stream.pipe(res)`, `res.on('finish')`, `async throw to error mw`, `express5 /{*splat}`, `express5 optional {/:id}`, `ws`, `express-ws`, `express-slow-down`, `connect-flash`, `cookie-session`, `express-jwt`, `passport-jwt`, `serve-favicon`, `serve-index`, `errorhandler`, `hpp`, `pug`, `express-handlebars`, `vhost`, `express-http-proxy`, `i18next-http-middleware`, `apicache`, `req.query.foo (plain object)`

@@ -2,6 +2,8 @@
 
 bunWay exists because the Bun community wanted the familiar Express flow without leaving Bun’s native runtime. Thank you for helping push that vision forward.
 
+For performance changes, [reproduce the candidate benchmarks](benchmark/README.md#performance) and report routing, JSON and middleware results separately with the runtime, host and baseline commit.
+
 ## Code of Conduct
 
 By participating in this project you agree to follow our [Code of Conduct](./CODE_OF_CONDUCT.md). Please report unacceptable behaviour to [shayanhussain48@gmail.com](mailto:shayanhussain48@gmail.com).
