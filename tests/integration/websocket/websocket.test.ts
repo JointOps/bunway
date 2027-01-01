@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeAll, afterAll } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import bunway from "../../../src";
 
 describe("WebSocket support", () => {

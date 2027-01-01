@@ -5,7 +5,7 @@
  * Based on NestJS and Elysia testing patterns.
  */
 
-import { describe, expect, it, beforeEach } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import { BunRequest } from "../../../src/core/request";
 import { BunResponse } from "../../../src/core/response";
 

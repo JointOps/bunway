@@ -179,10 +179,14 @@ describe("Express Compatibility: Routing", () => {
     app.get("/other", (req, res) => res.json({ ok: false }));
 
     const response1 = await app.handle(buildRequest("/api/test"));
+    expect(response1.status).toBe(200);
+    expect(await response1.json()).toEqual({ ok: true });
     expect(apiCalled).toBe(true);
 
     apiCalled = false;
     const response2 = await app.handle(buildRequest("/other"));
+    expect(response2.status).toBe(200);
+    expect(await response2.json()).toEqual({ ok: false });
     expect(apiCalled).toBe(false);
   });
 

@@ -118,10 +118,14 @@ describe("Express Compatibility: Middleware Chain", () => {
     app.get("/public", (req, res) => res.json({ ok: true }));
 
     const response1 = await app.handle(buildRequest("/protected"));
+    expect(response1.status).toBe(200);
+    expect(await response1.json()).toEqual({ ok: true });
     expect(authCalled).toBe(true);
 
     authCalled = false;
     const response2 = await app.handle(buildRequest("/public"));
+    expect(response2.status).toBe(200);
+    expect(await response2.json()).toEqual({ ok: true });
     expect(authCalled).toBe(false);
   });
 
