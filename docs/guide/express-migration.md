@@ -20,19 +20,19 @@ bunWay 2.0.0 keeps the `(req, res, next)` signature on Bun 1.4.0 or later. Revie
   </div>
   <div class="migration-step">
     <span class="step-num">3</span>
-    <span class="step-title">Swap npm middleware</span>
-    <span class="step-desc">31 built-ins replace the common packages</span>
+    <span class="step-title">Test middleware</span>
+    <span class="step-desc">Compare options and responses</span>
   </div>
 </div>
 
 <div class="stats-strip">
   <div class="stat-item">
     <span class="stat-number">31</span>
-    <span class="stat-label">Built-in middleware</span>
+    <span class="stat-label">Catalog entries</span>
   </div>
   <div class="stat-item">
     <span class="stat-number">0</span>
-    <span class="stat-label">npm dependencies</span>
+    <span class="stat-label">Runtime dependencies</span>
   </div>
   <div class="stat-item">
     <span class="stat-number">35/40</span>
@@ -45,6 +45,9 @@ bunWay 2.0.0 keeps the `(req, res, next)` signature on Bun 1.4.0 or later. Revie
 A small Express app before and after. Unmarked lines are untouched.
 
 ```js
+const envSessionSecret = process.env.SESSION_SECRET;
+if (!envSessionSecret) throw new Error("Set SESSION_SECRET");
+
 const express = require('express') // [!code --]
 const cors    = require('cors')    // [!code --]
 const helmet  = require('helmet')  // [!code --]
@@ -62,7 +65,7 @@ app.use(logger('dev')) // [!code ++]
 app.use(express.json()) // [!code --]
 app.use(json())         // [!code ++]
 // Set SESSION_SECRET to a private random value before starting the app.
-app.use(session({ secret: process.env.SESSION_SECRET! }))
+app.use(session({ secret: envSessionSecret }))
 
 app.get('/users/:id', (req, res) => {
   res.json({ id: req.params.id })
@@ -83,7 +86,7 @@ app.listen(3000)
 8. **Port in use**: `listen()` throws; Express emits an `error` event. *
 9. **`req.headers`** works as an object and as `Headers`, but is neither itself: pass `req.original.headers` to code that needs a real `Headers` object, or `{ ...req.headers }` for a plain one.
 10. **`router.stack`** is read-only, and a few rare members behave differently, see [compatibility](./compatibility#limits).
-11. **Middleware order still matters**: whatever is registered after a route does not run for it, as in Express.
+11. **Middleware order still matters**: a route can answer before later middleware runs. Register guards before protected routes and mounts.
 
 ### Express mode
 
@@ -112,7 +115,7 @@ Routing follows Express 5: `/files/*path` gives an array of segments, `/users{/:
 
 ## Middleware Replacements
 
-Delete the npm package and update the import. The common options have the same names; each middleware's page lists its options and the differences from the package. Many of the packages also run unchanged, see [compatibility](./compatibility).
+Treat these as alternatives. Compare defaults, failure responses and store interfaces before removing any dependency. You can also [test your existing packages](./compatibility).
 
 ### Body Parsing
 

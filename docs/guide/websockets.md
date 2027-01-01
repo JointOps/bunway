@@ -83,12 +83,18 @@ Apply middleware before the WebSocket upgrade:
 ```ts
 import { bunway, session, rateLimit } from 'bunway';
 
+const envSessionSecret = process.env.SESSION_SECRET;
+if (!envSessionSecret) throw new Error("Set SESSION_SECRET");
+
 const app = bunway();
 
-app.use(session({ secret: 'my-secret' }));
+app.use(session({ secret: envSessionSecret }));
 
 // Middleware runs before upgrade
 const authMiddleware = (req, res, next) => {
+  if (req.get('origin') !== 'https://app.example.com') {
+    return res.status(403).end();
+  }
   if (!req.session.userId) {
     return res.status(401).json({ error: 'Unauthorized' });
   }

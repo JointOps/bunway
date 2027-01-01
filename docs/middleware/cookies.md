@@ -82,7 +82,10 @@ Signing detects changes. It does not hide the value: the client can read it.
 ```ts
 import { cookieParser } from 'bunway';
 
-app.use(cookieParser(process.env.COOKIE_SECRET!));
+const envCookieSecret = process.env.COOKIE_SECRET;
+if (!envCookieSecret) throw new Error("Set COOKIE_SECRET");
+
+app.use(cookieParser(envCookieSecret));
 ```
 
 ### Setting Signed Cookies
@@ -118,8 +121,13 @@ If a signed cookie was changed, its value in `req.signedCookies` is `false`.
 Rotate secrets without invalidating existing cookies:
 
 ```ts
+const envCookieSecret = process.env.COOKIE_SECRET;
+if (!envCookieSecret) throw new Error("Set COOKIE_SECRET");
+const envPreviousCookieSecret = process.env.PREVIOUS_COOKIE_SECRET;
+if (!envPreviousCookieSecret) throw new Error("Set PREVIOUS_COOKIE_SECRET");
+
 app.use(cookieParser({
-  secret: ['new-secret', 'old-secret']  // First is used for signing
+  secret: [envCookieSecret, envPreviousCookieSecret]  // First is used for signing
 }));
 ```
 
@@ -206,8 +214,11 @@ Import signing functions directly:
 ```ts
 import { signCookie, unsignCookie } from 'bunway';
 
-const signed = signCookie('value', 'secret');
-const original = unsignCookie(signed, 'secret');
+const envCookieSecret = process.env.COOKIE_SECRET;
+if (!envCookieSecret) throw new Error("Set COOKIE_SECRET");
+
+const signed = signCookie('value', envCookieSecret);
+const original = unsignCookie(signed, envCookieSecret);
 // 'value', or false if it was changed
 ```
 
@@ -218,11 +229,14 @@ const original = unsignCookie(signed, 'secret');
 Only the import changes:
 
 ```js
+const envCookieSecret = process.env.COOKIE_SECRET;
+if (!envCookieSecret) throw new Error("Set COOKIE_SECRET");
+
 // Express
 const cookieParser = require('cookie-parser');
-app.use(cookieParser('my-secret'));
+app.use(cookieParser(envCookieSecret));
 
 // bunWay
 import { cookieParser } from 'bunway';
-app.use(cookieParser('my-secret'));
+app.use(cookieParser(envCookieSecret));
 ```

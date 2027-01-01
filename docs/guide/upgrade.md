@@ -5,6 +5,8 @@ description: Protect routes before switching to bunWay 2.0.0 and check request, 
 
 # Upgrading from bunWay 1.x
 
+Use this upgrade checklist when moving from npm 1.1.0 to 2.0.0.
+
 ::: danger Check access before upgrading
 In 2.0.0, handlers run in registration order. A route that answers before authentication runs can expose private data. Express mode follows the same order.
 :::
@@ -33,7 +35,7 @@ The [routing, request, middleware and JSON optimizations](./performance.md) are 
 
 ## Update the runtime and dependency
 
-Use Bun 1.4.0 or later in development, CI and production. Once 2.0.0 is published, run `bun add bunway@2` on a branch and review the lockfile. During review, install a locally packed tarball from the built `dist` directory. Keep the previous build and its lockfile for rollback.
+Use Bun 1.4.0 or later in development, CI and production. Run `bun add bunway@2` on a branch and review the lockfile. Keep the previous build and its lockfile for rollback.
 
 ## Check application behavior
 
@@ -49,4 +51,4 @@ Use Bun 1.4.0 or later in development, CI and production. Once 2.0.0 is publishe
 | Responses | Numbers and booleans use JSON. Expect `application/json; charset=utf-8` and 304 for matching ETags. Check encoded redirects, invalid headers and status codes, and explicitly send rendered HTML in callbacks. Clone reused Response objects. |
 | Errors and lifecycle | Every handler must answer or pass control. Middleware calling `next("route")` advances normally. Production 5xx messages are masked by default. Logs run on completion. Check compression of streams and files, end event streams before graceful shutdown and expect WebSocket close code 1001. |
 
-Review the [full breaking changes](https://github.com/JointOps/bunway/blob/main/CHANGELOG.md) and [Express compatibility limits](./compatibility.md). Rehearse the upgrade with your actual proxy, session store and client tests before rolling out.
+Review the [full breaking changes](https://github.com/JointOps/bunway/blob/v2.0.0/CHANGELOG.md) and [Express compatibility limits](./compatibility.md). Rehearse the upgrade with your actual proxy, session store and client tests before rolling out.

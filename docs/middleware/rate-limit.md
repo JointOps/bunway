@@ -12,7 +12,7 @@ Replaces `express-rate-limit`. The options have the same names, and its stores w
 :::
 
 ::: warning Behind a proxy
-Set [`trust proxy`](/guide/server-lifecycle) to the number of your proxies. Without it every visitor has the proxy's address and shares one limit. With `true`, clients can choose their address and avoid the limit.
+Set [`trust proxy`](/guide/server-lifecycle) to a hop count only if all paths have that many trusted proxies and they sanitize forwarding headers. Check shorter paths and direct connections too. Without it every visitor has the proxy's address and shares one limit. With `true`, clients can choose their address and avoid the limit.
 :::
 
 ## Usage

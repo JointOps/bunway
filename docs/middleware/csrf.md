@@ -16,9 +16,12 @@ Replaces the deprecated `csurf` package, with the same `req.csrfToken()`. The to
 ```ts
 import { bunway, csrf, urlencoded } from 'bunway';
 
+const envCsrfSecret = process.env.CSRF_SECRET;
+if (!envCsrfSecret) throw new Error("Set CSRF_SECRET");
+
 const app = bunway();
 app.use(urlencoded()); // before csrf(), to read the _csrf field
-app.use(csrf({ secret: process.env.CSRF_SECRET! }));
+app.use(csrf({ secret: envCsrfSecret }));
 
 app.get('/form', (req, res) => {
   res.html(`
@@ -94,8 +97,11 @@ interface CsrfOptions {
 ### Custom cookie settings
 
 ```ts
+const envCsrfSecret = process.env.CSRF_SECRET;
+if (!envCsrfSecret) throw new Error("Set CSRF_SECRET");
+
 app.use(csrf({
-  secret: process.env.CSRF_SECRET!,
+  secret: envCsrfSecret,
   cookie: {
     name: 'my_csrf',
     sameSite: 'lax',
@@ -109,8 +115,11 @@ The cookie holds the unsigned value. Clients that copy the cookie into a header,
 ### Skip CSRF for specific routes
 
 ```ts
+const envCsrfSecret = process.env.CSRF_SECRET;
+if (!envCsrfSecret) throw new Error("Set CSRF_SECRET");
+
 app.use(csrf({
-  secret: process.env.CSRF_SECRET!,
+  secret: envCsrfSecret,
   skipCsrfProtection: (req) => req.path.startsWith('/webhooks/'),
 }));
 ```
@@ -120,8 +129,11 @@ app.use(csrf({
 A token made for one visitor is then of no use to another. Needs `session()` before it:
 
 ```ts
+const envCsrfSecret = process.env.CSRF_SECRET;
+if (!envCsrfSecret) throw new Error("Set CSRF_SECRET");
+
 app.use(csrf({
-  secret: process.env.CSRF_SECRET!,
+  secret: envCsrfSecret,
   getSessionIdentifier: (req) => req.sessionID,
 }));
 ```

@@ -151,14 +151,20 @@ import {
   urlencoded
 } from 'bunway';
 
+const envCsrfSecret = process.env.CSRF_SECRET;
+if (!envCsrfSecret) throw new Error("Set CSRF_SECRET");
+const envSessionSecret = process.env.SESSION_SECRET;
+if (!envSessionSecret) throw new Error("Set SESSION_SECRET");
+
+
 const app = bunway();
 
 app.use(helmet());
 app.use(compression());
 app.use(rateLimit({ windowMs: 60000, max: 100 }));
 app.use(urlencoded());
-app.use(session({ secret: process.env.SESSION_SECRET! }));
-app.use(csrf({ secret: process.env.CSRF_SECRET! }));
+app.use(session({ secret: envSessionSecret }));
+app.use(csrf({ secret: envCsrfSecret }));
 
 app.get('/', (req, res) => res.json({ secure: true }));
 app.listen(3000);

@@ -7,7 +7,7 @@ description: Learn how to install bunWay, wire up middleware, and build your fir
 
 bunWay 2.0.0 requires Bun 1.4.0 or later. [Upgrading from 1.x?](./upgrade.md) Move auth before protected routes first.
 
-bunway is a web framework for Bun with the Express API. If you know Express, you already know most of it.
+Build a JSON API with Express-style handlers. Start in an empty project with `bun init -y`.
 
 ::: tip Coming from Express?
 The [Express Migration Guide](./express-migration.md) shows what changes, and the [compatibility page](./compatibility.md) which packages work.
@@ -25,17 +25,18 @@ bunway runs on Bun only, not on Node.js. Use [Bun 1.4 or later](./compatibility#
 
 ## Hello world
 
-Spin up a minimal server to see bunway in action.
+Save this as `server.ts`.
 
 ```ts
 import bunway, { cors, json, errorHandler } from "bunway";
 
 const app = bunway();
 
-app.use(cors({ origin: true }));
+app.use(cors({ origin: "https://app.example.com" }));
 app.use(json());
 
 app.get("/", (req, res) => res.text("Hello from bunway"));
+app.get("/users/:id", (req, res) => res.json({ id: req.params.id }));
 
 app.use(errorHandler()); // after the routes
 
@@ -44,7 +45,11 @@ app.listen({ port: 7070 }, () => {
 });
 ```
 
+Run `bun server.ts`. In another terminal, try `curl http://localhost:7070/users/42`. Expect `{"id":"42"}`.
+
 ## Requests & responses
+
+Add the server example below before `app.use(errorHandler())` and restart the server.
 
 Every handler receives `(req, res, next)`:
 
@@ -96,26 +101,29 @@ Middleware registered on the app before the router also runs for its routes.
 
 ## Middleware
 
-31 middleware are built in, for example:
+The catalog covers 31 middleware and helper entries. Here is a typical stack.
 
 ```ts
 import bunway, { cors, json, helmet, session, logger } from "bunway";
 
+const envSessionSecret = process.env.SESSION_SECRET;
+if (!envSessionSecret) throw new Error("Set SESSION_SECRET");
+
 const app = bunway();
 
 app.use(logger("dev"));
-app.use(cors({ origin: true }));
+app.use(cors({ origin: "https://app.example.com" }));
 app.use(helmet());
 app.use(json());
 // Set SESSION_SECRET to a private random value before starting the app.
-app.use(session({ secret: process.env.SESSION_SECRET! }));
+app.use(session({ secret: envSessionSecret }));
 ```
 
 See the [Middleware Overview](/middleware/index) for the full list.
 
 ## Testing with Bun
 
-Use Bun's built-in test runner:
+Save the following as `health.test.ts` to test without opening a port.
 
 ```ts
 import { describe, it, expect } from "bun:test";

@@ -1,6 +1,5 @@
-// docs/.vitepress/theme/index.ts — full replacement
-import DefaultTheme from "vitepress/theme";
 import HomeLayout from "./HomeLayout.vue";
+import DefaultTheme from "vitepress/theme-without-fonts";
 import Badge from "./components/Badge.vue";
 import Steps from "./components/Steps.vue";
 import AccordionSection from "./components/AccordionSection.vue";

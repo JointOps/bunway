@@ -135,6 +135,9 @@ GitHub signs the body with HMAC-SHA256:
 import { createHmac, timingSafeEqual } from "node:crypto";
 import bunway, { raw } from "bunway";
 
+const envGithubWebhookSecret = process.env.GITHUB_WEBHOOK_SECRET;
+if (!envGithubWebhookSecret) throw new Error("Set GITHUB_WEBHOOK_SECRET");
+
 const app = bunway();
 
 app.post(
@@ -145,7 +148,7 @@ app.post(
     verify: (req, res, buf) => {
       const sent = Buffer.from(req.get("x-hub-signature-256") ?? "");
       const expected = Buffer.from(
-        "sha256=" + createHmac("sha256", process.env.GITHUB_WEBHOOK_SECRET!).update(buf).digest("hex"),
+        "sha256=" + createHmac("sha256", envGithubWebhookSecret).update(buf).digest("hex"),
       );
       if (sent.length !== expected.length || !timingSafeEqual(sent, expected)) {
         throw new Error("Invalid signature");
