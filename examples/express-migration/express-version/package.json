@@ -14,7 +14,7 @@
     "passport-local": "^1.0.0",
     "helmet": "^8.0.0",
     "cors": "^2.8.5",
-    "express-rate-limit": "^7.5.0",
+    "express-rate-limit": "^8.7.6",
     "cookie-parser": "^1.4.7",
     "multer": "^2.5.0"
   }
