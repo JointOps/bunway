@@ -71,6 +71,9 @@ export default defineConfig({
     // shouldPreload(false) would still prefetch the walkthrough.
     for (let i = tags.length - 1; i >= 0; i--) {
       const [tag, attrs] = tags[i];
+      if (pageData.relativePath === "index.md" && tag === "link" && attrs.href === "/fonts/space-grotesk.woff2") {
+        tags[i] = ["link", { ...attrs, href: "/fonts/inter.woff2" }];
+      }
       if (tag === "link" && /\/requestScene[.-]/.test(attrs.href ?? "")) tags.splice(i, 1);
     }
     const canonical = createCanonicalUrl(pageData.relativePath);

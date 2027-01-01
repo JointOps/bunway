@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 880 800" fill="none">
+<style>
+@media (prefers-reduced-motion:no-preference){
+#lid {animation:lift 1.25s cubic-bezier(.17,.82,.31,1) both}
+#base {animation:lower 1.25s cubic-bezier(.17,.82,.31,1) both}
+@keyframes lift{from{transform:translateY(-55px)}to{transform:translateY(-151px)}}
+@keyframes lower{from{transform:translateY(65px)}to{transform:translateY(157px)}}
+}
+</style>
+<defs>
+ <linearGradient id="rim"><stop stop-color="#68ffe5"/><stop offset=".04" stop-color="#144340"/><stop offset=".32" stop-color="#062727"/><stop offset=".49" stop-color="#24867d"/><stop offset=".5" stop-color="#a4fff0"/><stop offset=".514" stop-color="#217e78"/><stop offset=".8" stop-color="#083634"/><stop offset="1" stop-color="#4fe6d8"/></linearGradient>
+ <linearGradient id="face" x2=".93" y2=".6"><stop stop-color="#102224"/><stop offset=".4" stop-color="#152f31"/><stop offset=".68" stop-color="#071b1e"/><stop offset="1" stop-color="#275452"/></linearGradient>
+ <linearGradient id="glass" x2=".18" y2="1"><stop stop-color="#113332" stop-opacity=".7"/><stop offset=".72" stop-color="#0c3c3b" stop-opacity=".7"/><stop offset="1" stop-color="#56f5da" stop-opacity=".48"/></linearGradient>
+ <linearGradient id="wire"><stop stop-color="#47e3c9" stop-opacity="0"/><stop offset=".55" stop-color="#57dfcf"/><stop offset="1" stop-color="#77e1ff" stop-opacity="0"/></linearGradient>
+ <linearGradient id="mark" x2="1" y2=".6"><stop stop-color="#f3fffc"/><stop offset=".42" stop-color="#97ffea"/><stop offset="1" stop-color="#35eac9"/></linearGradient>
+ <radialGradient id="glow"><stop stop-color="#16f5bd" stop-opacity=".66"/><stop offset="1" stop-color="#0ec1ad" stop-opacity="0"/></radialGradient>
+ <pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.25" fill="#a5f9f0" opacity=".35"/></pattern>
+ <pattern id="lines" width="8" height="12" patternUnits="userSpaceOnUse"><path d="M0 0V12" stroke="#02090a" stroke-width="4"/></pattern>
+ <path id="edge" d="M-288 0V19Q-288 27 -275 34L-23 166Q0 178 23 166L275 34Q288 27 288 19V0Z" fill="url(#rim)" stroke="#549993"/>
+ <path id="top" d="M-275 -13L-23 -145Q0 -157 23 -145L275 -13Q301 0 275 13L23 145Q0 157 -23 145L-275 13Q-301 0 -275 -13Z"/>
+ <g id="pins" stroke="#a2f0e7" stroke-width="2"><path d="M0 0h26m4 0h5m3 0h5m3 0h5"/><path d="M62 0h109" stroke="#060e11" stroke-width="9"/><path d="M62 0h109" stroke="#398c85" stroke-dasharray="2 4" stroke-width="7"/></g>
+ <g id="chip"><use xlink:href="#edge"/><use xlink:href="#top" fill="url(#face)" stroke="#87cdc3" stroke-width="1.5"/><use xlink:href="#top" transform="scale(.95)" stroke="#58847f"/><use xlink:href="#pins" transform="translate(-252 39) skewY(27.65)"/><use xlink:href="#pins" transform="translate(252 39) scale(-1 1) skewY(27.65)"/></g>
+ <g id="trace" stroke="url(#wire)" stroke-width="1.25"><path d="M-550 -98H-278L-250 -70H-88M-550 -82H-278L-250 -54H-93M-550 -66H-278L-250 -38H-106M-550 -50H-278L-250 -22H-88M-550 -34H-278L-250 -6H-100M-550 -18H-278L-250 10H-88M-550 -2H-278L-250 26H-110M-550 14H-278L-250 42H-116M-550 30H-278L-250 58H-85M-550 46H-278L-250 74H-100M-550 62H-278L-250 90H-79"/><path d="M-540 -82H-278L-250 -54H-95M-540 30H-278L-250 58H-100" stroke-width="3"/><g fill="#bcfff4"><circle cx="-395" cy="-82" r="4"/><circle cx="-326" cy="30" r="3"/><circle cx="-228" cy="-38" r="3"/></g></g>
+ <g id="channels"><use xlink:href="#trace"/><use xlink:href="#trace" transform="rotate(90)"/><use xlink:href="#trace" transform="rotate(180)"/><use xlink:href="#trace" transform="rotate(270)"/></g>
+ <g id="core"><use xlink:href="#chip" transform="scale(.61)"/><use xlink:href="#top" transform="scale(.55)" fill="#061718" stroke="#55a49c"/><use xlink:href="#top" transform="scale(.47)" stroke="#56ebd3" stroke-width="2" stroke-dasharray="6 5"/></g>
+ <path id="logo" d="M-95 -60H25A56 56 0 0 1 25 52H-43L-9 90" stroke-linejoin="round" stroke-linecap="round" stroke-width="39"/>
+ <g id="post"><path d="M0 0V288" stroke="#64ffe8" stroke-width="8" opacity=".18"/><path d="M0 0V288" stroke="#6cfbe1" stroke-width="1.4"/><path d="M0 68v24m0 122v22" stroke="#defffc" stroke-width="4"/><ellipse ry="5" rx="10" cy="288" fill="#b7fff4"/></g>
+ </defs>
+ <g transform="translate(440 397)">
+  <ellipse rx="414" ry="365" fill="url(#glow)" opacity=".34"/>
+  <g id="base" transform="translate(0 157)"><use xlink:href="#chip" y="14"/><use xlink:href="#chip"/><g transform="matrix(.86 .45 -.86 .45 0 0)"><use xlink:href="#channels"/><rect x="-145" y="-145" width="290" height="290" fill="url(#dots)"/></g><use xlink:href="#core" y="-20"/></g>
+  <ellipse rx="283" ry="106" cy="145" fill="url(#glow)"/>
+  <use xlink:href="#post" x="-228" y="-134"/><use xlink:href="#post" x="228" y="-134"/><use xlink:href="#post" x="0" y="-14"/>
+  <g><use xlink:href="#edge" opacity=".72"/><use xlink:href="#top" fill="url(#glass)" stroke="#79ffeb" stroke-width="2"/><use xlink:href="#top" transform="scale(.95)" stroke="#8fffea"/><use xlink:href="#top" transform="scale(.85)" stroke="#46b4a6" stroke-width="4" stroke-dasharray="2 6"/><use xlink:href="#core" y="-22"/><use xlink:href="#top" transform="translate(0 -24) scale(.42)" fill="#68ffda" opacity=".7"/></g>
+  <ellipse rx="312" ry="104" cy="-4" fill="url(#glow)"/>
+  <g id="lid" transform="translate(0 -151)"><use xlink:href="#chip" y="15"/><use xlink:href="#top" y="17" stroke="#6dffe0" stroke-width="5"/><use xlink:href="#chip"/>
+  <g transform="matrix(.86 .45 -.86 .45 0 0)">
+   <rect x="-146" y="-146" width="292" height="292" rx="10" fill="url(#dots)"/>
+   <use xlink:href="#channels" opacity=".62"/>
+   <rect x="-118" y="-118" width="236" height="236" rx="13" stroke="#6fccc8" fill="#0c2122"/>
+   <rect x="-111" y="-111" width="222" height="222" rx="10" stroke="#295754"/>
+   <g stroke="#82e3d3" stroke-width="3" fill="#061312"><circle cx="-140" cy="-140" r="6"/><circle cx="140" cy="-140" r="6"/><circle cx="-140" cy="140" r="6"/><circle cx="140" cy="140" r="6"/></g>
+   <text x="-113" y="139" fill="#a8e5dd" font-size="14" font-family="monospace" letter-spacing="3">BUNWAY // 02</text>
+  </g>
+  <ellipse rx="170" ry="100" fill="url(#glow)" opacity=".6"/>
+  <g transform="matrix(.94 .49 -.94 .49 0 -8)"><use xlink:href="#logo" stroke="#11635a"/><use xlink:href="#logo" x="-5" y="-5" stroke="#24aa93"/><use xlink:href="#logo" x="-9" y="-9" stroke="#35d5b2"/><use xlink:href="#logo" x="-16" y="-16" stroke="url(#mark)"/></g>
+  </g>
+ </g>
+</svg>

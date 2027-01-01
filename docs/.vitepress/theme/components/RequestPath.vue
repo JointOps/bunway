@@ -1,6 +1,6 @@
 <script setup>
 import { ref, onBeforeUnmount } from 'vue'
-defineProps({ id: String })
+defineProps({ userId: String })
 
 const canvas = ref(null)
 const state = ref('static')
@@ -86,14 +86,14 @@ onBeforeUnmount(() => {
   <section class="walkthrough" aria-labelledby="path-title">
     <div class="explain">
       <h2 id="path-title">Put the guard<br>before the route.</h2>
-      <p>Now protect the same handler under <code>/api</code>. Register authentication before protected routes and mounts. A route can answer before a later guard runs.</p>
+      <p>Protect the user route under <code>/api</code>. Register authentication before protected routes and mounts. A route can answer before a later guard runs.</p>
       <pre><code><span>app.use('/api', auth)</span>
 app.use('/api', api)</code></pre>
       <a href="/guide/upgrade">Check your 1.x upgrade →</a>
     </div>
     <div class="diagram" :class="{ denied }">
       <div class="controls">
-        <code>GET /api/users/{{ id }}</code>
+        <code>GET /api/users/{{ userId }}</code>
         <button v-if="state !== 'fallback'" @click="play" :aria-disabled="state === 'loading'">
           <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
             <path :d="state === 'playing' ? 'M3 2h3v12H3zM10 2h3v12h-3z' : 'M3 1v14l11-7z'" />
@@ -124,8 +124,8 @@ app.use('/api', api)</code></pre>
 </template>
 
 <style scoped>
-.walkthrough { border-block-start: 1px solid #2a373a; padding: 60px 0; display: grid; grid-template-columns: 36fr 58fr; gap: 6%; align-items: center; }
-h2 { font: 700 clamp(34px,3.4vw,50px)/1.08 var(--font-display); letter-spacing: -.04em; }
+.walkthrough { border-block-start: 1px solid #2a373a; padding: clamp(56px,7vw,110px) 0; display: grid; grid-template-columns: 36fr 58fr; gap: 6%; align-items: center; }
+h2 { font: 700 clamp(34px,3.4vw,50px)/1.08 var(--font-body); letter-spacing: -.04em; }
 p { color: #bfcbce; margin: 20px 0; }
 code, .labels { font: 500 14px/1.6 var(--font-mono); }
 pre { margin-bottom: 22px; line-height: 1.6; }
