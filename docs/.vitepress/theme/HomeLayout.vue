@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import DefaultTheme from 'vitepress/theme-without-fonts'
 import { onMounted, onUnmounted, watch } from 'vue'
+import SiteSearch from './SiteSearch.vue'
 import LandingNavbar from './LandingNavbar.vue'
 import { useRoute } from 'vitepress'
 
@@ -10,9 +11,6 @@ const route = useRoute()
 // VitePress 1.6 renders a second button inside each collapsible heading.
 // Keep the heading as the single toggle and expose its actual state.
 function syncControls() {
-  // Keep the label as accessible text even when only the icon fits.
-  document.querySelector('.DocSearch-Button')?.removeAttribute('aria-label')
-  document.querySelector('.DocSearch-Button-Keys')?.setAttribute('aria-hidden', 'true')
   document.querySelectorAll('.VPSidebarItem > .item[role="button"]').forEach(item => {
     const caret = item.querySelector('.caret')
     if (!caret) {
@@ -62,5 +60,7 @@ onUnmounted(() => {
     <LandingNavbar />
     <Content />
   </template>
-  <Layout v-else />
+  <Layout v-else>
+    <template #nav-bar-content-before><SiteSearch /></template>
+  </Layout>
 </template>

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
 import { useData } from 'vitepress'
-import { VPNavBarSearch, VPSocialLinks } from 'vitepress/theme-without-fonts'
+import SiteSearch from './SiteSearch.vue'
+import { VPSocialLinks } from 'vitepress/theme-without-fonts'
 
 const { theme } = useData()
 const panel = ref<HTMLElement>()
@@ -35,7 +36,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', dismiss))
         </svg>
         bunWay
       </a>
-      <VPNavBarSearch />
+      <SiteSearch />
       <nav aria-label="Main">
         <div
           ref="panel"

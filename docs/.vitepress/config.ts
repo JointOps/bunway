@@ -68,7 +68,7 @@ export default defineConfig({
   sitemap: { hostname: CANONICAL_BASE },
   transformHead({ pageData, head: tags }) {
     // VitePress 1.6 includes dynamic page imports in its preload list.
-    // shouldPreload(false) would still prefetch the walkthrough.
+    // shouldPreload(false) would still prefetch the walkthrough and search index.
     for (let i = tags.length - 1; i >= 0; i--) {
       const [tag, attrs] = tags[i];
       if (pageData.relativePath === "index.md" && tag === "link" && attrs.href === "/fonts/space-grotesk.woff2") {
@@ -76,7 +76,7 @@ export default defineConfig({
         tags.splice(i, 1);
         continue;
       }
-      if (tag === "link" && /\/requestScene[.-]/.test(attrs.href ?? "")) tags.splice(i, 1);
+      if (tag === "link" && /\/(?:requestScene|lookup)[.-]/.test(attrs.href ?? "")) tags.splice(i, 1);
     }
     const canonical = createCanonicalUrl(pageData.relativePath);
     const head: HeadConfig[] = [["link", { rel: "canonical", href: canonical }]];
@@ -140,7 +140,6 @@ export default defineConfig({
     return head;
   },
   themeConfig: {
-    search: { provider: "local" },
     nav: [
       { text: "Docs",       link: "/guide/overview" },
       { text: "Middleware", link: "/middleware/" },
