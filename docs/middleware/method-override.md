@@ -8,14 +8,15 @@ description: Support PUT, DELETE, and PATCH from HTML forms using bunWay's metho
 `methodOverride()` lets HTML forms send `PUT`, `DELETE`, and `PATCH` requests by embedding the desired method in a header, query string, or body field. The browser sends a `POST`; the middleware rewrites `req.method` before the router sees it.
 
 ::: tip Coming from Express?
-Drop-in for the `method-override` npm package. Same header, same query-string, same body field lookup.
+Replaces the `method-override` package. A name is looked up in the header, then the query, then the body. Only `POST` requests are changed unless you set `methods`. `methodOverride("_method", { methods })` works too.
 :::
 
 ## Basic usage — header
 
 ```ts
-import { methodOverride } from "bunway";
+import { methodOverride, urlencoded } from "bunway";
 
+app.use(urlencoded()); // needed for the form field
 app.use(methodOverride());
 
 app.delete("/items/:id", (req, res) => {
@@ -49,6 +50,7 @@ app.use(methodOverride({ getter: "_method" }));
 ## Body field
 
 ```ts
+app.use(urlencoded()); // first
 app.use(methodOverride({ getter: "_method" }));
 // POST body: _method=PATCH  →  req.method === "PATCH"
 ```
@@ -63,16 +65,19 @@ app.use(methodOverride({
 
 ## Allowed methods
 
-Only these methods can be set via override: `GET`, `HEAD`, `PUT`, `DELETE`, `PATCH`, `OPTIONS`. Any other value is ignored and `req.method` stays `POST`.
+Every HTTP method that Node knows can be set, except `CONNECT` and `TRACE`. Any other value is ignored and `req.method` stays as it was.
 
 ## Original method
 
-The original `POST` method is preserved on `req._originalMethod` before overriding.
+`req._originalMethod` is the real method after an override.
+
+`csrf()` and `originCheck()` look at the original method, so an override cannot get around it.
 
 ## Options reference
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `getter` | `string \| (req) => string \| undefined` | `"X-HTTP-Method-Override"` | Header name to check (also checks query and body when a string is given), or a custom function. |
+| `getter` | `string \| (req) => string \| undefined` | `"X-HTTP-Method-Override"` | Header name to check (also checks query and body when a string is given), or a custom function that gets `(req, res)`. |
+| `methods` | `string[] \| null` | `["POST"]` | Methods that may be overridden, or `null` for all. |
 
 For type details see `MethodOverrideOptions` in the API Reference.

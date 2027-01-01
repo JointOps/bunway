@@ -1,4 +1,7 @@
+import type { BunRequest } from "../core/request";
+import type { BunResponse } from "../core/response";
 import type { Handler } from "../types";
+import { warnUnknownOptions } from "../utils/options";
 
 export interface ResponseTimeOptions {
   header?: string;
@@ -6,7 +9,16 @@ export interface ResponseTimeOptions {
   suffix?: boolean;
 }
 
-export function responseTime(options: ResponseTimeOptions = {}): Handler {
+/** Send the time in a header, or hand it to a function: `responseTime((req, res, milliseconds) => {})`. */
+export function responseTime(options: ResponseTimeOptions | ((req: BunRequest, res: BunResponse, time: number) => void) = {}): Handler {
+  if (typeof options === "function") {
+    return (req, res, next) => {
+      const start = performance.now();
+      res._beforeSend(() => options(req, res, performance.now() - start));
+      next();
+    };
+  }
+  warnUnknownOptions("responseTime", options, { header: 1, digits: 1, suffix: 1 });
   const header = options.header ?? "X-Response-Time";
   const digits = options.digits ?? 3;
   const suffix = options.suffix !== false;
@@ -17,14 +29,10 @@ export function responseTime(options: ResponseTimeOptions = {}): Handler {
 
   return (_req, res, next) => {
     const start = performance.now();
-    const originalToResponse = res.toResponse.bind(res);
-
-    res.toResponse = () => {
-      const elapsed = performance.now() - start;
-      const value = suffix ? `${elapsed.toFixed(digits)}ms` : elapsed.toFixed(digits);
-      res.set(header, value);
-      return originalToResponse();
-    };
+    res._beforeSend(() => {
+      const elapsed = (performance.now() - start).toFixed(digits);
+      res.set(header, suffix ? `${elapsed}ms` : elapsed);
+    });
 
     next();
   };

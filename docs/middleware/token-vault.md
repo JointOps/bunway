@@ -36,7 +36,7 @@ app.post('/auth/refresh', async (req, res, next) => {
 });
 
 app.post('/auth/logout', async (req, res) => {
-  const { refreshToken } = req.body as { refreshToken: string };
+  const { refreshToken } = req.body as { refreshToken?: string };
   await vault.revoke(refreshToken);
   res.json({ ok: true });
 });
@@ -55,7 +55,7 @@ app.get('/api/profile', jwt({ secret: process.env.ACCESS_SECRET! }), (req, res) 
 ```ts
 interface TokenVaultOptions {
   accessSecret: string;    // Required, >= 32 characters
-  refreshSecret: string;   // Required, >= 32 characters — should differ from accessSecret
+  refreshSecret: string;   // Required, >= 32 characters, must differ from accessSecret
   accessExpiresIn: number;   // Access token lifetime in seconds (e.g. 900 = 15 min)
   refreshExpiresIn: number;  // Refresh token lifetime in seconds (e.g. 604800 = 7 days)
   store?: VaultStore;         // Custom store (default: new VaultMemoryStore())
@@ -67,11 +67,12 @@ interface TokenVaultOptions {
     path?: string;                             // default: '/auth/refresh'
     domain?: string;
   };
+  revokeOnReuse?: boolean;   // End the whole login on reuse (default: true)
   onReuse?: (familyId: string, req?: BunRequest) => Promise<void> | void;
 }
 ```
 
-`tokenVault()` throws synchronously at creation time if `accessSecret`/`refreshSecret` are missing or under 32 characters, or if `cookie` is provided without a `name`. The two secrets are not checked against each other — using the same value for both is allowed but not recommended.
+`tokenVault()` throws synchronously at creation time if `accessSecret`/`refreshSecret` are missing or under 32 characters, if both secrets are the same, or if `cookie` is provided without a `name`.
 
 If `cookie` is omitted, **cookie mode is disabled** entirely: calling `issue()`/`rotate()`/`revoke()` with a `res`/`req` argument throws, since there's no cookie configuration to write to.
 
@@ -91,7 +92,9 @@ rotate(req, res): Promise<{ accessToken }>
 revoke(req, res): Promise<void>
 ```
 
-In cookie mode, the refresh token never appears in a JSON response body — `issue()`/`rotate()` write it directly via `res.cookie()` and only return `{ accessToken }`. `rotate()`/`revoke()` read the refresh token from `req.cookies[cookie.name]`; a missing cookie throws `HttpError(401, "Missing refresh token cookie")`. `revoke()` in cookie mode clears the cookie on `res` even if the token turns out to be missing or malformed.
+In cookie mode, the refresh token never appears in a JSON response body — `issue()`/`rotate()` write it directly via `res.cookie()` and only return `{ accessToken }`. `rotate()`/`revoke()` read the refresh token from `req.cookies[cookie.name]`; `rotate()` without the cookie throws `HttpError(401, "Missing refresh token cookie")`. `revoke()` in cookie mode clears the cookie on `res` even if the token turns out to be missing or malformed.
+
+The browser sends the cookie only to `cookie.path`, by default `/auth/refresh`. A logout route at `/auth/logout` does not get it, so nothing would be revoked. Set `path: '/auth'` to cover both routes.
 
 `revokeAll(familyId)` has no body/cookie distinction — it always takes the family ID directly (see Rotation & Reuse Detection below for where that ID comes from).
 
@@ -101,11 +104,11 @@ Every refresh token carries a unique `jti` and a `familyId` (`fid`) shared acros
 
 1. Verifies the refresh token's signature and expiry
 2. Calls `store.consume(jti)`, which atomically marks that `jti` as used
-3. If the `jti` was **already** consumed, this is treated as **reuse** — `onReuse(familyId, req)` fires (errors from the hook are swallowed) and `rotate()` throws `HttpError(401, "Refresh token already used")`
+3. If the `jti` was **already** consumed, this is treated as **reuse** — the whole family is revoked (unless `revokeOnReuse: false`), `onReuse(familyId, req)` fires (errors from the hook are swallowed) and `rotate()` throws `HttpError(401, "Refresh token already used")`
 4. If the `jti` is unknown or was wiped by `revokeAll()`, `rotate()` throws `HttpError(401, "Refresh token not found or revoked")`
 5. Otherwise, a new access/refresh token pair is issued, the new refresh token's `jti` is stored under the **same** `familyId`, and the old entry stays consumed
 
-This makes `rotate()` single-use per refresh token: rotating a token, then trying to rotate the same token again, always fails — which is exactly the signal that distinguishes a legitimate client racing for a new token from an attacker replaying a stolen one. `onReuse` is the place to react to a real breach, e.g. by calling `vault.revokeAll(familyId)` to invalidate every token in the family.
+This makes `rotate()` single-use per refresh token: rotating a token, then trying to rotate the same token again, always fails and ends the login. A client that sends the same token twice at the same time, for example from two tabs, is logged out too: let only one refresh run at a time, or set `revokeOnReuse: false`. Use `onReuse` to log or report it.
 
 `rotate()` throws a distinct `HttpError(401, ...)` for each of: missing/invalid token, expired token, bad signature, missing `jti`/`fid`/`sub` claims, already-used token, and unknown/revoked token — all surfaced the same way via `next(err)` if you `await` it inside a try/catch and forward the error.
 
@@ -115,21 +118,17 @@ Access tokens are not individually revocable — they're stateless JWTs valid un
 
 ## `revokeAll(familyId)`
 
-Revokes every refresh token in a family — use this for "log out of all devices" or as a breach response from inside `onReuse`:
+Ends one login: every refresh token that came from the same `issue()`. The ID is the `fid` claim of the refresh token:
 
 ```ts
-const vault = tokenVault({
-  accessSecret: ACCESS_SECRET,
-  refreshSecret: REFRESH_SECRET,
-  accessExpiresIn: 900,
-  refreshExpiresIn: 604800,
-  onReuse: async (familyId) => {
-    await vault.revokeAll(familyId);
-  },
-});
+import { jwtDecode } from 'bunway';
+
+const { refreshToken } = await vault.issue({ sub: user.id });
+const familyId = jwtDecode(refreshToken)!.fid as string;
+await db.logins.add({ userId: user.id, familyId }); // your own table
 ```
 
-The family ID is available on the access token payload (it's included automatically as `fid` whenever you pass it through your own `payload` to `issue()`), so a "log out everywhere" route can read it straight from `req.user` after verifying the access token with `jwt()`.
+Each login has its own family. To log a user out of all devices, keep the IDs per user as above and call `revokeAll()` for each.
 
 ## `VaultMemoryStore`
 
@@ -142,9 +141,7 @@ const store = new VaultMemoryStore();
 const vault = tokenVault({ accessSecret, refreshSecret, accessExpiresIn: 900, refreshExpiresIn: 604800, store });
 ```
 
-::: warning Call `.dispose()` to stop the background sweep
-`VaultMemoryStore`'s constructor starts a `setInterval` GC loop immediately. If you create a `VaultMemoryStore` per-test or per-request-scope (rather than once at app startup), call `store.dispose()` when you're done with it to clear the interval — otherwise it keeps running (and, in tests, can keep the process alive) for as long as the timer would naturally continue firing.
-:::
+The sweep does not keep the process alive. If you create many stores, for example in tests, call `store.dispose()` to stop it.
 
 Like memory-backed stores elsewhere in bunWay, `VaultMemoryStore` is not suitable for production across multiple server instances — tokens issued on one instance won't be visible for rotation/revocation on another. Implement `VaultStore` against Redis or a database for production deployments.
 
@@ -172,4 +169,4 @@ interface VaultEntry {
 
 - [JWT Authentication](./jwt) — verify the access tokens `tokenVault()` issues
 - [Passport](./passport) — often paired for the initial login step before issuing a token pair
-- [Cookie Parser](./cookies) — required to read `req.cookies` when using `cookie` mode
+- [Cookies](./cookies)

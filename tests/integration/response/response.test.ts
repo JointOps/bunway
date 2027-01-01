@@ -48,7 +48,7 @@ describe("BunResponse", () => {
       const res = new BunResponse();
       res.json({ name: "John" });
       expect(res.isSent()).toBe(true);
-      expect(res.get("Content-Type")).toBe("application/json");
+      expect(res.get("Content-Type")).toBe("application/json; charset=utf-8");
     });
   });
 

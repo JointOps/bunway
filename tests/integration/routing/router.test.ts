@@ -164,7 +164,7 @@ describe("Router", () => {
       router.get("/static/*filepath", (req, res) => res.json({ filepath: req.params.filepath }));
 
       const response = await router.handle(buildRequest("/static/css/styles.css"));
-      expect(await response.json()).toEqual({ filepath: "css/styles.css" });
+      expect(await response.json()).toEqual({ filepath: ["css", "styles.css"] });
     });
 
     it("matches empty wildcard", async () => {

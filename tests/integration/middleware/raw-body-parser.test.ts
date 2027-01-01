@@ -223,7 +223,7 @@ describe("raw() body parser", () => {
         })
       );
       expect(largeResponse.status).toBe(413);
-      expect(await largeResponse.json()).toEqual({ error: "Payload too large" });
+      expect(await largeResponse.json()).toEqual({ error: "Payload Too Large" });
     });
 
     it("accepts custom numeric limit", async () => {

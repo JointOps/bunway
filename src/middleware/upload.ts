@@ -3,10 +3,16 @@ import type { UploadedFile } from "../types";
 import type { BunRequest } from "../core/request";
 import { join } from "path";
 import { unlink, mkdir } from "fs/promises";
+import { once } from "node:events";
+import { PassThrough } from "node:stream";
+import { warnUnknownOptions } from "../utils/options";
 
 export interface UploadLimits {
+  /** Bytes per file. Default: 10 MB. */
   fileSize?: number;
+  /** Default: 10, or the `maxCount` given to array() or fields(). */
   files?: number;
+  /** Default: 100. */
   fields?: number;
   fieldSize?: number;
   fieldNameSize?: number;
@@ -15,7 +21,8 @@ export interface UploadLimits {
 
 export interface FieldSpec {
   name: string;
-  maxCount: number;
+  /** Default: 10. */
+  maxCount?: number;
 }
 
 type FileFilterCallback = (error: Error | null, accept: boolean) => void;
@@ -43,7 +50,10 @@ export interface DiskStorageOptions {
 }
 
 export interface UploadOptions {
-  storage?: StorageEngine;
+  /** Default: memory. Storage engines written for multer work too. */
+  storage?: StorageEngine | MulterStorage;
+  /** Store on disk in this directory, under random names. */
+  dest?: string;
   limits?: UploadLimits;
   fileFilter?: FileFilter;
   preservePath?: boolean;
@@ -58,7 +68,8 @@ export interface UploadInstance {
 }
 
 interface WriteHandle {
-  write(chunk: Uint8Array): void;
+  /** A returned promise is awaited before the next chunk is read. */
+  write(chunk: Uint8Array): unknown;
   end(): Promise<Partial<UploadedFile>>;
   abort(): Promise<void>;
 }
@@ -68,6 +79,43 @@ export interface StorageEngine {
     req: BunRequest,
     fileInfo: { fieldname: string; originalname: string; mimetype: string; encoding: string },
   ): Promise<WriteHandle>;
+}
+
+/** What multer expects of a storage engine, for example multer-s3. */
+export interface MulterStorage {
+  _handleFile(req: any, file: any, callback: (error?: any, info?: any) => void): void;
+  _removeFile(req: any, file: any, callback: (error: Error | null) => void): void;
+}
+
+/** Feed a multer storage engine through the `file.stream` it reads from. */
+function fromMulterStorage(engine: MulterStorage): StorageEngine {
+  return {
+    async createWriter(req, fileInfo) {
+      const stream = new PassThrough();
+      stream.on("error", () => {}); // reported through the callback
+      const file: Record<string, unknown> = { ...fileInfo };
+      Object.defineProperty(file, "stream", { value: stream, configurable: true }); // not part of the result
+      const stored = new Promise<Partial<UploadedFile>>((resolve, reject) => {
+        engine._handleFile(req, file, (err, info) => (err ? reject(err) : resolve(info ?? {})));
+      });
+      stored.catch(() => {});
+      return {
+        write: (chunk) => (stream.write(new Uint8Array(chunk)) ? undefined : Promise.race([stored, once(stream, "drain")])),
+        async end() {
+          stream.end();
+          const info = await stored;
+          Object.assign(file, info);
+          return info;
+        },
+        async abort() {
+          stream.destroy(new Error("Upload aborted"));
+          if (await stored.then((info) => Object.assign(file, info), () => null)) {
+            await new Promise<void>((resolve) => engine._removeFile(req, file, () => resolve()));
+          }
+        },
+      };
+    },
+  };
 }
 
 export interface PartHeaders {
@@ -85,13 +133,16 @@ type UploadStrategy =
   | { type: "any" };
 
 const DEFAULT_LIMITS: Required<UploadLimits> = {
-  fileSize: Infinity,
-  files: Infinity,
-  fields: Infinity,
+  fileSize: 10 * 1024 * 1024,
+  files: 10,
+  fields: 100,
   fieldSize: 1024 * 1024,
   fieldNameSize: 100,
   parts: Infinity,
 };
+
+// Same ceiling as Node's HTTP header limit; real part headers are a few hundred bytes.
+const MAX_PART_HEADER_SIZE = 16 * 1024;
 
 const CRLF = new Uint8Array([13, 10]);
 const DOUBLE_CRLF = new Uint8Array([13, 10, 13, 10]);
@@ -181,6 +232,7 @@ async function parseMultipartStream(
 
   const fields: Record<string, string> = {};
   const files: UploadedFile[] = [];
+  // Finished writers stay listed so that a later failure also removes their files
   const activeWriters: WriteHandle[] = [];
   let fileCount = 0;
   let fieldCount = 0;
@@ -227,7 +279,7 @@ async function parseMultipartStream(
         throw makeUploadError(`Unexpected field: ${partName}`, 400);
       }
       const current = fieldCountPerField[partName] || 0;
-      if (current >= spec.maxCount) {
+      if (current >= (spec.maxCount ?? DEFAULT_LIMITS.files)) {
         throw makeUploadError("Too many files", 413);
       }
     }
@@ -259,10 +311,12 @@ async function parseMultipartStream(
     }
 
     while (true) {
-      while (findSequence(buf, DOUBLE_CRLF) === -1 && !done) {
+      let headerEnd = findSequence(buf, DOUBLE_CRLF);
+      while (headerEnd === -1 && !done) {
+        if (buf.length > MAX_PART_HEADER_SIZE) throw makeUploadError("Part headers too large", 413);
         await read();
+        headerEnd = findSequence(buf, DOUBLE_CRLF);
       }
-      const headerEnd = findSequence(buf, DOUBLE_CRLF);
       if (headerEnd === -1) throw makeUploadError("Malformed multipart data", 400);
 
       const headerBytes = buf.subarray(0, headerEnd);
@@ -339,10 +393,9 @@ async function parseMultipartStream(
             if (chunk.length > 0) {
               fileSize += chunk.length;
               if (fileSize > options.limits.fileSize) throw makeUploadError("File too large", 413);
-              writer.write(chunk);
+              await writer.write(chunk);
             }
             const info = await writer.end();
-            activeWriters.pop();
             files.push({
               fieldname: fileInfo.fieldname,
               originalname: fileInfo.originalname,
@@ -360,7 +413,7 @@ async function parseMultipartStream(
             const chunk = buf.subarray(0, safe);
             fileSize += chunk.length;
             if (fileSize > options.limits.fileSize) throw makeUploadError("File too large", 413);
-            writer.write(chunk);
+            await writer.write(chunk);
             buf = buf.subarray(safe);
           }
 
@@ -514,12 +567,19 @@ export function diskStorage(options: DiskStorageOptions = {}): StorageEngine {
 }
 
 function createUploadInstance(opts: UploadOptions = {}): UploadInstance {
-  const storage = opts.storage || memoryStorage();
-  const limits = { ...DEFAULT_LIMITS, ...opts.limits };
+  warnUnknownOptions("upload", opts, { storage: 1, dest: 1, limits: 1, fileFilter: 1, preservePath: 1 });
+  const given = opts.storage || (opts.dest === undefined ? memoryStorage() : diskStorage({ destination: opts.dest }));
+  const storage = "_handleFile" in given ? fromMulterStorage(given) : given;
   const fileFilter = opts.fileFilter;
   const preservePath = opts.preservePath ?? false;
 
   function makeHandler(strategy: UploadStrategy): Handler {
+    const limits = { ...DEFAULT_LIMITS, ...opts.limits };
+    if (opts.limits?.files === undefined) {
+      if (strategy.type === "array") limits.files = strategy.maxCount ?? limits.files;
+      if (strategy.type === "fields") limits.files = strategy.specs.reduce((sum, spec) => sum + (spec.maxCount ?? DEFAULT_LIMITS.files), 0);
+    }
+
     return async (req, res, next) => {
       if (req.isBodyParsed()) {
         next();

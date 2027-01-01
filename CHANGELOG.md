@@ -5,7 +5,124 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.0.0] - Unreleased
+
+Requires Bun 1.4.0 or later. **Move authentication before protected routes and mounts before upgrading.** See the [1.x migration guide](docs/guide/upgrade.md).
+
+**This release fixes security vulnerabilities in 1.1.0 and earlier. Please upgrade, and read Breaking first.**
+
+### Security
+- `res.sendFile()`, `res.download()` and `res.render()` without `await` or `return`: a missing file gives `404` or reaches your error handler. It ended the process
+- **`router`**: `app.use()` middleware, with or without a path, now runs before sub-routers and groups mounted after it; previously an auth check on the parent was skipped for their routes
+- **`router`**: callback-style middleware is waited for, and a `Response` returned from middleware ends the request; previously the handler ran anyway
+- **`router`**: middleware with a path runs in registration order, before static files registered after it, and also matches encoded or doubled-slash forms of its path
+- **WebSocket**: upgrades run the path, router and group middleware that guards their route
+- **`static`**, **`res.sendFile`**: the `dotfiles` option covers files inside dot directories such as `/.git/config`
+- **`res.sendFile`**: `root` is a boundary; `../` and absolute paths can no longer leave it
+- **`static`**: symlinks leading out of the root are also refused when found through `index` or `extensions`
+- **`trust proxy`**: the hop count starts at the socket peer, as in Express, and forwarded headers from an untrusted peer are ignored; previously clients could choose their own `req.ip`
+- **`body-parser`**: `json()`, `urlencoded()` and `text()` take a `limit` such as `"10mb"`. A string used to switch the limit off
+- **`body-parser`**: bodies are rejected once they pass the limit instead of being buffered first
+- **`upload`**: part headers are capped at 16 KB; files already written are removed when a later part fails
+- **`session`**: a failing store no longer ends the process
+- **`passport`**: the session id changes on login and logout
+- **`jwt`**: rejects malformed headers, non-numeric `exp`/`nbf`, and HMAC tokens checked against a PEM public key
+- **`csrf`**: also checks the original method when `methodOverride` changed it
+- **Example app**: `multer` 1.x is replaced by 2.5 with `fieldArrayIndexLimit`. bunWay's own `upload()` does not have that flaw
+- **`sse`**, **`res.cookie`**, **`res.attachment`**: values can no longer inject fields, attributes or parameters
+
+### Performance
+
+The 2.0.0 candidate indexes common parameterized routes, reduces per-request allocations, shortens synchronous `next()` handling and avoids intermediate header copies for simple JSON responses. Dynamic route throughput rose 48.8% against the previous PR build on macOS. [See the workloads and platform variation](benchmark/README.md#performance).
+
+### Breaking
+- **Order**: middleware and routes run in the order you write them, as in Express. Middleware registered after a route no longer runs for that route. **If you call `app.use(auth)` after the routes it protects, move it above them, or those routes are open**
+- **`cors`**: `credentials: true` without an explicit `origin` throws. Use a list of origins, and avoid `origin: true`, which permits every origin
+- **`errorHandler()`** and unhandled errors: in production the message of a 5xx error is replaced by the standard text and logged, unless the error has `expose: true`. `err.status` is used for the status
+- **`tokenVault`**: equal secrets throw. A reused refresh token ends the whole login; `revokeOnReuse: false` restores the old behaviour
+- **`upload`**: at most 10 MB per file, 10 files (or your `maxCount`) and 100 fields by default. More gives `413`; set `limits` to change it
+- **`req.query`**: only holds the parameters. `Object.keys(req.query)` lists them, and a parameter called `size` or `sort` is a value, not a `URLSearchParams` method. `get()`, `getAll()` and `has()` always work
+- **`hpp`**: `req.query.get("a")` gives the last value, the same as `req.query.a`. It gave the first
+- **`urlencoded`**: repeated fields become arrays, and `extended: true` builds nested objects
+- Paths ignore case unless you set `"case sensitive routing"`
+- `*name` in a path gives an array of segments, as in Express 5
+- `req.params` values are decoded, and a malformed escape gives `400`
+- A handler that never answers no longer produces an empty `200`. The request waits, and development mode logs a warning after 5 seconds
+- An invalid header or status code (`res.set("X", "a\nb")`, `res.status(1000)`) throws in the handler, where it reaches your error handler
+- `res.redirect()` and `res.location()` encode characters that may not appear in a URL
+- `next("route")` in middleware is a plain `next()`, as in Express
+- `res.json()` sends `application/json; charset=utf-8`
+- `res.send()` of a number or boolean sends JSON, as in Express 5. It sent `text/plain`
+- A conditional `GET` whose `ETag` matches gets `304`
+- **`static`**: `maxAge` is in milliseconds, as documented and as in Express. It was read as seconds: multiply your value by 1000 if you had adjusted it
+- **`logger`**: the line is written when the response is finished, not while the handler runs
+- `app.close()` waits for running requests and closes WebSockets with code `1001`. An open event stream keeps it waiting; `app.server.stop(true)` ends everything at once
+- **`static`**: a directory without a trailing slash redirects with `301`; `redirect: false` turns it off
+- `/.well-known` is a dot directory and is no longer served by default; mount it separately (see the static docs)
+- `trust proxy: 1` behind a single proxy now gives the last `X-Forwarded-For` address. If the number had been raised to compensate, set it to the real number of proxies
+- `app.use("/api", …)` matches whole segments, so it no longer applies to `/apikeys`
+- `res.render()` with a callback no longer sends the page, as in Express: call `res.send(html)` in the callback. Without one it sends `text/html; charset=utf-8`
+- **`rateLimit`**: IPv6 clients are counted by their `/56` network. `ipv6Subnet: false` counts single addresses
+- **`compression`**: also compresses Buffers, files and streams. Exclude paths with `filter`, or send `Cache-Control: no-transform`
+- **`jwt`**: errors are named `UnauthorizedError` and have a `code`, as in `express-jwt`
+- **`errorHandler`**: whether details are shown depends on the app's `env` setting, by default `NODE_ENV`
+- `res.sendFile()` sends an `ETag`, and answers a list of ranges with the whole file
+- About 50 file types that were sent as `application/octet-stream` get their own type
+- A path pattern with a back reference such as `\1` throws. Use a RegExp
+- Returning the same `Response` object for a second request gives `500` with an explanation in the log. It sent an empty answer. Return `response.clone()`
+- A misspelled middleware option is reported in the log once
+
+### Added
+- **Node compatibility**: `req` is a Node stream with a `socket`, `res` accepts `pipe()`, and an app works with `http.createServer(app)`. `multer`, `http-proxy-middleware`, `socket.io`, `supertest` and others now run
+- **Express mode**: `app.enable("express mode")` switches the deliberate differences to the behaviour of Express: `404` for a wrong method, HTML error pages, the 100 KB body limit, `X-Powered-By`, and a port in use as an `error` event
+- **Express API**: `Router()` without `new`, `bunway.Router`, `Route`, `application`, `request` and `response`; `app.request` and `app.response`; `app.on("mount")` with settings taken from the parent; `app.render()`; template engines loaded by name; every HTTP method Node knows; `"subdomain offset"`, `etag` as `"strong"` or a function, `"trust proxy fn"` and the like
+- **New middleware**: `originCheck()` (CSRF protection without tokens), `ipFilter()`, `serverTiming()`, `trailingSlash()` and `detectLanguage()`
+- **Body parsers**: `verify`, `inflate` and compressed bodies, `strict`, `reviver` and `defaultCharset`
+- **`rateLimit`**: `limit`, functions for limit, message and status, IETF headers with `standardHeaders`, `handler`, `skipSuccessfulRequests`, `skipFailedRequests`, `req.rateLimit`, `resetKey()` and stores made for `express-rate-limit`
+- **`cors`**: options per request, `origin` with a callback, `optionsSuccessStatus`, and text instead of lists
+- **`helmet`**: the newer option names, `scriptSrc` besides `"script-src"`, functions in directives, `useDefaults` and `permissionsPolicy`
+- **`session`**: `cookie.secure: "auto"`, `cookie.domain`, `proxy`, `unset`, and a changeable `req.session.cookie`
+- **`static`**: `setHeaders`, `acceptRanges`, `cacheControl`, and `maxAge` as text such as `"1d"`
+- **`compression`**: `brotli`, `enforceEncoding`, `filter(req, res)`, `res.flush()` and zlib options
+- **`logger`**: `logger.token()`, `logger.format()`, `:req[…]`, `:res[…]`, `:total-time`, `:pid` and arguments such as `:date[iso]`
+- **`jwt`**: `unless()` and `onExpired`. **`csrf`**: `getSessionIdentifier`, `skipCsrfProtection`, `getCsrfTokenFromRequest`, `errorConfig`. **`hpp`**: `checkBodyOnlyForContentType`, nested names. **`methodOverride`**: `methods`. **`errorHandler`**: `log`. **`responseTime`**: a function. **`upload`**: `dest` and storage engines made for `multer`
+- **Express and Node members**: `router.stack` (read-only), the remaining EventEmitter methods of `app`, `res.writeEarlyHints()` and `addTrailers()` under `http.createServer(app)`, and the iterator helpers on `req`
+- **`express-ws`** works: `app.ws(path, (ws, req) => …)` registers a route for it
+- A bunWay app mounted in an Express app passes on what it does not answer
+- `listen()` returns a server with `address()`, `close(callback)` and `on()`
+- `req.params` is typed from the path: `app.get("/users/:id", …)` knows `req.params.id`. Exported as `RouteParams`
+- **`validate`** accepts Zod, Valibot, ArkType and any other Standard Schema, and types `req.body`, `req.query` and `req.params` for the handlers after it
+- `req.headers.authorization`: request headers can be read as properties
+- **`rateLimit`**: `store` shares limits between servers (`RateLimitStore`)
+- `listen()` takes `idleTimeout`, `reusePort`, `maxRequestBodySize` and `development`
+- Paths support `{/:id}`, `*path`, several parameters in one segment, and arrays of paths
+- `res.on("finish")`, `res.on("close")`, `res.writeHead()`, `res.setHeader()`, `res.statusMessage`, `res.writableEnded` and `req.signal`
+- `"query parser"` setting: `"simple"`, `"extended"` or a function
+- `bun run compat` sends the same requests to bunWay and Express 5; the result is on the new compatibility page. 56 of 56 packages and patterns work
+
+### Fixed
+- A path with several parameters in a row, such as `/:a:b:c`, took seconds for a long URL
+- `trust proxy` ranges work for IPv6
+- `next(err)` after `next()` was already called reaches the error handler if there is no answer yet
+- `app.listen()` takes the port as a string, such as `process.env.PORT`, and a hostname as second argument. A string was ignored and the server started on the default port
+- **`sse`**: a quiet stream stays open. Bun closed it after 10 seconds, before the first heartbeat
+- **`logger`**: every request is logged once, also 404s, errors, files, streams, returned `Response` objects and cancelled requests
+- `req.hostname` and `req.subdomains` use `X-Forwarded-Host` when the proxy is trusted
+- `unsignCookie()` takes a list of secrets, and the `type` option of the body parsers a list of types
+- Types follow Express: `req.body`, session values and `locals` are `any` unless a schema or your own declaration types them, and the callbacks of `rateLimit` get the full request. TypeScript rejected `req.body.name`
+- `req.id` and `res.sendEvent()` are typed
+- The documentation was checked against the code and corrected throughout
+- A `param()` callback that skips a route also skips later routes with the same value
+- `app.use("/admin*", …)` covers `/admin-panel`, and `/x/:id/` and `/x/:id` are the same route unless routing is strict
+- `res.notFound()`, `badRequest()`, `unauthorized()` and `forbidden()` no longer change a response that was already sent
+- **`validate`**: an async `onError` that rejects reaches the error handler
+- A response sent from a callback or timer is no longer lost
+- `HEAD`, `OPTIONS` and `405` answers keep headers set by middleware, such as CORS
+- `req.url` is relative to the mount path in a router, and can be changed
+- A router that does not answer passes on to the next one
+- **`session`**: expired sessions are removed from `MemoryStore` every minute
+- **`cors`**, **`compression`**: `Vary` values are combined instead of overwritten
+- `app.use("/users/:id", middleware)` matches
 
 ## [1.1.0] - 2026-06-16
 
@@ -337,16 +454,9 @@ This release completes Phase 1 (Core Migration Blockers).
 
 ## Release Process
 
-1. Update `VERSION` file with new version number
-2. Update this `CHANGELOG.md` with changes
-3. Commit: `git commit -am "chore: bump version to X.Y.Z"`
-4. Push to main: `git push origin main`
-5. GitHub Actions automatically:
-   - Runs all tests
-   - Publishes to npm
-   - Creates GitHub release with auto-generated notes
-   - Tags the release
+Follow the [maintainer checklist](CONTRIBUTING.md#release-process-maintainers). Merging a version change into main triggers publication.
 
+[2.0.0]: https://github.com/JointOps/bunway/compare/v1.1.0...HEAD
 [Unreleased]: https://github.com/JointOps/bunway/compare/v1.1.0...HEAD
 [1.1.0]: https://github.com/JointOps/bunway/compare/v1.0.8...v1.1.0
 [1.0.8]: https://github.com/JointOps/bunway/compare/v1.0.7...v1.0.8

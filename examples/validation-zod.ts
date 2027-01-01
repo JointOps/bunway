@@ -1,125 +1,51 @@
 /**
- * Example: Request validation with Zod
+ * Request validation with Zod.
  *
- * bunWay ships a built-in validate() middleware, but this example shows how
- * to use Zod instead if you prefer schema-first validation.
+ * validate() takes Zod, Valibot and ArkType schemas. Handlers get the parsed
+ * values with their types.
  *
- * Install: bun add zod
+ * Run: bun examples/validation-zod.ts
+ * In your own project: bun add bunway@2 zod, and import from "bunway"
  */
 
-import bunway, { HttpError } from "../src";
-import { z, ZodError, ZodSchema } from "zod";
+import bunway, { json, validate } from "../src";
+import { z } from "zod";
 
-const app = bunway();
-
-app.use(bunway.json());
-
-// Validation middleware factory
-function validate<T>(schema: ZodSchema<T>, source: "body" | "query" | "params" = "body") {
-  return (req: any, res: any, next: (err?: any) => void) => {
-    try {
-      let data: unknown;
-      if (source === "body") {
-        data = req.body;
-      } else if (source === "query") {
-        data = Object.fromEntries(req.query);
-      } else {
-        data = req.params;
-      }
-
-      const result = schema.parse(data);
-
-      if (source === "body") {
-        req.body = result;
-      } else if (source === "query") {
-        req.validatedQuery = result;
-      } else {
-        req.validatedParams = result;
-      }
-
-      next();
-    } catch (error) {
-      if (error instanceof ZodError) {
-        res.status(400).json({
-          error: "Validation failed",
-          details: error.errors.map((e) => ({
-            path: e.path.join("."),
-            message: e.message,
-          })),
-        });
-        return;
-      }
-      next(error);
-    }
-  };
-}
-
-// Schemas
-const createUserSchema = z.object({
-  name: z.string().min(1, "Name is required").max(100),
-  email: z.string().email("Invalid email format"),
-  age: z.number().int().min(0).max(150).optional(),
+const user = z.object({
+  name: z.string().trim().min(1, "Name is required").max(100),
+  email: z.email("Invalid email format"),
+  age: z.int().min(0).max(150).optional(),
 });
-
-const updateUserSchema = createUserSchema.partial();
-
-const userIdSchema = z.object({
-  id: z.string().uuid("Invalid user ID format"),
-});
-
-const paginationSchema = z.object({
+const userId = z.object({ id: z.uuid("Invalid user ID format") });
+const pagination = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(10),
 });
 
-// Routes with validation
-app.post("/users", validate(createUserSchema), (req, res) => {
-  const { name, email, age } = req.body as z.infer<typeof createUserSchema>;
-  res.status(201).json({
-    id: crypto.randomUUID(),
-    name,
-    email,
-    age,
-    createdAt: new Date().toISOString(),
-  });
+const app = bunway();
+app.use(json());
+
+app.get("/users", validate({ query: pagination }), (req, res) => {
+  const { page, limit } = req.query; // numbers
+  res.json({ users: [], pagination: { page, limit, total: 0 } });
 });
 
-app.get("/users", validate(paginationSchema, "query"), (req, res) => {
-  const { page, limit } = (req as any).validatedQuery as z.infer<typeof paginationSchema>;
-  res.json({
-    users: [],
-    pagination: { page, limit, total: 0 },
-  });
+app.post("/users", validate({ body: user }), (req, res) => {
+  res.status(201).json({ id: crypto.randomUUID(), ...req.body });
 });
 
-app.get("/users/:id", validate(userIdSchema, "params"), (req, res) => {
-  const { id } = (req as any).validatedParams as z.infer<typeof userIdSchema>;
-  res.json({ id, name: "Example User" });
+app.get("/users/:id", validate({ params: userId }), (req, res) => {
+  res.json({ id: req.params.id, name: "Example User" });
 });
 
-app.patch("/users/:id", validate(userIdSchema, "params"), validate(updateUserSchema), (req, res) => {
-  const { id } = (req as any).validatedParams;
-  const updates = req.body as z.infer<typeof updateUserSchema>;
-  res.json({ id, ...updates, updatedAt: new Date().toISOString() });
+app.patch("/users/:id", validate({ params: userId, body: user.partial() }), (req, res) => {
+  res.json({ id: req.params.id, ...req.body });
 });
 
-// Error handler
-app.use((err: any, req: any, res: any, next: any) => {
-  console.error(err);
-  res.status(err.status || 500).json({ error: err.message || "Internal Server Error" });
-});
+app.listen(Number(process.env.PORT ?? 3000), () => {
+  console.log(`Listening on http://localhost:${process.env.PORT ?? 3000}
 
-const PORT = process.env.PORT || 3000;
-app.listen(Number(PORT));
-
-console.log(`Validation example running on http://localhost:${PORT}`);
-console.log(`
 Try:
-  curl -X POST http://localhost:${PORT}/users \\
-    -H "Content-Type: application/json" \\
-    -d '{"name": "John", "email": "john@example.com"}'
-
-  curl -X POST http://localhost:${PORT}/users \\
-    -H "Content-Type: application/json" \\
-    -d '{"name": "", "email": "invalid"}'
-`);
+  curl http://localhost:3000/users?page=2
+  curl -X POST http://localhost:3000/users -H "Content-Type: application/json" -d '{"name": "", "email": "invalid"}'`);
+});

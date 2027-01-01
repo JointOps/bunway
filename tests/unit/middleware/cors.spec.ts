@@ -171,11 +171,11 @@ describe("cors middleware (Unit)", () => {
       expect(getHeader(res, "Access-Control-Allow-Credentials")).toBe("true");
     });
 
-    it("should reflect request origin instead of * when credentials enabled with default origin", () => {
+    it("should reflect the request origin with origin: true and credentials", () => {
       const req = createRequest({ origin: "http://example.com" });
       const res = new BunResponse();
 
-      cors({ credentials: true })(req, res, noop);
+      cors({ origin: true, credentials: true })(req, res, noop);
 
       expect(getHeader(res, "Access-Control-Allow-Origin")).toBe("http://example.com");
       expect(getHeader(res, "Access-Control-Allow-Credentials")).toBe("true");

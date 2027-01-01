@@ -1,11 +1,11 @@
 ---
 title: Coming from Express?
-description: Migrate from Express to bunWay — same API, same patterns, zero rewrites.
+description: What to change when you move an Express app to bunWay.
 ---
 
 # Coming from Express?
 
-You already know bunWay. Same `(req, res, next)` signature, same middleware names, same routing patterns. Three things change on the way in:
+bunWay 2.0.0 keeps the `(req, res, next)` signature on Bun 1.4.0 or later. Review path matching and middleware order. Check your packages on the [compatibility page](./compatibility) first, then:
 
 <div class="migration-steps">
   <div class="migration-step">
@@ -20,14 +20,14 @@ You already know bunWay. Same `(req, res, next)` signature, same middleware name
   </div>
   <div class="migration-step">
     <span class="step-num">3</span>
-    <span class="step-title">Delete npm middleware</span>
-    <span class="step-desc">26 built-ins ship with bunWay — no installs needed</span>
+    <span class="step-title">Swap npm middleware</span>
+    <span class="step-desc">31 built-ins replace the common packages</span>
   </div>
 </div>
 
 <div class="stats-strip">
   <div class="stat-item">
-    <span class="stat-number">26</span>
+    <span class="stat-number">31</span>
     <span class="stat-label">Built-in middleware</span>
   </div>
   <div class="stat-item">
@@ -35,20 +35,21 @@ You already know bunWay. Same `(req, res, next)` signature, same middleware name
     <span class="stat-label">npm dependencies</span>
   </div>
   <div class="stat-item">
-    <span class="stat-number">~1.6×</span>
-    <span class="stat-label">Faster than Express</span>
+    <span class="stat-number">35/40</span>
+    <span class="stat-label">default <a href="./compatibility.html">Express 5 core checks</a> passed</span>
   </div>
 </div>
 
 ## The Diff
 
-Here's a real Express app migrated to bunWay. Every unmarked line is untouched.
+A small Express app before and after. Unmarked lines are untouched.
 
 ```js
 const express = require('express') // [!code --]
 const cors    = require('cors')    // [!code --]
 const helmet  = require('helmet')  // [!code --]
 const morgan  = require('morgan')  // [!code --]
+const session = require('express-session') // [!code --]
 import { bunway, cors, helmet, logger, json, session } from 'bunway' // [!code ++]
 
 const app = express() // [!code --]
@@ -60,7 +61,8 @@ app.use(morgan('dev')) // [!code --]
 app.use(logger('dev')) // [!code ++]
 app.use(express.json()) // [!code --]
 app.use(json())         // [!code ++]
-app.use(session({ secret: 'keyboard cat' }))
+// Set SESSION_SECRET to a private random value before starting the app.
+app.use(session({ secret: process.env.SESSION_SECRET! }))
 
 app.get('/users/:id', (req, res) => {
   res.json({ id: req.params.id })
@@ -71,24 +73,54 @@ app.listen(3000)
 
 ## What's Different
 
-::: warning Only two things change
-1. **ES modules only** — use `import` instead of `require()`. bunWay is TypeScript-first and ships no CommonJS build.
-2. **Bun runtime** — run with `bun server.ts` instead of `node server.js`.
+1. **ES modules**: use `import`. There is no CommonJS build.
+2. **Bun runtime**: run with `bun server.ts`.
+3. **`listen()`** returns Bun's server, not an `http.Server`. Packages that attach to a server, such as `socket.io`, need [`http.createServer(app)`](./server-lifecycle#running-on-a-node-server).
+4. **Wrong method on a known path**: `405` with an `Allow` header, not `404`. *
+5. **Default error pages**: JSON, not HTML. *
+6. **`X-Powered-By`**: not sent. *
+7. **Default body limit**: 1 MB for `json()`, `urlencoded()` and `text()`, not 100 KB, and `json()` accepts any JSON value. *
+8. **Port in use**: `listen()` throws; Express emits an `error` event. *
+9. **`req.headers`** works as an object and as `Headers`, but is neither itself: pass `req.original.headers` to code that needs a real `Headers` object, or `{ ...req.headers }` for a plain one.
+10. **`router.stack`** is read-only, and a few rare members behave differently, see [compatibility](./compatibility#limits).
+11. **Middleware order still matters**: whatever is registered after a route does not run for it, as in Express.
 
-The handler signature `(req, res, next)`, every method, every property — identical.
-:::
+### Express mode
+
+The points with a * are on purpose. If your clients or tests rely on what Express does, switch it on before you add middleware:
+
+```ts
+const app = bunway();
+app.enable("express mode");
+```
+
+| | Default | Express mode |
+|---|---|---|
+| Wrong method on a known path | `405` | `404` |
+| Default error and 404 pages | JSON | HTML, with the stack trace outside production |
+| `X-Powered-By` | not sent | `bunWay`; turn it off with `app.disable("x-powered-by")` |
+| `json()` | 1 MB, any value | 100 KB, objects and arrays only |
+| `urlencoded()`, `text()` | 1 MB | 100 KB |
+| Port in use | `listen()` throws | `error` event, or an error for the callback |
+| `listen()` callback | runs before `listen()` returns | runs after |
+
+A mounted app takes the setting from its parent. A `limit` or `strict` you set yourself always counts.
+
+### Routing
+
+Routing follows Express 5: `/files/*path` gives an array of segments, `/users{/:id}` makes a part optional, and paths ignore case unless you set `"case sensitive routing"`. The Express 4 forms `*`, `/:id?` and `/:id(\d+)`, which Express 5 rejects, work too.
 
 ## Middleware Replacements
 
-Delete the npm package and update the import. The API is identical unless noted in the [full reference](#api-reference) below.
+Delete the npm package and update the import. The common options have the same names; each middleware's page lists its options and the differences from the package. Many of the packages also run unchanged, see [compatibility](./compatibility).
 
 ### Body Parsing
 
 <div class="swap-grid">
   <div class="swap-card"><code class="swap-old">express.json()</code><span class="swap-arrow">→</span><code class="swap-new">json()</code></div>
   <div class="swap-card"><code class="swap-old">express.urlencoded()</code><span class="swap-arrow">→</span><code class="swap-new">urlencoded()</code></div>
-  <div class="swap-card"><code class="swap-old">body-parser.text()</code><span class="swap-arrow">→</span><code class="swap-new">text()</code></div>
-  <div class="swap-card"><code class="swap-old">body-parser.raw()</code><span class="swap-arrow">→</span><code class="swap-new">raw()</code></div>
+  <div class="swap-card"><code class="swap-old">express.text()</code><span class="swap-arrow">→</span><code class="swap-new">text()</code></div>
+  <div class="swap-card"><code class="swap-old">express.raw()</code><span class="swap-arrow">→</span><code class="swap-new">raw()</code></div>
 </div>
 
 ### Security
@@ -127,7 +159,7 @@ Delete the npm package and update the import. The API is identical unless noted 
 
 ## API Reference
 
-The request and response objects are 1:1 with Express. Open any section — <span class="badge-same">identical</span> means zero code changes, <span class="badge-plus">enhanced</span> means bunWay is a superset.
+<span class="badge-same">same</span> means your code does not change, <span class="badge-plus">differs</span> means it does something Express does not, or in another way. [Compatibility](./compatibility) shows the tests behind this.
 
 <AccordionSection>
 
@@ -135,16 +167,16 @@ The request and response objects are 1:1 with Express. Open any section — <spa
 
 | Property | Status |
 |---|---|
-| `req.params` | <span class="badge-same">identical</span> |
-| `req.query` | <span class="badge-same">identical</span> |
-| `req.body` | <span class="badge-same">identical</span> |
-| `req.cookies` | <span class="badge-same">identical</span> |
-| `req.path` | <span class="badge-same">identical</span> |
-| `req.method` | <span class="badge-same">identical</span> |
-| `req.ip` | <span class="badge-same">identical</span> |
-| `req.session` | <span class="badge-same">identical</span> |
-| `req.protocol` | <span class="badge-same">identical</span> |
-| `req.secure` | <span class="badge-same">identical</span> |
+| `req.params` | <span class="badge-same">same</span> |
+| `req.query` | <span class="badge-same">same</span> |
+| `req.body` | <span class="badge-same">same</span> |
+| `req.cookies` | <span class="badge-same">same</span>, also without `cookieParser()` |
+| `req.path` | <span class="badge-same">same</span> |
+| `req.method` | <span class="badge-same">same</span> |
+| `req.ip` | <span class="badge-same">same</span> |
+| `req.session` | <span class="badge-same">same</span> |
+| `req.protocol` | <span class="badge-same">same</span> |
+| `req.secure` | <span class="badge-same">same</span> |
 
 </AccordionItem>
 
@@ -152,15 +184,15 @@ The request and response objects are 1:1 with Express. Open any section — <spa
 
 | Method | Status | Notes |
 |---|---|---|
-| `req.get(header)` | <span class="badge-same">identical</span> | |
-| `req.fresh` / `req.stale` | <span class="badge-same">identical</span> | ETag + Last-Modified cache validation |
-| `req.range(size)` | <span class="badge-same">identical</span> | Range header parsing |
-| `req.param(name)` | <span class="badge-same">identical</span> | params → body → query |
-| `req.acceptsCharsets()` | <span class="badge-same">identical</span> | |
-| `req.acceptsEncodings()` | <span class="badge-same">identical</span> | |
-| `req.acceptsLanguages()` | <span class="badge-same">identical</span> | |
-| `req.is(type)` | <span class="badge-plus">enhanced</span> | Supports `text/*` and `application/*` wildcards |
-| `req.accepts(type)` | <span class="badge-plus">enhanced</span> | RFC 7231 quality-value parsing |
+| `req.get(header)` | <span class="badge-same">same</span> | |
+| `req.fresh` / `req.stale` | <span class="badge-same">same</span> | ETag + Last-Modified cache validation |
+| `req.range(size)` | <span class="badge-same">same</span> | Range header parsing |
+| `req.param(name)` | <span class="badge-plus">differs</span> | params → body → query, as in Express 4. Express 5 removed it |
+| `req.acceptsCharsets()` | <span class="badge-same">same</span> | |
+| `req.acceptsEncodings()` | <span class="badge-same">same</span> | |
+| `req.acceptsLanguages()` | <span class="badge-same">same</span> | |
+| `req.is(type)` | <span class="badge-same">same</span> | |
+| `req.accepts(type)` | <span class="badge-same">same</span> | |
 
 </AccordionItem>
 
@@ -168,18 +200,19 @@ The request and response objects are 1:1 with Express. Open any section — <spa
 
 | Method | Status | Notes |
 |---|---|---|
-| `res.json()` | <span class="badge-same">identical</span> | |
-| `res.send()` | <span class="badge-plus">enhanced</span> | Auto content-type detection + chainable |
-| `res.status()` | <span class="badge-same">identical</span> | |
-| `res.set()` | <span class="badge-same">identical</span> | |
-| `res.cookie()` | <span class="badge-same">identical</span> | |
-| `res.redirect()` | <span class="badge-same">identical</span> | |
-| `res.sendStatus()` | <span class="badge-same">identical</span> | |
-| `res.sendFile()` | <span class="badge-plus">enhanced</span> | Automatic 206 Partial Content |
-| `res.jsonp()` | <span class="badge-same">identical</span> | |
-| `res.download()` | <span class="badge-plus">enhanced</span> | Optional error callback |
-| `res.attachment()` | <span class="badge-plus">enhanced</span> | Auto content-type detection |
-| `res.end()` | <span class="badge-plus">enhanced</span> | Encoding + callback support |
+| `res.json()` | <span class="badge-same">same</span> | |
+| `res.send()` | <span class="badge-plus">differs</span> | Numbers and booleans are sent as text; Express 5 sends JSON. All else is the same |
+| `res.status()` | <span class="badge-same">same</span> | |
+| `res.set()` | <span class="badge-same">same</span> | |
+| `res.cookie()` | <span class="badge-same">same</span> | |
+| `res.redirect()` | <span class="badge-same">same</span> | |
+| `res.sendStatus()` | <span class="badge-same">same</span> | |
+| `res.sendFile()` | <span class="badge-same">same</span> | Relative paths work without `root` |
+| `res.jsonp()` | <span class="badge-same">same</span> | |
+| `res.download()` | <span class="badge-same">same</span> | |
+| `res.attachment()` | <span class="badge-same">same</span> | |
+| `res.end()` | <span class="badge-same">same</span> | |
+| `res.render()` | <span class="badge-same">same</span> | With a callback nothing is sent, as in Express |
 
 </AccordionItem>
 
@@ -187,18 +220,22 @@ The request and response objects are 1:1 with Express. Open any section — <spa
 
 | API | Status | Notes |
 |---|---|---|
-| `app.get/post/put/delete()` | <span class="badge-same">identical</span> | |
-| `app.use()` | <span class="badge-same">identical</span> | Array path mounting supported |
-| `app.route(path)` | <span class="badge-same">identical</span> | Chainable route definitions |
-| `import { Router } from "bunway"` | <span class="badge-same">identical</span> | Was `express.Router()` |
-| `Router({ mergeParams: true })` | <span class="badge-same">identical</span> | |
-| `req.res` / `res.req` | <span class="badge-same">identical</span> | Cross-references set during dispatch |
-| `res.app` | <span class="badge-same">identical</span> | |
-| Regex routes | <span class="badge-new">new</span> | `app.get(/\/fly$/, handler)` |
-| `app.all('*', handler)` | <span class="badge-same">identical</span> | |
-| Sub-app mounting | <span class="badge-plus">enhanced</span> | `app.mountpath` + `app.path()` |
-| `app.listen({ tls: opts })` | <span class="badge-plus">enhanced</span> | Native TLS — no `https.createServer()` |
-| `app.close(cb)` | <span class="badge-same">identical</span> | |
+| `app.get/post/put/delete()` | <span class="badge-same">same</span> | |
+| `app.use()` | <span class="badge-same">same</span> | Array path mounting supported |
+| `app.route(path)` | <span class="badge-same">same</span> | Chainable route definitions |
+| `bunway.Router()` | <span class="badge-same">same</span> | Also `import { Router } from "bunway"`, with or without `new` |
+| `mergeParams`, `strict`, `caseSensitive` | <span class="badge-same">same</span> | Options of `Router()` |
+| `req.res` / `res.req` | <span class="badge-same">same</span> | Cross-references set during dispatch |
+| `res.app` | <span class="badge-same">same</span> | |
+| Regex routes | <span class="badge-same">same</span> | `app.get(/\/fly$/, handler)` |
+| `app.all('*', handler)` | <span class="badge-same">same</span> | As in Express 4; Express 5 needs `/*name`, which works too |
+| Sub-app mounting | <span class="badge-same">same</span> | `app.mountpath` + `app.path()` |
+| `app.listen({ tls: opts })` | <span class="badge-plus">differs</span> | No `https.createServer()` |
+| `app.listen()` | <span class="badge-plus">differs</span> | Returns Bun's `Server`. `address()`, `close()` and `on()` work as in Node |
+| `http.createServer(app)` | <span class="badge-same">same</span> | For packages requiring a Node server. The [benchmarks](./performance.md) use `app.listen()`. |
+| `app.render()`, `app.on("mount")`, `app.request`, `app.response` | <span class="badge-same">same</span> | |
+| `app.set("view engine", "ejs")` | <span class="badge-same">same</span> | Loads the engine by name |
+| `app.close(cb)` | <span class="badge-plus">differs</span> | Express: `server.close(cb)`. Also returns a promise |
 
 </AccordionItem>
 

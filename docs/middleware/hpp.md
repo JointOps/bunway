@@ -5,10 +5,10 @@ description: Prevent HTTP Parameter Pollution attacks in bunWay with the built-i
 
 # HTTP Parameter Pollution (HPP) Protection
 
-`hpp()` prevents attackers from exploiting duplicate HTTP parameters to bypass security checks or cause unexpected behavior.
+`hpp()` keeps one value when a client sends the same parameter twice, so that your code gets the string it expects.
 
 ::: tip Coming from Express?
-Replaces the `hpp` npm package. Same API, zero dependencies.
+Replaces the `hpp` package. Its options have the same names. By default every parsed body is checked, not only forms; set `checkBodyOnlyForContentType: "urlencoded"` for that.
 :::
 
 ## The Problem
@@ -17,14 +17,15 @@ Replaces the `hpp` npm package. Same API, zero dependencies.
 GET /search?role=user&role=admin
 ```
 
-Some frameworks parse duplicate params as arrays. If your code does `req.query.role === 'user'` expecting a string, an attacker can send two `role` params to make it an array — causing the check to silently fail.
+As in Express, `req.query.role` is then the array `["user", "admin"]`. Code that expects a string, such as `if (req.query.role === "admin") deny()`, no longer works as written.
 
 ## Quick Start
 
 ```typescript
-import bunway, { hpp } from "bunway";
+import bunway, { hpp, urlencoded } from "bunway";
 
 const app = bunway();
+app.use(urlencoded()); // body parsers first
 app.use(hpp());
 ```
 
@@ -32,17 +33,18 @@ app.use(hpp());
 
 1. **Query params**: De-duplicates to the last value; original multi-value array moved to `req.locals.queryPolluted`
 2. **Body params**: De-duplicates to the last value; original multi-value array moved to `req.locals.bodyPolluted`
-3. **URLSearchParams safety**: bunWay's `req.query.get()` already returns the last value — HPP adds detection and body sanitization
+3. **URLSearchParams safety**: `req.query.role` and `req.query.get("role")` both give the last value
 
-Original multi-value params are preserved in `req.locals.queryPolluted` and `req.locals.bodyPolluted` for inspection — whitelisted params are left untouched in both places.
+Original multi-value params are preserved in `req.locals.queryPolluted` and `req.locals.bodyPolluted` (also `req.queryPolluted` and `req.bodyPolluted`, as in the `hpp` package) for inspection — whitelisted params are left untouched in both places.
 
 ## Options
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `whitelist` | `string[]` | `[]` | Params allowed to have multiple values |
+| `whitelist` | `string \| string[]` | `[]` | Params allowed to have multiple values. `a[b]` names a field in a nested form |
 | `checkQuery` | `boolean` | `true` | Check query parameters |
 | `checkBody` | `boolean` | `true` | Check body parameters |
+| `checkBodyOnlyForContentType` | `string` | every type | Check only bodies of this type, such as `"urlencoded"`, so that lists in JSON stay lists |
 
 ## Examples
 

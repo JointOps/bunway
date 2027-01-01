@@ -1,26 +1,21 @@
 ---
 title: Router Deep Dive
-description: Learn how bunWay's router composes middleware, sub-routers, and native Fetch responses while staying true to Bun.
+description: Paths, middleware order, sub-routers, groups, parameters and error handling in bunWay's router.
 ---
 
 # Router Deep Dive
 
-bunway's router uses Express-style ergonomics while staying true to Bun's Fetch APIs. This page explains the lifecycle so you can compose middleware, sub-routers, and custom responses with confidence.
+Routing follows Express 5. This page covers paths, the order things run in, sub-routers and errors.
 
-::: tip Coming from Express?
-If you've used Express routing, you already know bunway routing. The patterns are identical.
-:::
+The router can index fixed prefixes in large parameterized route tables while preserving registration order. See the [500-route benchmark](./performance.md).
 
 ## Anatomy of a request
 
-1. **Match** – incoming requests match routes by HTTP method + path (supporting `:params`).
-2. **Pipeline** – global middleware → route-specific middleware/handlers.
-3. **Execution** – each handler receives `(req, res, next)`. Call `next()` to continue the chain.
-4. **Finalization** – the router chooses the final `Response` (explicit return or default 200) and merges header bags (e.g., CORS) before returning.
+1. **Order**: middleware and routes that match the method and path run in the order you registered them.
+2. **Continue or answer**: each one either answers or calls `next()`. Until it does one of them, the request waits.
+3. **Finish**: the answer goes out with the headers middleware has set, also when a handler returned its own `Response`. If nothing answered, it is a 404 or 405.
 
 ## Registering routes
-
-Define routes using familiar HTTP verb helpers. Each handler receives the Express-compatible `(req, res, next)` signature:
 
 ```ts
 const app = bunway();
@@ -28,11 +23,26 @@ const app = bunway();
 app.get("/health", (req, res) => res.text("OK"));
 app.post("/users", (req, res) => res.created(req.body));
 app.patch("/users/:id", async (req, res) => {
-  const id = req.param("id");
-  const updates = req.body;
-  return res.json(await updateUser(id, updates));
+  res.json(await updateUser(req.params.id, req.body));
 });
 ```
+
+`get`, `post`, `put`, `patch`, `delete`, `options`, `head` and every other method Node knows, such as `propfind` or `purge`, exist, and `all` for any method. A `HEAD` request without its own route runs the `GET` route.
+
+### Paths
+
+| Path | Matches | `req.params` |
+|---|---|---|
+| `/users/:id` | `/users/42` | `{ id: "42" }` |
+| `/flights/:from-:to` | `/flights/LHE-DXB` | `{ from: "LHE", to: "DXB" }` |
+| `/users{/:id}` | `/users`, `/users/42` | `{}`, `{ id: "42" }` |
+| `/files/*path` | `/files/a/b.txt` | `{ path: ["a", "b.txt"] }` |
+| `["/a", "/b"]` | either | |
+| `/^\/posts\/(?<id>\d+)$/` | `/posts/7` | `{ id: "7" }` |
+
+The Express 4 forms `*`, `/users/:id?` and `/users/:id(\d+)` work too. Values are URL-decoded.
+
+Paths ignore case and a trailing slash. To change that, use `app.set("case sensitive routing", true)` and `app.set("strict routing", true)`, or `Router({ caseSensitive: true, strict: true })` for one router.
 
 ### Multiple handlers
 
@@ -55,9 +65,35 @@ const authMiddleware = (req, res, next) => {
 };
 ```
 
+### Skipping handlers
+
+`next("route")` skips the remaining handlers of this route, `next("router")` leaves the router:
+
+```ts
+app.get("/users/:id",
+  (req, res, next) => (req.params.id === "me" ? next("route") : next()),
+  showUser,
+);
+app.get("/users/:id", showCurrentUser); // GET /users/me
+```
+
+`next(err)` with anything else goes to the error handlers.
+
+### Parameter handlers
+
+`param()` runs once per request before the routes that have the parameter:
+
+```ts
+app.param("id", async (req, res, next, id) => {
+  req.locals.user = await findUser(id);
+  if (!req.locals.user) return res.notFound();
+  next();
+});
+```
+
 ## Chainable routes
 
-Define multiple HTTP methods on the same path without repeating yourself. This is identical to Express's `app.route()` pattern:
+Define several methods on one path, as with `app.route()` in Express:
 
 ```ts
 app
@@ -134,7 +170,7 @@ Chainable routes work on both `app` and `Router` instances:
 ```ts
 import { Router } from "bunway";
 
-const api = new Router();
+const api = Router();
 api
   .route("/posts")
   .get(listPosts)
@@ -151,7 +187,7 @@ app.use("/api", api);
 ```ts
 import { Router } from "bunway";
 
-const api = new Router();
+const api = Router();
 
 api.group("/users", (r) => {
   r.get("/", listUsers);
@@ -189,7 +225,7 @@ api.group("/orgs/:orgId/teams/:teamId", (r) => {
 
 ## Middleware ordering
 
-Global middleware runs in the order registered, followed by route-specific middleware:
+Middleware and routes run in the order you write them, as in Express. Middleware registered **after** a route does not run for that route, so put authentication first:
 
 ```ts
 app.use(cors()); // global
@@ -202,8 +238,8 @@ app.get("/secure", authMiddleware, (req, res) => {
 ```
 
 - Global middleware runs before route-specific middleware.
-- `req.isBodyParsed()` lets you skip redundant parsing.
-- Middleware can return `Response` to short-circuit the pipeline (e.g., auth failures).
+- `app.use("/admin", fn)` runs for `/admin` and everything below it. `app.use(["/a", "/b"], fn)` takes several.
+- Middleware can end the request with `res`, or by returning a `Response`.
 
 ## Sub-routers
 
@@ -212,25 +248,23 @@ Group related endpoints into sub-routers for better organization:
 ```ts
 import { Router } from "bunway";
 
-const api = new Router();
+const api = Router();
 api.get("/users", listUsers);
 api.get("/users/:id", showUser);
 
 app.use("/api", api);
 ```
 
-Sub-routers inherit parent middleware and can register their own `router.use()` handlers.
+Middleware registered on the app before the router runs first. `router.use()` adds middleware for this router only.
 
-::: tip Sub-router inheritance
-Middleware registered on the parent app runs before sub-router handlers. Add router-specific middleware inside the router for scoped behaviour.
-:::
+A whole app can be mounted the same way: `app.use("/admin", adminApp)`. `adminApp.mountpath` is then `"/admin"`.
 
 ### Nested routers
 
 Routers can be nested multiple levels deep:
 
 ```ts
-const admin = new Router();
+const admin = Router();
 admin.use(requireAdmin);
 admin.get("/stats", getStats);
 
@@ -245,7 +279,7 @@ By default, child routers do not have access to route parameters defined in the 
 ```ts
 import { Router } from "bunway";
 
-const userRouter = new Router({ mergeParams: true });
+const userRouter = Router({ mergeParams: true });
 
 userRouter.get("/posts", (req, res) => {
   // req.params.userId is available from the parent mount
@@ -258,11 +292,11 @@ app.use("/users/:userId", userRouter);
 
 Child params take precedence when the parent and child define the same parameter name.
 
-Deep nesting works as expected — each router in the chain must have `mergeParams: true` to pass params through:
+With several levels, each router in the chain needs `mergeParams: true`:
 
 ```ts
-const orgRouter = new Router({ mergeParams: true });
-const teamRouter = new Router({ mergeParams: true });
+const orgRouter = Router({ mergeParams: true });
+const teamRouter = Router({ mergeParams: true });
 
 teamRouter.get("/members", (req, res) => {
   res.json({ orgId: req.params.orgId, teamId: req.params.teamId });
@@ -273,16 +307,13 @@ app.use("/orgs/:orgId", orgRouter);
 // GET /orgs/abc/teams/xyz/members → { "orgId": "abc", "teamId": "xyz" }
 ```
 
-::: tip Returning native responses
-Handlers can always return `Response` objects straight from Fetch APIs—bunWay will still merge any middleware headers during finalization.
-:::
-
 ## Error handling
 
-- Throw `HttpError` for explicit status/body/headers.
-- Throw/return `Response` for fully custom responses.
-- Use `errorHandler()` middleware for logging/mapping.
-- Unhandled errors fall back to a safe 500 JSON payload.
+- Throw `HttpError` for a given status, body and headers. An `async` handler may simply reject.
+- An error with a `status` or `statusCode` gets that status.
+- Return a `Response` for a fully custom answer. Do not throw it: only its status would be used.
+- Add your own `(err, req, res, next)` middleware, or [`errorHandler()`](/middleware/error-handler), after the routes.
+- Without one, the client gets JSON such as `{ "error": "Internal Server Error" }`.
 
 ```ts
 import { HttpError } from "bunway";
@@ -294,31 +325,37 @@ app.get("/secret", () => {
 
 ## 404 behaviour
 
+In [express mode](./express-migration#express-mode), both answers below are the HTML 404 page of Express.
+
 Unmatched routes return:
 
-```json
+```http
 HTTP/1.1 404 Not Found
-Content-Type: application/json
+Content-Type: application/json; charset=utf-8
+
 {"error":"Not Found","message":"Cannot GET /path"}
 ```
 
 When a path exists but the method doesn't match, the router returns `405 Method Not Allowed` with an `Allow` header listing the accepted methods:
 
-```json
+```http
 HTTP/1.1 405 Method Not Allowed
-Content-Type: application/json
-Allow: GET, POST
-{"error":"Method Not Allowed","message":"DELETE is not allowed for /path","allowedMethods":"GET, POST"}
+Content-Type: application/json; charset=utf-8
+Allow: GET, HEAD, POST
+
+{"error":"Method Not Allowed","message":"DELETE is not allowed for /path","allowedMethods":"GET, HEAD, POST"}
 ```
 
-Customize by adding a catch-all route at the end:
+`OPTIONS` on such a path answers `200` with the same `Allow` header.
+
+To replace both, add a handler at the end:
 
 ```ts
 app.use((req, res) => res.status(404).json({ error: "Route not found" }));
 ```
 
 ::: warning Catch-all
-Be sure to register catch-all handlers last—bunway processes middleware in order, so earlier routes can short-circuit the response.
+Register it last. Everything after it is never reached.
 :::
 
 ## Recipes
@@ -326,13 +363,17 @@ Be sure to register catch-all handlers last—bunway processes middleware in ord
 ### Request logger
 
 ```ts
-app.use(async (req, res, next) => {
+app.use((req, res, next) => {
   const start = performance.now();
-  await next();
-  const ms = (performance.now() - start).toFixed(1);
-  console.log(`${req.method} ${req.path} → ${res.statusCode} (${ms}ms)`);
+  res.on("finish", () => {
+    const ms = (performance.now() - start).toFixed(1);
+    console.log(`${req.method} ${req.originalUrl} → ${res.statusCode} (${ms}ms)`);
+  });
+  next();
 });
 ```
+
+`next()` returns nothing, as in Express: `await next()` does not wait for the handler.
 
 Or use the built-in logger:
 
@@ -346,10 +387,10 @@ app.use(logger("dev"));
 ```ts
 import { Router, HttpError } from "bunway";
 
-const admin = new Router();
+const admin = Router();
 
 admin.use((req, res, next) => {
-  if (req.get("Authorization") !== "super-secret") {
+  if (req.get("Authorization") !== `Bearer ${process.env.ADMIN_TOKEN}`) {
     throw new HttpError(401, "Admin authorization required");
   }
   next();
@@ -362,6 +403,15 @@ admin.get("/stats", (req, res) => {
 app.use("/admin", admin);
 ```
 
+### List the routes
+
+```ts
+app.printRoutes(); // prints method and path of every route
+app.getRegisteredRoutes(); // [{ method: "GET", path: "/x", fullPath: "/api/x" }, …]
+```
+
+`router.stack` has the same as Express: layers in order, with `name`, `handle` and `route`. It is read-only.
+
 ### Raw body access
 
 ```ts
@@ -371,11 +421,7 @@ app.post("/webhook", async (req, res) => {
 });
 ```
 
-## Advanced patterns
-
-- **Streaming**: work directly with `await req.rawBody()` or `req.original.body` for streams.
-- **Locals**: share data across middleware via `req.locals` (e.g., `req.locals.user = user`).
-- **Async cleanup**: run code after `await next()` to implement logging, timers, or metrics.
+`req.rawBody()` gives the bytes, `req.original.body` a web stream for large bodies. `rawText()` and `rawBody()` have no size limit of their own beyond `maxRequestBodySize`; use [`raw()`](/middleware/body-parsing) for one.
 
 ---
 

@@ -182,7 +182,7 @@ describe("BunResponse (Unit)", () => {
   describe("JSON Response", () => {
     it("should set body and content type for JSON", () => {
       res.json({ name: "John" });
-      expect(res.get("Content-Type")).toBe("application/json");
+      expect(res.get("Content-Type")).toBe("application/json; charset=utf-8");
       expect(res.isSent()).toBe(true);
     });
 
@@ -545,6 +545,54 @@ describe("BunResponse (Unit)", () => {
   });
 
   describe("toResponse", () => {
+    it("applies late header hooks to a plain JSON reply", () => {
+      res._beforeSend(() => {
+        expect(res.hasHeader("Content-Type")).toBe(true);
+        res.append("Set-Cookie", "a=1");
+        res.append("Set-Cookie", "b=2");
+        res.set("Content-Type", "application/problem+json");
+        res.set("ETag", '"late"');
+      });
+      res.json({ ok: false });
+      const headers = res.toResponse().headers;
+      expect(headers.getSetCookie()).toEqual(["a=1", "b=2"]);
+      expect(headers.get("content-type")).toBe("application/problem+json");
+      expect(headers.get("etag")).toBe('"late"');
+    });
+
+    it("keeps generated JSON fields visible without sharing state across responses", () => {
+      res.json({ ok: true });
+      const first = res.toResponse();
+      expect(first.headers.get("etag")).toBeTruthy();
+      expect(res.get("etag")).toBe(first.headers.get("etag")!);
+      res.removeHeader("content-type");
+      const second = new BunResponse();
+      second.json({ ok: false });
+      const output = second.toResponse();
+      expect(output.headers.get("content-type")).toBe("application/json; charset=utf-8");
+      expect(output.headers.get("etag")).not.toBe(first.headers.get("etag"));
+    });
+
+    it("keeps explicit content type and ETag on JSON responses", async () => {
+      res.set("Content-Type", "application/problem+json");
+      res.set("ETag", 'W/"custom"');
+      res.json({ code: 42 });
+      const output = res.toResponse();
+      expect(output.headers.get("content-type")).toBe("application/problem+json");
+      expect(output.headers.get("etag")).toBe('W/"custom"');
+      expect(await output.json()).toEqual({ code: 42 });
+    });
+
+    it("keeps repeated cookies alongside JSON and an automatic ETag", () => {
+      res.append("Set-Cookie", "a=1");
+      res.append("Set-Cookie", "b=2");
+      res.json({ ok: true });
+      const headers = res.toResponse().headers;
+      expect(headers.getSetCookie()).toEqual(["a=1", "b=2"]);
+      expect(headers.has("etag")).toBe(true);
+      expect(headers.get("content-type")).toBe("application/json; charset=utf-8");
+    });
+
     it("should create Response object", () => {
       res.status(201).json({ created: true });
       const response = res.toResponse();
@@ -558,7 +606,7 @@ describe("BunResponse (Unit)", () => {
       const response = res.toResponse();
 
       expect(response.headers.get("X-Custom")).toBe("value");
-      expect(response.headers.get("Content-Type")).toBe("application/json");
+      expect(response.headers.get("Content-Type")).toBe("application/json; charset=utf-8");
     });
   });
 
@@ -640,7 +688,7 @@ describe("res.jsonp()", () => {
     res.setReq(req);
     res.setApp({ get: () => "callback", getEngine: () => undefined, locals: {} });
     res.jsonp({ name: "bunway" });
-    expect(res.get("Content-Type")).toBe("application/json");
+    expect(res.get("Content-Type")).toBe("application/json; charset=utf-8");
     const response = res.toResponse();
     expect(response.status).toBe(200);
   });
@@ -692,7 +740,7 @@ describe("res.jsonp()", () => {
     res.setReq(req);
     res.setApp({ get: () => "callback", getEngine: () => undefined, locals: {} });
     res.jsonp({ x: 1 });
-    expect(res.get("Content-Type")).toBe("application/json");
+    expect(res.get("Content-Type")).toBe("application/json; charset=utf-8");
   });
 
   it("handles array data", () => {
@@ -831,7 +879,7 @@ describe("format()", () => {
       "application/json": () => { called = true; res.json({ ok: true }); },
     });
     expect(called).toBe(true);
-    expect(res.get("Content-Type")).toBe("application/json");
+    expect(res.get("Content-Type")).toBe("application/json; charset=utf-8");
   });
 
   it("calls html handler for text/html Accept header", () => {
@@ -928,7 +976,7 @@ describe("render()", () => {
       locals: {},
     });
     await res.render("index");
-    expect(res.get("Content-Type")).toBe("text/html");
+    expect(res.get("Content-Type")).toBe("text/html; charset=utf-8");
     expect(res.isSent()).toBe(true);
   });
 
@@ -945,6 +993,7 @@ describe("render()", () => {
     let cbHtml: string | undefined;
     await res.render("page", (err, html) => { cbHtml = html; });
     expect(cbHtml).toBe("<p>page</p>");
+    expect(res.isSent()).toBe(false); // as in Express: the callback decides what happens
   });
 
   it("passes engine error to callback", async () => {

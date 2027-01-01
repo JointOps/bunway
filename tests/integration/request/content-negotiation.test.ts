@@ -119,7 +119,7 @@ describe("Content Negotiation", () => {
         })
       );
 
-      expect(response.headers.get("Content-Type")).toBe("application/json");
+      expect(response.headers.get("Content-Type")).toBe("application/json; charset=utf-8");
       const data = await response.json();
       expect(data.message).toBe("JSON response");
     });

@@ -134,12 +134,11 @@ describe("BunRequest (Unit)", () => {
       expect(q.width).toBe("10");
     });
 
-    it("should preserve URLSearchParams.size as param count (not shadowed)", () => {
-      // 'size' is a URLSearchParams property (param count)
-      // It is NOT shadowed by a query param named 'size' — use .get("size") instead
+    it("gives a parameter named like a URLSearchParams member its value", () => {
       const req = createRequest("http://localhost/?size=large&other=1");
-      expect(req.query.size).toBe(2); // count of params
-      expect(req.query.get("size")).toBe("large"); // .get() works correctly
+      expect(req.query.size as unknown).toBe("large");
+      expect(createRequest("http://localhost/?a=1&b=2").query.size).toBe(2);
+      expect(req.query.get("size")).toBe("large");
     });
 
     it("should handle encoded values via property access", () => {
@@ -766,7 +765,7 @@ describe("req.fresh / req.stale", () => {
     const req = createFreshReq(
       "http://localhost/test",
       { "if-none-match": '"abc"' },
-      100,
+      101,
       { "etag": '"abc"' }
     );
     expect(req.fresh).toBe(false);
@@ -1160,8 +1159,8 @@ describe("req.ip with trust proxy", () => {
     expect(req.ip).toBe("1.2.3.4");
   });
 
-  it("trust=1 (number) trusts 1 hop — returns second-to-last IP as client", () => {
-    const req = makeReqWithProxy(1, "1.2.3.4, 10.0.0.1", "10.0.0.1");
+  it("trust=1 (number) trusts only the socket peer — returns the address it reported", () => {
+    const req = makeReqWithProxy(1, "6.6.6.6, 1.2.3.4", "10.0.0.1");
     expect(req.ip).toBe("1.2.3.4");
   });
 

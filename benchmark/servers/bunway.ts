@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import { bunway } from "../../src";
 import { json as jsonMiddleware } from "../../src/middleware/body-parser";
 import type { Handler } from "../../src";
@@ -52,6 +53,7 @@ for (let i = 0; i < 100; i++) {
 }
 
 const PORT = parseInt(process.env.PORT || "3000", 10);
-app.listen(PORT, () => {
+// NODE_HTTP=1: under a server of node:http, as packages such as socket.io need it
+(process.env.NODE_HTTP ? createServer(app) : app).listen(PORT, () => {
   console.log(`bunWay benchmark server on http://localhost:${PORT}`);
 });

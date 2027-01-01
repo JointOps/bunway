@@ -1,6 +1,7 @@
 import type { BunRequest } from "../core/request";
 import { BunResponse } from "../core/response";
 import type { Handler } from "../types";
+import { ReportedPromise } from "../utils/reported-promise";
 
 type PassportCallback = (err?: unknown, value?: unknown) => void;
 type PassportLike = {
@@ -12,57 +13,22 @@ type PassportLike = {
 type PassportSession = {
   passport?: { user?: unknown };
   save(callback?: (err?: Error) => void): void;
+  regenerate?(callback?: (err?: Error) => void): void;
 };
 
-function makeHeadersProxy(req: BunRequest, headers: Headers): Record<string, string> {
-  return new Proxy(Object.create(null) as Record<string, string>, {
-    get(_: Record<string, string>, prop: string | symbol) {
-      if (typeof prop !== "string") return undefined;
-      return req.get(prop) ?? undefined;
-    },
-    has(_: Record<string, string>, prop: string | symbol) {
-      if (typeof prop !== "string") return false;
-      return headers.has(prop);
-    },
-    ownKeys() {
-      return [...headers.keys()];
-    },
-    getOwnPropertyDescriptor(_: Record<string, string>, prop: string | symbol) {
-      if (typeof prop !== "string") return undefined;
-      const val = req.get(prop);
-      if (val === undefined) return undefined;
-      return { value: val, writable: false, enumerable: true, configurable: true };
-    },
+/**
+ * Give the session a new id and keep its data. Without this, an id planted in the
+ * victim's browser before login is an authenticated session afterwards (fixation).
+ */
+async function renewSessionId(session: PassportSession): Promise<void> {
+  if (typeof session.regenerate !== "function") return;
+  const data = Object.entries(session as Record<string, unknown>).filter(
+    ([key, value]) => key !== "id" && key !== "cookie" && key !== "passport" && typeof value !== "function"
+  );
+  await new Promise<void>((resolve, reject) => {
+    session.regenerate!((err) => (err ? reject(err) : resolve()));
   });
-}
-
-function shimResponse(res: BunResponse): void {
-  const r = res as BunResponse & {
-    _passportShimmed?: boolean;
-    setHeader?: (name: string, value: string | string[]) => void;
-    writeHead?: (status: number, headers?: Record<string, string>) => void;
-  };
-  if (r._passportShimmed) return;
-  r._passportShimmed = true;
-
-  r.setHeader = (name: string, value: string | string[]) => {
-    const v = Array.isArray(value) ? value.join(", ") : value;
-    res.set(name, v);
-  };
-
-  r.writeHead = (status: number, headers?: Record<string, string>) => {
-    res.status(status);
-    if (headers) {
-      for (const [k, v] of Object.entries(headers)) res.set(k, v);
-    }
-  };
-
-  const statusCodeDescriptor = Object.getOwnPropertyDescriptor(BunResponse.prototype, "statusCode");
-  Object.defineProperty(res, "statusCode", {
-    get: () => statusCodeDescriptor?.get?.call(res) as number,
-    set: (code: number) => { res.status(code); },
-    configurable: true,
-  });
+  Object.assign(session, Object.fromEntries(data));
 }
 
 export function passportInitialize(passportInstance: PassportLike): Handler {
@@ -70,25 +36,17 @@ export function passportInitialize(passportInstance: PassportLike): Handler {
     const pp = passportInstance;
     const mutableReq = req as BunRequest & Record<string, unknown>;
 
-    if (!mutableReq._passportHeadersProxied) {
-      const headers = req.headers;
-      Object.defineProperty(req, "headers", {
-        get: () => makeHeadersProxy(req, headers),
-        configurable: true,
-      });
-      mutableReq._passportHeadersProxied = true;
-    }
-
-    const conn = { remoteAddress: req.ip, encrypted: req.secure };
-    mutableReq.connection = conn;
-    mutableReq.socket = conn;
-
     mutableReq._passport = { instance: pp };
 
     // Passport calls req.logIn(user, options, callback) on success — the callback
     // continuation is how it hands control back to the middleware chain.
     // Also supports req.logIn(user, callback) (options omitted).
-    mutableReq.login = mutableReq.logIn = async (
+    // Without a callback the promise is the only way to hear about a failure
+    const reported = (work: Promise<void>) =>
+      new ReportedPromise(work, (err) =>
+        (req.app?.getLogger() ?? console).error(`passport: ${err instanceof Error ? err.stack ?? err.message : err}`));
+
+    const logIn = async (
       user: unknown,
       optionsOrCb: { session?: boolean } | ((err?: unknown) => void) = {},
       maybeCb?: (err?: unknown) => void
@@ -103,6 +61,7 @@ export function passportInitialize(passportInstance: PassportLike): Handler {
         req.auth = user as typeof req.auth;
         const passportSession = req.session as PassportSession | undefined;
         if (passportSession && typeof passportSession.save === "function" && options.session !== false) {
+          await renewSessionId(passportSession);
           await new Promise<void>((resolve, reject) => {
             pp.serializeUser(user, req, (err, obj) => {
               if (err) return reject(err);
@@ -114,14 +73,15 @@ export function passportInitialize(passportInstance: PassportLike): Handler {
             });
           });
         }
-        cb?.(undefined);
       } catch (err) {
-        cb?.(err);
+        if (!cb) throw err;
+        return cb(err);
       }
+      cb?.(undefined);
     };
 
     // Supports req.logout(callback) and req.logout(options, callback).
-    mutableReq.logout = mutableReq.logOut = async (
+    const logOut = async (
       optionsOrCb?: { keepSessionInfo?: boolean } | ((err?: unknown) => void),
       maybeCb?: (err?: unknown) => void
     ): Promise<void> => {
@@ -134,20 +94,24 @@ export function passportInitialize(passportInstance: PassportLike): Handler {
         const passportSession = req.session as PassportSession | undefined;
         if (passportSession?.passport) {
           delete passportSession.passport;
+          await renewSessionId(passportSession);
           await new Promise<void>((resolve, reject) => {
             passportSession.save((err) => (err ? reject(err) : resolve()));
           });
         }
-        cb?.(undefined);
       } catch (err) {
-        cb?.(err);
+        if (!cb) throw err;
+        return cb(err);
       }
+      cb?.(undefined);
     };
+
+    mutableReq.login = mutableReq.logIn = (...args: Parameters<typeof logIn>) => reported(logIn(...args));
+    mutableReq.logout = mutableReq.logOut = (...args: Parameters<typeof logOut>) => reported(logOut(...args));
 
     req.isAuthenticated = () => !!req.user;
     req.isUnauthenticated = () => !req.isAuthenticated();
 
-    shimResponse(res);
 
     next();
   };
@@ -196,39 +160,7 @@ export function passportAuthenticate(
       ));
     }
 
-    // Passport's success path calls req.logIn() asynchronously (session save) then next().
-    // Its failure path calls res.end() directly without next().
-    // Returning a Promise lets Bunway's runPipeline await either outcome.
-    return new Promise<void>((resolve) => {
-      const r = res as BunResponse & Record<string, unknown>;
-      const origEnd = r.end ? (r.end as (...a: unknown[]) => void).bind(res) : undefined;
-
-      const cleanup = (): void => {
-        if (origEnd) r.end = origEnd;
-      };
-
-      // Failure without failWithError: passport calls res.end() instead of next().
-      r.end = (...args: unknown[]): void => {
-        cleanup();
-        origEnd?.(...args);
-        resolve();
-      };
-
-      const wrappedNext = (err?: unknown): void => {
-        cleanup();
-        resolve();
-        next(err);
-      };
-
-      passportInstance.authenticate(strategyName, options)(req, res, wrappedNext);
-
-      // Synchronous response (e.g., res.redirect() for failureRedirect/successRedirect)
-      // has already fired by this point — resolve immediately so the pipeline can read isSent().
-      if (res.isSent()) {
-        cleanup();
-        resolve();
-      }
-    });
+    passportInstance.authenticate(strategyName, options)(req, res, next);
   };
 }
 

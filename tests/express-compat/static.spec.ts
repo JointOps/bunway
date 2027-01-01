@@ -78,7 +78,7 @@ describe("Express Compatibility: Static File Serving", () => {
 
   test("Static middleware sends Cache-Control header like Express", async () => {
     const app = bunway();
-    app.use(bunway.static("tests/express-compat/fixtures/public", { maxAge: 3600 }));
+    app.use(bunway.static("tests/express-compat/fixtures/public", { maxAge: 3_600_000 }));
 
     const response = await app.handle(buildRequest("/test.txt"));
     expect(response.status).toBe(200);

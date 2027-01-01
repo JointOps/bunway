@@ -1,52 +1,18 @@
-import type { UploadedFile, AuthUser } from "../types";
+import { getPathname, getQueryString } from "../utils/url";
+import { LazyRequest } from "./stand-in";
+import { NodeRequest } from "./node-request";
+import { headerView, type HeaderView } from "./header-view";
+import { parseFlat, parseNested, Query, type NestedOptions } from "../utils/qs";
+import type { Readable } from "node:stream";
+import type { UploadedFile, AuthUser, QueryValues } from "../types";
 import type { BunResponse } from "./response";
 import type { Session, SessionData, SessionStore } from "../middleware/session";
+import { charsetOf, decodeText, decompress } from "../utils/body";
+import { trustsHop, type TrustProxyValue } from "../utils/trust-proxy";
 import { negotiateAccept, negotiateSimple, languageMatch, typeIs } from "../utils/content-negotiation";
 
 const DEFAULT_BODY_LIMIT = 1024 * 1024;
-const _decoder = new TextDecoder();
 
-/**
- * Parse an IPv4 address into a 32-bit integer.
- * @returns The integer representation, or null if invalid
- */
-function parseIPv4(ip: string): number | null {
-  const parts = ip.split(".");
-  if (parts.length !== 4) return null;
-
-  let result = 0;
-  for (const part of parts) {
-    const num = parseInt(part, 10);
-    if (isNaN(num) || num < 0 || num > 255) return null;
-    result = (result << 8) | num;
-  }
-  return result >>> 0; // Convert to unsigned 32-bit
-}
-
-/**
- * Check if an IPv4 address is within a CIDR range.
- * @param ip - The IP address to check
- * @param cidr - The CIDR notation (e.g., "192.168.1.0/24")
- * @returns true if IP is within the range
- */
-function isIPv4InCIDR(ip: string, cidr: string): boolean {
-  const [subnet, bitsStr] = cidr.split("/");
-  if (!subnet || !bitsStr) return false;
-
-  const bits = parseInt(bitsStr, 10);
-  if (isNaN(bits) || bits < 0 || bits > 32) return false;
-
-  const ipNum = parseIPv4(ip);
-  const subnetNum = parseIPv4(subnet);
-  if (ipNum === null || subnetNum === null) return false;
-
-  // Create mask: e.g., /24 = 0xFFFFFF00
-  const mask = bits === 0 ? 0 : (~0 << (32 - bits)) >>> 0;
-
-  return (ipNum & mask) === (subnetNum & mask);
-}
-
-export type TrustProxyValue = boolean | number | string | string[] | ((ip: string, i: number) => boolean);
 
 export interface BunWayLogger {
   info(message: string, meta?: Record<string, unknown>): void;
@@ -67,29 +33,48 @@ export interface RangeSpec {
 
 export type RangeResult = RangeSpec[] & { type: string } | -1 | -2;
 
-export class BunRequest {
+/** What is left of a body that other middleware listens to as well. */
+function toWebStream(stream: Readable): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    start(controller) {
+      if (stream.readableEnded) return controller.close();
+      stream.on("data", (chunk) => controller.enqueue(typeof chunk === "string" ? Buffer.from(chunk) : chunk));
+      stream.once("end", () => controller.close());
+      stream.once("error", (error) => controller.error(error));
+    },
+  });
+}
+
+function payloadTooLarge(): Error {
+  return Object.assign(new Error("Payload Too Large"), { status: 413 });
+}
+
+export class BunRequest<P = Record<string, string>, B = any, Q = QueryValues> extends NodeRequest {
   private _original: Request;
   private _url: URL | null = null; // Lazy - only parsed when needed
   private _pathname: string; // Pre-computed or extracted
+  private _search: string | null = null; // Set when middleware rewrites req.url
+  private _method: string | null = null;
   private _params: Record<string, string> = {};
   private _body: unknown = undefined;
   private _rawBody: Uint8Array | null = null;
   private _bodyParsed = false;
   private _cookies: Record<string, string> | null = null;
-  private _signedCookies: Record<string, string | false> = {};
+  private _signedCookies?: Record<string, string | false>;
   private _app?: RequestAppContext;
   private _secret: string | undefined = undefined;
   private _socketIp: string | null = null;
   private _file: UploadedFile | null = null;
   private _files: UploadedFile[] | Record<string, UploadedFile[]> | null = null;
   private _res?: BunResponse;
-  private _queryObj: (URLSearchParams & Record<string, string | string[]>) | null = null;
+  private _headers: HeaderView | null = null;
+  private _queryObj: Query | null = null;
   private _acceptCache: Map<string, string | false> | null = null;
   private _acceptCharsetCache: Map<string, string | false> | null = null;
   private _acceptEncodingCache: Map<string, string | false> | null = null;
   private _acceptLanguageCache: Map<string, string | false> | null = null;
 
-  locals: Record<string, unknown> = {};
+  locals: Record<string, any> = {};
   timedout: boolean = false;
   private _baseUrl: string = "";
 
@@ -106,6 +91,10 @@ export class BunRequest {
   declare isUnauthenticated: () => boolean;
   declare login: (user: AuthUser, options?: Record<string, unknown>) => Promise<void>;
   declare logout: (options?: Record<string, unknown>) => Promise<void>;
+  // Populated by requestId() middleware
+  declare id: string;
+  /** Added by the detectLanguage() middleware. */
+  declare language: string;
   // Populated by csrf() middleware
   declare csrfToken: () => string;
 
@@ -123,33 +112,10 @@ export class BunRequest {
    * @param pathname - Optional pre-computed pathname (avoids URL parsing)
    */
   constructor(original: Request, pathname?: string) {
+    super();
     this._original = original;
     // Use pre-computed pathname if provided, otherwise extract lazily
-    this._pathname = pathname ?? this.extractPathname(original.url);
-  }
-
-  /**
-   * Fast pathname extraction without full URL parsing
-   */
-  private extractPathname(url: string): string {
-    const protocolEnd = url.indexOf("://");
-    let pathStart: number;
-
-    if (protocolEnd !== -1) {
-      pathStart = url.indexOf("/", protocolEnd + 3);
-      if (pathStart === -1) return "/";
-    } else {
-      pathStart = url.indexOf("/");
-      if (pathStart === -1) return "/";
-    }
-
-    let pathEnd = url.length;
-    const queryIndex = url.indexOf("?", pathStart);
-    if (queryIndex !== -1) pathEnd = queryIndex;
-    const hashIndex = url.indexOf("#", pathStart);
-    if (hashIndex !== -1 && hashIndex < pathEnd) pathEnd = hashIndex;
-
-    return url.slice(pathStart, pathEnd) || "/";
+    this._pathname = pathname ?? getPathname(original.url);
   }
 
   /**
@@ -194,62 +160,68 @@ export class BunRequest {
     return (this._app?.get("trust proxy") as TrustProxyValue) ?? false;
   }
 
-  private shouldTrustProxy(ip: string, hopIndex: number): boolean {
-    const trust = this.getTrustProxy();
-
-    if (trust === false) return false;
-    if (trust === true) return true;
-
-    if (typeof trust === "number") {
-      return hopIndex < trust;
-    }
-
-    if (typeof trust === "string") {
-      return this.matchesProxyIp(ip, [trust]);
-    }
-
-    if (Array.isArray(trust)) {
-      return this.matchesProxyIp(ip, trust);
-    }
-
-    if (typeof trust === "function") {
-      return trust(ip, hopIndex);
-    }
-
-    return false;
+  private shouldTrustProxy(ip: string, hop: number): boolean {
+    return trustsHop(this.getTrustProxy(), ip, hop);
   }
 
-  private matchesProxyIp(ip: string, trusted: string[]): boolean {
-    for (const pattern of trusted) {
-      if (pattern === "loopback" && (ip === "127.0.0.1" || ip === "::1" || ip.startsWith("127."))) {
-        return true;
-      }
-      if (pattern === "linklocal" && (ip.startsWith("169.254.") || ip.startsWith("fe80:"))) {
-        return true;
-      }
-      if (pattern === "uniquelocal" && (ip.startsWith("10.") || ip.startsWith("172.16.") || ip.startsWith("192.168.") || ip.startsWith("fc") || ip.startsWith("fd"))) {
-        return true;
-      }
-      if (pattern === ip) {
-        return true;
-      }
-      // Proper CIDR matching for IPv4 only — an IPv6 CIDR (e.g. "2001:db8::/32")
-      // never matches here. Use an exact address or the loopback/linklocal/
-      // uniquelocal keywords above for IPv6 ranges until this is implemented.
-      if (pattern.includes("/") && isIPv4InCIDR(ip, pattern)) {
-        return true;
-      }
+  /**
+   * Whether the peer that opened the connection is a trusted proxy (hop 0). Its
+   * X-Forwarded-* headers mean nothing otherwise. With no known peer address (unix
+   * socket, or app.handle() called directly) any enabled "trust proxy" accepts it.
+   */
+  private trustsPeer(): boolean {
+    if (this.getTrustProxy() === false) return false;
+    return this._socketIp === null || this.shouldTrustProxy(this._socketIp, 0);
+  }
+
+  /**
+   * X-Forwarded-For from the nearest hop outwards, ending at the first untrusted
+   * address: that one is the client, and anything beyond it is the client's own claim.
+   */
+  private forwardedChain(): string[] {
+    if (!this.trustsPeer()) return [];
+    const forwarded = this.get("x-forwarded-for");
+    if (!forwarded) return [];
+
+    const chain: string[] = [];
+    const hops = forwarded.split(",").map((ip) => ip.trim()).filter(Boolean).reverse();
+    for (const [i, ip] of hops.entries()) {
+      chain.push(ip);
+      if (!this.shouldTrustProxy(ip, i + 1)) break; // hop 0 is the socket peer
     }
-    return false;
+    return chain;
   }
 
   get method(): string {
-    return this._original.method;
+    return this._method ?? this._original.method;
+  }
+
+  set method(value: string) {
+    this._method = value;
   }
 
   get url(): string {
     // Express: req.url is relative to the mount point (prefix stripped)
-    return this._pathname + this.parsedUrl.search;
+    return this._pathname + this.search;
+  }
+
+  /** Rewriting the URL in middleware changes which routes match from here on. */
+  set url(value: string) {
+    const query = value.indexOf("?");
+    this._pathname = (query === -1 ? value : value.slice(0, query)) || "/";
+    this._search = query === -1 ? "" : value.slice(query);
+    this._queryObj = null;
+  }
+
+  private get search(): string {
+    if (this._search !== null) return this._search;
+    const query = getQueryString(this._original.url);
+    return query && "?" + query;
+  }
+
+  /** Aborted when the client disconnects. */
+  get signal(): AbortSignal {
+    return this._original.signal;
   }
 
   get path(): string {
@@ -260,77 +232,78 @@ export class BunRequest {
     return this._pathname;
   }
 
+  /** Internal: the router points this at the part of the path a mounted router sees. */
+  set pathname(value: string) {
+    this._pathname = value;
+  }
+
   get originalUrl(): string {
-    const parsed = this.parsedUrl;
-    return parsed.pathname + parsed.search;
+    const query = getQueryString(this._original.url);
+    return getPathname(this._original.url) + (query && "?" + query);
   }
 
   get baseUrl(): string {
     return this._baseUrl;
   }
 
-  get query(): URLSearchParams & Record<string, string | string[]> {
+  /** The query parameters. Repeated ones are arrays, and get(), getAll() and has() work too. */
+  get query(): Q {
     if (this._queryObj === null) {
-      const params = this.parsedUrl.searchParams;
-      const obj: Record<string, string | string[]> = {};
-      // Express-style property access
-      for (const key of new Set<string>(params.keys())) {
-        const all = params.getAll(key);
-        obj[key] = all.length === 1 ? all[0]! : all;
-      }
-      // Bind URLSearchParams methods so .get(), .has(), .toString(), iteration all work
-      const methodNames = [
-        "get", "getAll", "has", "set", "append", "delete", "keys", "values",
-        "entries", "forEach", "toString", "sort",
-      ] as const;
-      for (const name of methodNames) {
-        (obj as Record<string, unknown>)[name] = (params[name] as Function).bind(params);
-      }
-      // Enable for...of iteration
-      (obj as Record<string | symbol, unknown>)[Symbol.iterator] = params[Symbol.iterator].bind(params);
-      // Expose size if available
-      Object.defineProperty(obj, "size", { get: () => params.size, enumerable: false });
-      this._queryObj = obj as URLSearchParams & Record<string, string | string[]>;
+      const parser = this._app?.get("query parser");
+      const search = this.search.slice(1);
+      this._queryObj = new Query(
+        parser === false ? {} : typeof parser === "function" ? parser(search) : parser === "extended" ? parseNested(search) : parseFlat(search)
+      );
     }
-    return this._queryObj;
+    return this._queryObj as Q;
   }
 
-  get headers(): Headers {
-    return this._original.headers;
+  set query(value: any) {
+    this._queryObj = value instanceof Query ? value : new Query(value);
   }
 
-  get params(): Record<string, string> {
-    return this._params;
+  /** Request headers, as properties (`req.headers.authorization`) or with the Headers methods. */
+  get headers(): HeaderView {
+    return (this._headers ??= headerView(this._original.headers));
   }
 
-  set params(value: Record<string, string>) {
+  /** Decoded values. A `*name` wildcard gives an array of segments. */
+  get params(): P {
+    return this._params as P;
+  }
+
+  set params(value: any) {
     this._params = value;
   }
 
-  get body(): unknown {
-    return this._body;
+  get body(): B {
+    return this._body as B;
   }
 
-  set body(value: unknown) {
+  set body(value: any) {
     this._body = value;
     this._bodyParsed = true;
   }
 
+  /** The Host header, with the port if it has one. */
+  get host(): string {
+    const forwarded = this.trustsPeer() && this.get("x-forwarded-host")?.split(",")[0]!.trim();
+    return forwarded || (this.get("host") ?? this.parsedUrl.host);
+  }
+
   get hostname(): string {
-    return this.parsedUrl.hostname;
+    const forwarded = this.trustsPeer() && this.get("x-forwarded-host")?.split(",")[0]!.trim();
+    return forwarded ? forwarded.replace(/:\d+$/, "") : this.parsedUrl.hostname;
   }
 
   get subdomains(): string[] {
-    const hostname = this.parsedUrl.hostname;
+    const hostname = this.hostname;
     // Skip IP addresses
     if (/^\d+\.\d+\.\d+\.\d+$/.test(hostname) || hostname === "localhost") {
       return [];
     }
-    const parts = hostname.split(".");
-    // Remove TLD and domain (last 2 parts typically)
-    // e.g., "foo.bar.example.com" -> ["bar", "foo"]
-    if (parts.length <= 2) return [];
-    return parts.slice(0, -2).reverse();
+    // "foo.bar.example.com" -> ["bar", "foo"]
+    return hostname.split(".").reverse().slice((this._app?.get("subdomain offset") as number | undefined) ?? 2);
   }
 
   set baseUrl(value: string) {
@@ -347,8 +320,7 @@ export class BunRequest {
   }
 
   get protocol(): string {
-    const trust = this.getTrustProxy();
-    if (trust !== false) {
+    if (this.trustsPeer()) {
       const proto = this.get("x-forwarded-proto");
       if (proto) {
         return proto.split(",")[0]!.trim();
@@ -410,57 +382,11 @@ export class BunRequest {
   }
 
   get ip(): string {
-    const trust = this.getTrustProxy();
-    // Use socket IP as the default fallback (set by server via setSocketIp)
-    const fallbackIp = this._socketIp || "127.0.0.1";
-
-    // If trust proxy is disabled, return the direct socket IP
-    if (trust === false) {
-      return fallbackIp;
-    }
-
-    const forwarded = this.get("x-forwarded-for");
-    if (!forwarded) {
-      return fallbackIp;
-    }
-
-    const ips = forwarded.split(",").map((ip) => ip.trim());
-
-    // Find the first untrusted IP (working backwards)
-    for (let i = ips.length - 1; i >= 0; i--) {
-      const ip = ips[i];
-      if (ip && !this.shouldTrustProxy(ip, ips.length - 1 - i)) {
-        return ip;
-      }
-    }
-
-    // If all are trusted, return the leftmost (client)
-    return ips[0] || fallbackIp;
+    return this.forwardedChain().at(-1) ?? this._socketIp ?? "127.0.0.1";
   }
 
   get ips(): string[] {
-    const trust = this.getTrustProxy();
-
-    // If trust proxy is disabled, return empty array
-    if (trust === false) {
-      return [];
-    }
-
-    const forwarded = this.get("x-forwarded-for");
-    if (!forwarded) return [];
-
-    const allIps = forwarded.split(",").map((ip) => ip.trim());
-
-    // Filter to only trusted IPs
-    const trustedIps: string[] = [];
-    for (let i = 0; i < allIps.length; i++) {
-      const ip = allIps[i];
-      if (ip && this.shouldTrustProxy(ip, allIps.length - 1 - i)) {
-        trustedIps.push(ip);
-      }
-    }
-
-    return trustedIps.length > 0 ? allIps : [];
+    return this.forwardedChain().reverse();
   }
 
   get xhr(): boolean {
@@ -469,6 +395,11 @@ export class BunRequest {
   }
 
   get original(): Request {
+    return this._original instanceof LazyRequest ? this._original.real() : this._original;
+  }
+
+  /** The original request, or what stands in for it. */
+  get _source(): Request {
     return this._original;
   }
 
@@ -484,7 +415,7 @@ export class BunRequest {
   }
 
   get signedCookies(): Record<string, string | false> {
-    return this._signedCookies;
+    return (this._signedCookies ??= {});
   }
 
   set signedCookies(value: Record<string, string | false>) {
@@ -542,7 +473,7 @@ export class BunRequest {
       const bodyVal = (this._body as Record<string, unknown>)[name];
       if (bodyVal !== undefined && bodyVal !== null) return String(bodyVal);
     }
-    return this.parsedUrl.searchParams.get(name) ?? undefined;
+    return (this.query as QueryValues).get(name) ?? undefined;
   }
 
   get(header: string): string | undefined {
@@ -682,83 +613,128 @@ export class BunRequest {
     return result;
   }
 
+  protected peerIp(): string {
+    return this._socketIp ?? "127.0.0.1";
+  }
+
+  protected bodyTaken(): boolean {
+    return this._rawBody !== null || this._original.bodyUsed;
+  }
+
   isBodyParsed(): boolean {
     return this._bodyParsed;
   }
 
-  async rawBody(): Promise<Uint8Array> {
-    if (this._rawBody) return this._rawBody;
-    const buf = await this._original.arrayBuffer();
-    this._rawBody = new Uint8Array(buf);
+  /**
+   * Read the request body. With `limit`, a larger body is rejected with a 413 as soon
+   * as that is known, rather than after all of it has been buffered.
+   */
+  async rawBody(limit = Infinity): Promise<Uint8Array> {
+    if (!this._rawBody) {
+      const length = this.get("content-length");
+      if (length !== undefined && Number(length) > limit) throw payloadTooLarge();
+
+      const stream = (this.streaming && toWebStream(this.streaming)) ?? this._original.body;
+      if (!this.streaming && (limit === Infinity || length !== undefined || !stream)) {
+        this._rawBody = await this._original.bytes();
+      } else {
+        // No declared length (chunked): count while reading
+        const chunks: Uint8Array[] = [];
+        let size = 0;
+        const reader = stream!.getReader();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          if (size > limit) {
+            await reader.cancel().catch(() => {});
+            throw payloadTooLarge();
+          }
+          chunks.push(value);
+        }
+        this._rawBody = new Uint8Array(Buffer.concat(chunks));
+      }
+    }
+    if (this._rawBody.byteLength > limit) throw payloadTooLarge();
     return this._rawBody;
   }
 
   async rawText(): Promise<string> {
-    const raw = await this.rawBody();
-    return _decoder.decode(raw);
+    return decodeText(await this.rawBody());
   }
 
-  async parseJson(limit = DEFAULT_BODY_LIMIT): Promise<unknown> {
-    if (this._bodyParsed) return this._body;
-    const raw = await this.rawBody();
-    if (raw.byteLength > limit) {
-      throw Object.assign(new Error("Payload Too Large"), { status: 413 });
+  /** The body after Content-Encoding is undone, for the body parsers. */
+  private async readBody(limit: number, options: ReadOptions): Promise<Uint8Array> {
+    const raw = await BunRequest.prototype.rawBody.call(this, limit); // verify() callbacks like to replace req.rawBody
+    const encoding = this.get("content-encoding");
+    const bytes = encoding ? await decompress(raw, encoding, limit, options.inflate) : raw;
+    if (options.verify) await options.verify(bytes);
+    return bytes;
+  }
+
+  private async readText(limit: number, options: ReadOptions, charsets?: RegExp): Promise<string> {
+    const charset = charsetOf(this.get("content-type")) ?? options.defaultCharset?.toLowerCase() ?? "utf-8";
+    if (charsets && charset !== "utf-8" && !charsets.test(charset)) {
+      throw Object.assign(new Error(`Unsupported charset "${charset}"`), { status: 415 });
     }
-    const text = _decoder.decode(raw);
+    // One await less for the usual body
+    const plain = !options.verify && this.get("content-encoding") === undefined;
+    return decodeText(plain ? await BunRequest.prototype.rawBody.call(this, limit) : await this.readBody(limit, options), charset);
+  }
+
+  async parseJson(limit = DEFAULT_BODY_LIMIT, options: JsonReadOptions = {}): Promise<unknown> {
+    if (this._bodyParsed) return this._body;
+    const text = await this.readText(limit, options, /^utf-/);
     if (!text) {
-      this._body = {};
-      this._bodyParsed = true;
+      this.body = {};
       return this._body;
     }
-    try {
-      this._body = JSON.parse(text);
-    } catch (err) {
-      // Improve JSON parse error messages
-      if (err instanceof SyntaxError) {
-        // Try to extract position from error message
-        const posMatch = err.message.match(/position (\d+)/i);
-        const pos = posMatch && posMatch[1] ? parseInt(posMatch[1], 10) : null;
-
-        let message = "Invalid JSON: " + err.message;
-
-        // Add context around the error position
-        if (pos !== null && pos < text.length) {
-          const start = Math.max(0, pos - 20);
-          const end = Math.min(text.length, pos + 20);
-          const context = text.slice(start, end);
-          const pointer = " ".repeat(Math.min(20, pos - start)) + "^";
-          message += `\n  Near: "${context}"\n        ${pointer}`;
-        }
-
-        throw Object.assign(new Error(message), { status: 400, type: "JsonParseError" });
-      }
-      throw err;
+    if (options.strict && !/^[\x20\t\n\r]*[[{]/.test(text)) {
+      throw Object.assign(new Error("Invalid JSON: expected an object or an array"), { status: 400, type: "JsonParseError" });
     }
-    this._bodyParsed = true;
+    try {
+      this.body = options.reviver ? JSON.parse(text, options.reviver) : JSON.parse(text);
+    } catch (err) {
+      if (!(err instanceof SyntaxError)) throw err;
+      throw Object.assign(new Error("Invalid JSON: " + err.message), { status: 400, type: "JsonParseError" });
+    }
     return this._body;
   }
 
-  async parseUrlencoded(limit = DEFAULT_BODY_LIMIT): Promise<Record<string, string>> {
-    if (this._bodyParsed) return this._body as Record<string, string>;
-    const raw = await this.rawBody();
-    if (raw.byteLength > limit) {
-      throw Object.assign(new Error("Payload Too Large"), { status: 413 });
-    }
-    const text = _decoder.decode(raw);
-    const params = new URLSearchParams(text);
-    this._body = Object.fromEntries(params.entries());
-    this._bodyParsed = true;
-    return this._body as Record<string, string>;
+  async parseUrlencoded(
+    limit = DEFAULT_BODY_LIMIT,
+    options: NestedOptions & ReadOptions & { extended?: boolean } = {}
+  ): Promise<Record<string, unknown>> {
+    if (this._bodyParsed) return this._body as Record<string, unknown>;
+    const text = await this.readText(limit, options);
+    this.body = options.extended ? parseNested(text, options) : parseFlat(text, options.parameterLimit ?? 1000);
+    return this._body as Record<string, unknown>;
   }
 
-  async parseText(limit = DEFAULT_BODY_LIMIT): Promise<string> {
+  async parseText(limit = DEFAULT_BODY_LIMIT, options: ReadOptions = {}): Promise<string> {
     if (this._bodyParsed) return this._body as string;
-    const raw = await this.rawBody();
-    if (raw.byteLength > limit) {
-      throw Object.assign(new Error("Payload Too Large"), { status: 413 });
-    }
-    this._body = _decoder.decode(raw);
-    this._bodyParsed = true;
+    this.body = await this.readText(limit, options);
     return this._body as string;
   }
+
+  /** Internal: the body as bytes, for raw(). */
+  async parseRaw(limit = DEFAULT_BODY_LIMIT, options: ReadOptions = {}): Promise<Buffer> {
+    if (!this._bodyParsed) this.body = Buffer.from(await this.readBody(limit, options));
+    return this._body as Buffer;
+  }
+}
+
+/** How a body parser reads the body. */
+export interface ReadOptions {
+  /** False: refuse compressed bodies with a 415. */
+  inflate?: boolean;
+  /** Called with the body before it is parsed. */
+  verify?: (bytes: Uint8Array) => unknown;
+  /** Used when the client names no charset. Default: "utf-8". */
+  defaultCharset?: string;
+}
+
+export interface JsonReadOptions extends ReadOptions {
+  strict?: boolean;
+  reviver?: (this: any, key: string, value: any) => any;
 }

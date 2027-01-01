@@ -16,7 +16,7 @@ describe("Integration: res.send() auto-detection", () => {
     app.get("/", (req, res) => res.send({ ok: true }));
 
     const response = await app.handle(new Request("http://localhost/"));
-    expect(response.headers.get("content-type")).toBe("application/json");
+    expect(response.headers.get("content-type")).toBe("application/json; charset=utf-8");
     const body = await response.json();
     expect(body.ok).toBe(true);
   });

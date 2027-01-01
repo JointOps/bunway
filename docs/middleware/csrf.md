@@ -5,19 +5,19 @@ description: Protect bunWay apps against Cross-Site Request Forgery attacks usin
 
 # CSRF Protection
 
-`csrf()` protects against Cross-Site Request Forgery attacks using the double-submit cookie pattern. Every state-changing request must include a valid token — no external packages required.
+`csrf()` stops other sites from sending forms in the name of your visitors. Every `POST`, `PUT`, `PATCH` and `DELETE` must carry a valid token, otherwise it gets `403`.
 
 ::: tip Coming from Express?
-Replaces `csurf`. Same concept, same token flow — `req.csrfToken()` works identically.
+Replaces the deprecated `csurf` package, with the same `req.csrfToken()`. The token is always kept in a cookie, and `secret` is required. `getSessionIdentifier`, `skipCsrfProtection`, `getCsrfTokenFromRequest` and `errorConfig` are named as in `csrf-csrf`.
 :::
 
 ## Quick Start
 
 ```ts
-import { bunway, csrf, cookieParser } from 'bunway';
+import { bunway, csrf, urlencoded } from 'bunway';
 
 const app = bunway();
-app.use(cookieParser());
+app.use(urlencoded()); // before csrf(), to read the _csrf field
 app.use(csrf({ secret: process.env.CSRF_SECRET! }));
 
 app.get('/form', (req, res) => {
@@ -34,12 +34,16 @@ app.post('/submit', (req, res) => {
 });
 ```
 
+::: warning Needs HTTPS
+The cookie is `Secure`. Browsers accept it on `localhost`, but not on another `http://` address. For that, set `cookie: { secure: false }`.
+:::
+
 ## How It Works
 
-1. On the first request, CSRF middleware generates a random token and stores it in a cookie
-2. Your app embeds the token in each form as a hidden `_csrf` field, or passes it in the `x-csrf-token` header for API requests
-3. On POST/PUT/DELETE, the middleware reads both the cookie and the submitted token and rejects the request if they don't match
-4. Since cross-origin pages cannot read your cookies, an attacker cannot forge a valid token pair
+1. The first request gets a random value in a cookie
+2. `req.csrfToken()` returns that value signed with your `secret`. Put it in a hidden `_csrf` field or in the `x-csrf-token` header
+3. On other methods than `GET`, `HEAD` and `OPTIONS`, the signed token must match the cookie
+4. Another site can neither read the cookie nor sign a value of its own
 
 ## API Usage
 
@@ -56,7 +60,7 @@ const { token } = await fetch('/api/csrf-token').then(r => r.json());
 
 await fetch('/api/data', {
   method: 'POST',
-  headers: { 'x-csrf-token': token },
+  headers: { 'Content-Type': 'application/json', 'x-csrf-token': token },
   body: JSON.stringify(payload),
 });
 ```
@@ -70,7 +74,7 @@ interface CsrfOptions {
     name?: string;       // Cookie name (default: '_csrf')
     path?: string;       // Cookie path (default: '/')
     secure?: boolean;    // HTTPS only (default: true)
-    httpOnly?: boolean;  // HTTP only — must be false for double-submit pattern
+    httpOnly?: boolean;  // Hide the cookie from scripts
     sameSite?: 'strict' | 'lax' | 'none';  // (default: 'strict')
     maxAge?: number;      // Cookie max-age in ms (omit to use session cookie)
   };
@@ -78,6 +82,10 @@ interface CsrfOptions {
   headerName?: string;       // Header name (default: 'x-csrf-token')
   bodyField?: string;        // Body field name (default: '_csrf')
   tokenLength?: number;      // Token length in bytes (default: 32)
+  getSessionIdentifier?: (req) => string;  // Tie tokens to a session
+  skipCsrfProtection?: (req) => boolean;   // Let a request through without a token
+  getCsrfTokenFromRequest?: (req) => string | undefined;  // Read the token yourself, never from the cookie
+  errorConfig?: { statusCode?, message?, code? };  // What a refused request gets
 }
 ```
 
@@ -89,22 +97,33 @@ interface CsrfOptions {
 app.use(csrf({
   secret: process.env.CSRF_SECRET!,
   cookie: {
-    name: 'XSRF-TOKEN',   // Angular-compatible name
-    secure: true,
+    name: 'my_csrf',
     sameSite: 'lax',
   },
   headerName: 'x-xsrf-token',
 }));
 ```
 
+The cookie holds the unsigned value. Clients that copy the cookie into a header, as Angular does, therefore do not work; send `req.csrfToken()`.
+
 ### Skip CSRF for specific routes
 
 ```ts
-const csrfProtection = csrf({ secret: process.env.CSRF_SECRET! });
-app.use((req, res, next) => {
-  if (req.path.startsWith('/webhooks/')) return next();
-  csrfProtection(req, res, next);
-});
+app.use(csrf({
+  secret: process.env.CSRF_SECRET!,
+  skipCsrfProtection: (req) => req.path.startsWith('/webhooks/'),
+}));
+```
+
+### Tie tokens to the session
+
+A token made for one visitor is then of no use to another. Needs `session()` before it:
+
+```ts
+app.use(csrf({
+  secret: process.env.CSRF_SECRET!,
+  getSessionIdentifier: (req) => req.sessionID,
+}));
 ```
 
 ### React / fetch integration
@@ -131,6 +150,8 @@ await fetch('/api/users', {
 
 ## Related
 
+- [Origin Check](./origin-check) — protection without tokens
+
 - [Security (Helmet)](./security) — security headers for your app
 - [Session](./session) — store session state alongside CSRF tokens
-- [Cookie Parser](./cookies) — required dependency for `csrf()`
+- [Cookies](./cookies)

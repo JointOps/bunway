@@ -1,6 +1,7 @@
 import type { Handler, NextFunction } from "../types";
 import type { BunRequest } from "../core/request";
 import type { BunResponse } from "../core/response";
+import { warnUnknownOptions } from "../utils/options";
 
 export interface TimeoutOptions {
   /**
@@ -34,6 +35,7 @@ export interface TimeoutOptions {
 }
 
 export function timeout(ms: number, options: Omit<TimeoutOptions, "ms"> = {}): Handler {
+  warnUnknownOptions("timeout", options, { statusCode: 1, message: 1, respond: 1, skip: 1 });
   const statusCode = options.statusCode ?? 408;
   const message = options.message ?? "Request Timeout";
   const respond = options.respond !== false;
@@ -56,9 +58,9 @@ export function timeout(ms: number, options: Omit<TimeoutOptions, "ms"> = {}): H
         } else {
           res.json(message);
         }
+        next(Object.assign(new Error("Request timeout"), { status: statusCode, code: "ETIMEDOUT" }));
       }
-
-      next(Object.assign(new Error("Request timeout"), { status: statusCode, code: "ETIMEDOUT" }));
+      req.emit("timeout", ms);
     }, ms);
 
     const orig = res.toResponse.bind(res);

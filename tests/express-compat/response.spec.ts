@@ -20,7 +20,7 @@ describe("Express Compatibility: Response Object", () => {
     });
 
     const response = await app.handle(buildRequest("/test"));
-    expect(response.headers.get("Content-Type")).toBe("application/json");
+    expect(response.headers.get("Content-Type")).toBe("application/json; charset=utf-8");
     expect(await response.json()).toEqual({
       name: "bunway",
       version: "1.0.0"
@@ -367,7 +367,7 @@ describe("Express Compatibility: Response Object", () => {
     expect(body).toContain('"name":"bunway"');
 
     const r2 = await app.handle(new Request("http://localhost/api/data"));
-    expect(r2.headers.get("Content-Type")).toBe("application/json");
+    expect(r2.headers.get("Content-Type")).toBe("application/json; charset=utf-8");
   });
 
   test("res.jsonp() respects 'jsonp callback name' setting like Express", async () => {

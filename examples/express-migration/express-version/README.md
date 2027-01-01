@@ -1,6 +1,10 @@
 # TaskAPI - Express Version
 
+This is the Express baseline for the [bunWay 2.0.0 demo](../bunway-version/README.md). Keep authentication before protected handlers in both apps.
+
 Reference implementation of TaskAPI using Express.js.
+
+The Express baseline used Express 5.3.0 on Bun with three small handlers. The [2.0.0 benchmarks](../../../docs/guide/performance.md) measured a separate app with 500 dynamic routes, a JSON endpoint and a ten-middleware chain. This example was not timed.
 
 ## Features
 
@@ -17,6 +21,7 @@ Reference implementation of TaskAPI using Express.js.
 
 ```bash
 npm install
+mkdir -p uploads   # for the uploaded files
 ```
 
 ## Run
@@ -53,4 +58,4 @@ Server runs on http://localhost:3000
 
 ## Migration to bunway
 
-See `../bunway-version/` for the bunway equivalent with minimal changes.
+See `../bunway-version/` for the same app on bunWay.

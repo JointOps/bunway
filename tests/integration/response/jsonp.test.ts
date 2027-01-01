@@ -22,7 +22,7 @@ describe("Integration: res.jsonp()", () => {
     const response = await app.handle(
       new Request("http://localhost/api")
     );
-    expect(response.headers.get("Content-Type")).toBe("application/json");
+    expect(response.headers.get("Content-Type")).toBe("application/json; charset=utf-8");
     const body = await response.json();
     expect(body).toEqual({ name: "bunway" });
   });

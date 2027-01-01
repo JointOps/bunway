@@ -1,7 +1,11 @@
-but # bunWay Performance Report - 5/27/2026, 8:16:57 AM
+> Historical results. See the [2.0.0 candidate comparison](../README.md#performance) for the current routing, JSON and middleware workloads.
+
+# bunWay Performance Report - 5/27/2026, 8:16:57 AM
+
+> Measured with bunWay 1.1.0, before the changes planned for 2.0.0. "Errors" are requests still open when the time ran out.
 
 ## Executive Summary
-bunWay achieves **66,515 req/s** on JSON - **92.0% of Hono** and **1.6x Express**.
+bunWay achieves **66,515 req/s** on JSON - **92.0% of Hono** and **1.6x Express on Node.js**.
 
 ## TechEmpower-Style Results (Bun runtime, c=100, 30s x 3 runs)
 
@@ -30,9 +34,9 @@ bunWay achieves **66,515 req/s** on JSON - **92.0% of Hono** and **1.6x Express*
 
 | Framework | p50 | p75 | p99 | p999 |
 |-----------|-----|-----|-----|------|
-| Elysia | 1.21ms | 1.24ms | 2.37ms | 0.00ms |
-| Hono | 1.35ms | 1.38ms | 2.61ms | 0.00ms |
-| bunWay | 1.45ms | 1.50ms | 2.80ms | 0.00ms |
+| Elysia | 1.21ms | 1.24ms | 2.37ms | not measured |
+| Hono | 1.35ms | 1.38ms | 2.61ms | not measured |
+| bunWay | 1.45ms | 1.50ms | 2.80ms | not measured |
 
 ## Concurrency Saturation - bunWay /json
 

@@ -63,4 +63,13 @@ describe("MIME Utils (Unit)", () => {
       expect(getBaseMimeType("file.unknown")).toBe("application/octet-stream");
     });
   });
+
+  it("knows the types of common documents, media and text files", () => {
+    expect(getMimeType("x.text")).toBe("text/plain; charset=utf-8");
+    expect(getMimeType("x.csv")).toBe("text/csv; charset=utf-8");
+    expect(getMimeType("x.yml")).toBe("text/yaml; charset=utf-8");
+    expect(getMimeType("x.docx")).toBe("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    expect(getMimeType("x.mov")).toBe("video/quicktime");
+    expect(getMimeType("x.webmanifest")).toContain("application/manifest+json");
+  });
 });

@@ -5,10 +5,10 @@ description: Handle multipart file uploads with bunWay's multer-compatible uploa
 
 # File Upload Middleware
 
-Handle multipart file uploads with a multer-compatible API. Memory and disk storage engines included out of the box.
+`upload` reads multipart forms with files, into memory or onto disk.
 
 ::: tip Coming from Express?
-This works just like `multer`. Same `.single()`, `.array()`, `.fields()` API. Same file object shape. Drop-in replacement.
+The methods, the `limits` and the file objects are those of `multer`. Two differences: errors are [answered directly](#error-handling) instead of going to your error middleware, and there are [default limits](#limits). Storage engines written for `multer` work in `storage`. The `multer` package itself runs on bunWay too.
 :::
 
 ## Quick Start
@@ -19,6 +19,7 @@ import bunway, { upload } from 'bunway';
 const app = bunway();
 
 app.post('/avatar', upload.single('avatar'), (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'No file sent' });
   res.json({
     filename: req.file.originalname,
     size: req.file.size
@@ -47,7 +48,7 @@ curl -X POST http://localhost:3000/avatar \
 
 ### Single File
 
-Accept one file from a named field. The file is available on `req.file`.
+Accept one file from a named field. The file is on `req.file`, which is `null` if none was sent. Text fields are on `req.body`.
 
 ```ts
 app.post('/avatar', upload.single('avatar'), (req, res) => {
@@ -62,14 +63,14 @@ app.post('/avatar', upload.single('avatar'), (req, res) => {
 
 ### Multiple Files (Same Field)
 
-Accept multiple files from a single field. Set an optional max count. Files are available on `req.files` as an array.
+Accept up to `maxCount` files (default 10) from a single field. Files are available on `req.files` as an array. In TypeScript its type covers both the array and the object of `fields()`, so name the one you use: `import type { UploadedFile } from "bunway"`.
 
 ```ts
 app.post('/photos', upload.array('photos', 5), (req, res) => {
-  // req.files → UploadedFile[]
+  const files = req.files as UploadedFile[];
   res.json({
-    count: req.files.length,
-    files: req.files.map(f => f.originalname)
+    count: files.length,
+    files: files.map(f => f.originalname)
   });
 });
 ```
@@ -83,12 +84,13 @@ app.post('/profile', upload.fields([
   { name: 'avatar', maxCount: 1 },
   { name: 'gallery', maxCount: 8 }
 ]), (req, res) => {
-  // req.files → { avatar: UploadedFile[], gallery: UploadedFile[] }
-  const avatar = req.files.avatar[0];
-  const gallery = req.files.gallery;
+  const files = req.files as Record<string, UploadedFile[]>;
+  // A field without a file is missing from the object
+  const avatar = files.avatar?.[0];
+  const gallery = files.gallery ?? [];
 
   res.json({
-    avatar: avatar.originalname,
+    avatar: avatar?.originalname,
     galleryCount: gallery.length
   });
 });
@@ -96,7 +98,7 @@ app.post('/profile', upload.fields([
 
 ### Text Only (No Files)
 
-Accept only text fields. Rejects any file uploads with a `400` error.
+Accept only text fields. A file gives `400`.
 
 ```ts
 app.post('/text-form', upload.none(), (req, res) => {
@@ -111,8 +113,7 @@ Accept files from any field name. Files are available on `req.files` as an array
 
 ```ts
 app.post('/upload', upload.any(), (req, res) => {
-  // req.files → UploadedFile[]
-  res.json({ count: req.files.length });
+  res.json({ count: (req.files as UploadedFile[]).length });
 });
 ```
 
@@ -122,7 +123,7 @@ app.post('/upload', upload.any(), (req, res) => {
 
 ## Configured Instance
 
-The default `upload` export uses memory storage with no limits. Create a configured instance for more control:
+By default files stay in memory, with at most 10 MB per file, 10 files (or your `maxCount`) and 100 fields; more gives `413`. Create a configured instance for more control:
 
 ```ts
 import { upload, diskStorage } from 'bunway';
@@ -131,7 +132,7 @@ const configured = upload({
   storage: diskStorage({
     destination: './uploads',
     filename: (req, file, cb) => {
-      cb(null, `${Date.now()}-${file.originalname}`);
+      cb(null, `${crypto.randomUUID()}-${file.originalname}`);
     }
   }),
   limits: { fileSize: 5 * 1024 * 1024 },
@@ -170,7 +171,7 @@ Memory storage holds entire files in memory. For large files or high traffic, us
 
 ### Disk Storage
 
-Files are written to disk using `Bun.file().writer()`. Use this for large files or persistent storage.
+Files are written to disk while they arrive. Use this for large files.
 
 ```ts
 import { upload, diskStorage } from 'bunway';
@@ -179,7 +180,7 @@ const configured = upload({
   storage: diskStorage({
     destination: './uploads',
     filename: (req, file, cb) => {
-      const uniqueName = `${Date.now()}-${file.originalname}`;
+      const uniqueName = `${crypto.randomUUID()}-${file.originalname}`;
       cb(null, uniqueName);
     }
   })
@@ -197,8 +198,8 @@ app.post('/upload', configured.single('document'), (req, res) => {
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `destination` | `string \| (req, file, cb) => void` | — | Directory to store uploaded files |
-| `filename` | `(req, file, cb) => void` | `crypto.randomUUID()` | Custom filename generator |
+| `destination` | `string \| (req, file, cb) => void` | `./uploads` | Directory for the files. Created if missing |
+| `filename` | `(req, file, cb) => void` | a random UUID, without extension | File name on disk. An existing file is overwritten |
 
 Dynamic destination based on request data:
 
@@ -220,6 +221,8 @@ const configured = upload({
 
 ## File Object
 
+`originalname` has no directories in it, so it is safe to use in a file name, unless you set `preservePath: true`. The name and `mimetype` come from the client and say nothing certain about the content. Do not serve uploads from your own site without checking them.
+
 Each uploaded file has the following shape:
 
 ```ts
@@ -238,13 +241,13 @@ interface UploadedFile {
 
 ## Limits
 
-Restrict uploads by size and count:
+More than allowed gives `413`:
 
 ```ts
 const configured = upload({
   limits: {
     fileSize: 5 * 1024 * 1024,   // 5 MB max file size
-    files: 10,                    // Max 10 file fields
+    files: 10,                    // Max 10 files
     fields: 20,                   // Max 20 non-file fields
     fieldSize: 1024,              // Max field value size (bytes)
     fieldNameSize: 100,           // Max field name length (bytes)
@@ -255,18 +258,20 @@ const configured = upload({
 
 ### Limits Reference
 
-| Option | Type | Description |
+| Option | Default | Description |
 |--------|------|-------------|
-| `fileSize` | `number` | Max file size in bytes |
-| `files` | `number` | Max number of file fields |
-| `fields` | `number` | Max number of non-file fields |
-| `fieldSize` | `number` | Max field value size in bytes |
-| `fieldNameSize` | `number` | Max field name size in bytes |
-| `parts` | `number` | Max total parts (files + fields) |
+| `fileSize` | 10 MB | Bytes per file |
+| `files` | 10, or your `maxCount` | Number of files |
+| `fields` | 100 | Number of text fields |
+| `fieldSize` | 1 MB | Bytes per text field |
+| `fieldNameSize` | 100 | Bytes per field name |
+| `parts` | no limit | Files and text fields together |
+
+Bun also limits the whole request, by default to 128 MB. For larger uploads raise [`maxRequestBodySize`](/guide/server-lifecycle) too.
 
 ## File Filter
 
-Accept or reject files before they are stored:
+Accept or reject files before they are stored. `cb(null, false)` skips the file without an error, `cb(new Error('…'))` answers `400` with that message:
 
 ```ts
 const imageOnly = upload({
@@ -299,7 +304,7 @@ const docsOnly = upload({
 
 ## Error Handling
 
-Upload errors are returned as HTTP responses with appropriate status codes:
+`upload` answers errors itself with JSON such as `{ "error": "File too large" }`. They do not reach your error middleware. Files already written to disk for this request are removed.
 
 | Condition | Status | Message |
 |-----------|--------|---------|
@@ -311,24 +316,6 @@ Upload errors are returned as HTTP responses with appropriate status codes:
 | File sent to `none()` | 400 | File upload not allowed |
 | `fileFilter` rejection | 400 | Custom error message |
 
-Handle errors in your own error middleware:
-
-```ts
-app.post('/upload', configured.single('file'), (req, res) => {
-  res.json({ file: req.file.originalname });
-});
-
-app.use((err, req, res, next) => {
-  if (err.message === 'File too large') {
-    return res.status(413).json({ error: 'File exceeds 5 MB limit' });
-  }
-  if (err.message.startsWith('Unexpected field')) {
-    return res.status(400).json({ error: 'Use the "file" field name' });
-  }
-  next(err);
-});
-```
-
 ## Examples
 
 ### Profile Picture Upload
@@ -338,18 +325,18 @@ import bunway, { upload, diskStorage } from 'bunway';
 
 const app = bunway();
 
+const extensions = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
+
 const avatarUpload = upload({
   storage: diskStorage({
     destination: './uploads/avatars',
     filename: (req, file, cb) => {
-      const ext = file.originalname.split('.').pop();
-      cb(null, `${req.params.userId}.${ext}`);
+      cb(null, crypto.randomUUID() + extensions[file.mimetype]);
     }
   }),
   limits: { fileSize: 2 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
-    const allowed = ['image/jpeg', 'image/png', 'image/webp'];
-    if (allowed.includes(file.mimetype)) cb(null, true);
+    if (Object.hasOwn(extensions, file.mimetype)) cb(null, true);
     else cb(new Error('Only JPEG, PNG, and WebP images are allowed'), false);
   }
 });
@@ -367,10 +354,7 @@ app.post('/users/:userId/avatar', avatarUpload.single('avatar'), (req, res) => {
 ```ts
 const galleryUpload = upload({
   storage: diskStorage({
-    destination: './uploads/gallery',
-    filename: (req, file, cb) => {
-      cb(null, `${Date.now()}-${file.originalname}`);
-    }
+    destination: './uploads/gallery'
   }),
   limits: {
     fileSize: 10 * 1024 * 1024,
@@ -383,9 +367,10 @@ const galleryUpload = upload({
 });
 
 app.post('/gallery', galleryUpload.array('images', 20), (req, res) => {
+  const files = req.files as UploadedFile[];
   res.json({
-    uploaded: req.files.length,
-    files: req.files.map(f => ({
+    uploaded: files.length,
+    files: files.map(f => ({
       name: f.originalname,
       size: f.size,
       path: f.path
@@ -407,9 +392,10 @@ app.post('/submit', formUpload.fields([
   { name: 'coverLetter', maxCount: 1 },
   { name: 'portfolio', maxCount: 5 }
 ]), (req, res) => {
-  const resume = req.files.resume?.[0];
-  const coverLetter = req.files.coverLetter?.[0];
-  const portfolio = req.files.portfolio || [];
+  const files = req.files as Record<string, UploadedFile[]>;
+  const resume = files.resume?.[0];
+  const coverLetter = files.coverLetter?.[0];
+  const portfolio = files.portfolio ?? [];
 
   res.json({
     applicant: req.body.name,
@@ -423,7 +409,7 @@ app.post('/submit', formUpload.fields([
 
 ## Migration from multer
 
-The API is a drop-in replacement:
+`dest`, `storage`, `fileFilter`, `limits` and `preservePath` are the same:
 
 ```js
 // Express + multer
@@ -432,11 +418,7 @@ const upload = multer({ dest: './uploads' });
 app.post('/upload', upload.single('file'), handler);
 
 // bunWay
-import { upload, diskStorage } from 'bunway';
-const configured = upload({
-  storage: diskStorage({ destination: './uploads' })
-});
+import { upload } from 'bunway';
+const configured = upload({ dest: './uploads' });
 app.post('/upload', configured.single('file'), handler);
 ```
-
-Same patterns. Same file object shape. Just faster.

@@ -4,6 +4,8 @@
   "skipErrorChecking": true,
   "tsconfig": "tsconfig.json",
   "exclude": ["tests/**/*", "examples/**/*", "dist/**/*"],
+  "includeVersion": true,
+  "includeHierarchySummary": false,
   "readme": "none",
   "plugin": []
 }

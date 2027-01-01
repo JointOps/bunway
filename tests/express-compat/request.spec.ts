@@ -401,15 +401,18 @@ describe("Express Compatibility: Request Object", () => {
 
   test("req.fresh is true when ETag matches like Express", async () => {
     const app = bunway();
+    let seen: boolean | undefined;
     app.get("/test", (req, res) => {
       res.set("ETag", '"v1"');
-      res.json({ fresh: req.fresh });
+      seen = req.fresh;
+      res.json({});
     });
 
     const response = await app.handle(buildRequest("/test", {
       headers: { "If-None-Match": '"v1"' },
     }));
-    expect(await response.json()).toEqual({ fresh: true });
+    expect(seen).toBe(true);
+    expect(response.status).toBe(304);
   });
 
   test("req.fresh is false when ETag does not match like Express", async () => {
@@ -427,16 +430,19 @@ describe("Express Compatibility: Request Object", () => {
 
   test("req.fresh is true via Last-Modified/If-Modified-Since when not modified like Express", async () => {
     const app = bunway();
+    let seen: boolean | undefined;
     const modDate = "Mon, 01 Jan 2024 00:00:00 GMT";
     app.get("/test", (req, res) => {
       res.set("Last-Modified", modDate);
-      res.json({ fresh: req.fresh });
+      seen = req.fresh;
+      res.json({});
     });
 
     const response = await app.handle(buildRequest("/test", {
       headers: { "If-Modified-Since": modDate },
     }));
-    expect(await response.json()).toEqual({ fresh: true });
+    expect(seen).toBe(true);
+    expect(response.status).toBe(304);
   });
 
   test("req.fresh is false via If-Modified-Since when resource was modified after like Express", async () => {
@@ -469,15 +475,18 @@ describe("Express Compatibility: Request Object", () => {
 
   test("req.stale is false when resource is not modified like Express", async () => {
     const app = bunway();
+    let seen: boolean | undefined;
     app.get("/test", (req, res) => {
       res.set("ETag", '"v1"');
-      res.json({ stale: req.stale });
+      seen = req.stale;
+      res.json({});
     });
 
     const response = await app.handle(buildRequest("/test", {
       headers: { "If-None-Match": '"v1"' },
     }));
-    expect(await response.json()).toEqual({ stale: false });
+    expect(seen).toBe(false);
+    expect(response.status).toBe(304);
   });
 
   test("req.fresh returns true on ETag match like Express", async () => {

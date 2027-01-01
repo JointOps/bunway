@@ -5,11 +5,7 @@ description: Attach a unique identifier to every request for tracing and correla
 
 # Request ID Middleware
 
-`requestId()` assigns a unique ID to each request, makes it available as `req.id`, and echoes it in the response header. If the incoming request already carries the header, that value is reused instead of generating a new one.
-
-::: tip Coming from Express?
-Works like `express-request-id`. Same passthrough behaviour for upstream-supplied IDs.
-:::
+`requestId()` gives each request an ID as `req.id` and in the response header. If the request already has the header, that value is used.
 
 ## Basic usage
 
@@ -19,11 +15,11 @@ import { requestId } from "bunway";
 app.use(requestId());
 
 app.get("/info", (req, res) => {
-  res.json({ requestId: (req as any).id });
+  res.json({ requestId: req.id });
 });
 ```
 
-Every response gets `X-Request-Id: <uuid>`.
+Every response gets `X-Request-Id: <uuid>`. To log it, define a token for the [`logger()`](./logger): `logger.token("id", (req) => req.id)`.
 
 ## Reusing an upstream ID
 
@@ -35,7 +31,7 @@ If the caller sends `X-Request-Id`, that value is reused:
 // Response: X-Request-Id: my-trace-id
 ```
 
-Useful for distributed tracing — the ID propagates end-to-end without any extra code.
+Clients can send any value, so do not rely on it being unique or harmless. If your server is reachable directly, let the proxy set or remove the header. To pass the ID on, add it to your own outgoing requests.
 
 ## Custom header name
 
@@ -46,7 +42,7 @@ app.use(requestId({ header: "X-Trace-Id" }));
 ## Custom generator
 
 ```ts
-app.use(requestId({ generator: () => `req-${Date.now()}` }));
+app.use(requestId({ generator: () => Bun.randomUUIDv7() }));
 ```
 
 ## Suppress response header

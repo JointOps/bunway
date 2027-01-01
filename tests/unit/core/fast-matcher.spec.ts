@@ -13,6 +13,47 @@ describe("FastMatcher (Unit)", () => {
     matcher = new FastMatcher();
   });
 
+  describe("Routes indexed by prefix", () => {
+    beforeEach(() => {
+      for (let i = 0; i < 32; i++) matcher.add("GET", `/resource${i}/:id`, [noop]);
+    });
+
+    it("preserves registration order across patterns, duplicate prefixes and literals", () => {
+      matcher.add("ALL", "/:group/:id", [noop]);
+      matcher.add("GET", "/items/:name", [handler1]);
+      matcher.add("GET", "/items/sale", [noop]);
+      matcher.add("GET", "/ITEMS/:code", [handler2]);
+      const first = matcher.match("GET", "/items/sale")!;
+      expect(first.path).toBe("/:group/:id");
+      const second = matcher.match("GET", "/items/sale", first.order)!;
+      expect(second.params).toEqual({ name: "sale" });
+      const third = matcher.match("GET", "/items/sale", second.order)!;
+      expect(third.path).toBe("/items/sale");
+      expect(matcher.match("GET", "/items/sale", third.order)?.params).toEqual({ code: "sale" });
+    });
+
+    it("verifies the original path and rebuilds after changes in routing settings", () => {
+      matcher.add("GET", "/api/v1/items/:id", [noop]);
+      matcher.add("GET", "/api/v1/*rest", [handler1]);
+      expect(matcher.match("HEAD", "/API/V1/ITEMS/Ab%2FC/")?.params).toEqual({ id: "Ab%2FC" });
+      expect(matcher.match("GET", "/api/v1/items//")?.path).toBe("/api/v1/*rest");
+      matcher.setStrict(true);
+      expect(matcher.match("GET", "/api/v1/items/A/")?.path).toBe("/api/v1/*rest");
+      matcher.setCaseSensitive(true);
+      expect(matcher.match("GET", "/API/v1/items/A")).toBeNull();
+      expect(matcher.match("GET", "/api/v1/items/A")?.params).toEqual({ id: "A" });
+    });
+
+    it("respects earlier user regexes and later fallbacks", () => {
+      matcher.addRegexRoute("GET", /^\/users\/(\d+)$/, ["number"], [handler1]);
+      matcher.add("GET", "/users/:id", [handler2]);
+      matcher.add("GET", "/*rest", [noop]);
+      expect(matcher.match("GET", "/users/42")?.params).toEqual({ number: "42" });
+      expect(matcher.match("GET", "/users/Mia")?.params).toEqual({ id: "Mia" });
+      expect(matcher.match("GET", "/other/Mia")?.params).toEqual({ rest: ["other", "Mia"] });
+    });
+  });
+
   describe("Static route matching", () => {
     it("matches exact static path", () => {
       matcher.add("GET", "/users", [noop]);
@@ -38,12 +79,14 @@ describe("FastMatcher (Unit)", () => {
       expect(matcher.match("GET", "/")).not.toBeNull();
     });
 
-    it("accumulates handlers on same static path", () => {
+    it("returns routes on the same path one after the other", () => {
       matcher.add("GET", "/users", [handler1]);
       matcher.add("GET", "/users", [handler2]);
       const result = matcher.match("GET", "/users");
-      expect(result).not.toBeNull();
-      expect(result!.handlers.length).toBe(2);
+      expect(result!.handlers).toEqual([handler1]);
+      const second = matcher.match("GET", "/users", result!.order);
+      expect(second!.handlers).toEqual([handler2]);
+      expect(matcher.match("GET", "/users", second!.order)).toBeNull();
     });
 
     it("separates handlers by method", () => {
@@ -108,7 +151,7 @@ describe("FastMatcher (Unit)", () => {
       matcher.add("GET", "/files/*path", [noop]);
       const result = matcher.match("GET", "/files/a/b/c");
       expect(result).not.toBeNull();
-      expect(result!.params.path).toBe("a/b/c");
+      expect(result!.params.path).toEqual(["a", "b", "c"]);
     });
 
     it("matches optional parameter when present", () => {
@@ -149,12 +192,12 @@ describe("FastMatcher (Unit)", () => {
       expect(matcher.match("DELETE", "/health")).not.toBeNull();
     });
 
-    it("specific method takes priority over ALL for static", () => {
+    it("ALL and specific methods match in registration order", () => {
       matcher.add("ALL", "/health", [handler1]);
       matcher.add("GET", "/health", [handler2]);
       const result = matcher.match("GET", "/health");
       expect(result).not.toBeNull();
-      expect(result!.handlers[0]).toBe(handler2);
+      expect(result!.handlers[0]).toBe(handler1);
     });
 
     it("ALL dynamic route matches any method", () => {
@@ -174,11 +217,11 @@ describe("FastMatcher (Unit)", () => {
       expect(result?.handlers).toEqual([handler]);
     });
 
-    it("explicit HEAD handler takes precedence over GET fallback", () => {
+    it("HEAD uses the first HEAD or GET route registered", () => {
       const getH = mock(() => {});
       const headH = mock(() => {});
-      matcher.add("GET", "/users", [getH]);
       matcher.add("HEAD", "/users", [headH]);
+      matcher.add("GET", "/users", [getH]);
       const result = matcher.match("HEAD", "/users");
       expect(result?.handlers[0]).toBe(headH);
     });

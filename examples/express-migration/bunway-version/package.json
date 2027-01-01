@@ -16,5 +16,10 @@
     "@types/bun": "latest",
     "@types/passport": "^1.0.17",
     "@types/passport-local": "^1.0.38"
+  },
+  "overrides": {
+    "minimatch": "^11.0.8",
+    "uuid": "^11.1.1",
+    "vite": "^6.4.6"
   }
 }

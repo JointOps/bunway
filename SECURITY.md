@@ -4,10 +4,11 @@
 
 | Version | Supported |
 | ------- | --------- |
-| 1.x     | ✅        |
+| 2.0.0   | In preparation |
+| 1.x     | Best effort |
 | 0.x     | ❌        |
 
-bunWay follows semantic versioning. All `1.x` releases receive security updates on a best-effort basis. Versions below `1.0.0` are no longer maintained.
+bunWay follows semantic versioning. The [2.0.0 security fixes](CHANGELOG.md) include breaking changes. No 1.x backport is guaranteed. Register auth before protected routes, static files and routers, then test anonymous requests against each entry point. Follow the [upgrade guide](docs/guide/upgrade.md) before deployment. Versions below `1.0.0` are no longer maintained.
 
 ## Reporting a vulnerability
 

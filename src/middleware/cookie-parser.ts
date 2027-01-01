@@ -1,4 +1,5 @@
 import type { Handler } from "../types";
+import { warnUnknownOptions } from "../utils/options";
 import { sign, unsign } from "../utils/crypto";
 
 export interface CookieParserOptions {
@@ -15,9 +16,15 @@ function jsonCookie(str: string): unknown | undefined {
   }
 }
 
-export function cookieParser(secretOrOptions?: string | string[] | CookieParserOptions): Handler {
+export function cookieParser(
+  secretOrOptions?: string | string[] | CookieParserOptions | null,
+  options: Omit<CookieParserOptions, "secret"> = {}
+): Handler {
+  if (secretOrOptions && typeof secretOrOptions === "object" && !Array.isArray(secretOrOptions)) {
+    warnUnknownOptions("cookieParser", secretOrOptions, { secret: 1, decode: 1 });
+  }
   let secrets: string[];
-  let decode: ((v: string) => string) | undefined;
+  let decode = options.decode;
 
   if (typeof secretOrOptions === "string") {
     secrets = [secretOrOptions];
@@ -26,7 +33,7 @@ export function cookieParser(secretOrOptions?: string | string[] | CookieParserO
   } else {
     const secret = secretOrOptions?.secret;
     secrets = secret ? (Array.isArray(secret) ? secret : [secret]) : [];
-    decode = secretOrOptions?.decode;
+    decode = secretOrOptions?.decode ?? decode;
   }
 
   return (req, _res, next) => {
@@ -97,4 +104,9 @@ export function cookieParser(secretOrOptions?: string | string[] | CookieParserO
   };
 }
 
-export { sign as signCookie, unsign as unsignCookie };
+export { sign as signCookie };
+
+/** The value of a signed cookie, or false when no secret matches its signature. */
+export function unsignCookie(signedValue: string, secret: string | string[]): string | false {
+  return unsign(signedValue, Array.isArray(secret) ? secret : [secret]);
+}

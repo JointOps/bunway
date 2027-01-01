@@ -1,7 +1,8 @@
 {
   "name": "bunway",
-  "version": "1.1.0",
-  "description": "The Express-compatible web framework for Bun. Same API, zero dependencies, 26 built-in middleware, 97%+ Express parity.",
+  "version": "2.0.0",
+  "engines": { "bun": ">=1.4.0" },
+  "description": "Express-style web framework for Bun. Zero dependencies, 31 built-in middleware, tested against Express 5.",
   "private": true,
   "type": "module",
   "module": "./src/index.ts",
@@ -65,7 +66,7 @@
     "bun-framework"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tests/types",
     "format": "prettier --write .",
     "test": "bun test",
     "test:unit": "bun test tests/unit",
@@ -74,7 +75,7 @@
     "test:compat": "bun test tests/express-compat/",
     "test:coverage": "bun test --coverage",
     "test:watch": "bun test --watch",
-    "compat:score": "bun scripts/express-compat-score.ts",
+    "compat:score": "bun run compat",
     "benchmark": "bun benchmark/fair-bench.ts",
     "benchmark:quick": "bun benchmark/fair-bench.ts --quick",
     "benchmark:baseline": "bun benchmark/fair-bench.ts --baseline",
@@ -88,24 +89,37 @@
     "sync:version": "bun scripts/sync-version.mjs",
     "prepare:dist": "rm -rf dist && bun run build && bun scripts/prepare-dist.mjs",
     "check:dist": "bun scripts/verify-dist.mjs",
-    "release": "bun run typecheck && bun run test && bun run docs:build && bun run prepare:dist && bun run check:dist && npm publish dist --access public"
+    "release": "bun run typecheck && bun run test && bun run docs:build && bun run prepare:dist && bun run check:dist && npm publish dist --access public",
+    "compat": "bun install --cwd tests/ecosystem --frozen-lockfile && bun tests/ecosystem/run.ts",
+    "compat:docs": "bun run compat && bun scripts/compat-docs.mjs"
   },
   "devDependencies": {
     "@types/bun": "latest",
     "@types/passport": "^1.0.17",
     "@types/passport-local": "^1.0.38",
+    "arktype": "^3.0.11",
     "autocannon": "^8.0.0",
-    "elysia": "^1.4.22",
-    "express": "^5.2.1",
-    "fastify": "^5.7.2",
-    "hono": "^4.11.7",
+    "elysia": "^1.4.34",
+    "express": "^5.3.0",
+    "fastify": "^5.12.10",
+    "hono": "^4.13.28",
     "passport": "^0.7.0",
     "passport-local": "^1.0.0",
-    "prettier": "^3.8.1",
-    "typedoc": "^0.28.17",
-    "vitepress": "^1.6.4"
+    "prettier": "^3.10.3",
+    "typedoc": "^0.28.20",
+    "valibot": "^1.6.0",
+    "vitepress": "^1.6.4",
+    "zod": "^4.6.7"
   },
   "peerDependencies": {
     "typescript": "^5.9.2"
+  },
+  "overrides": {
+    "minimatch": "^11.0.31",
+    "uuid": "^11.1.1",
+    "vite": "^6.4.6"
+  },
+  "patchedDependencies": {
+    "typedoc@0.28.20": "patches/typedoc@0.28.20.patch"
   }
 }

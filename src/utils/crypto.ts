@@ -85,13 +85,11 @@ export function generateETag(size: number, mtimeMs: number): string {
   return `W/"${sizeHex}-${mtime}"`;
 }
 
-/**
- * Generate a weak ETag from a response body string.
- */
-export function generateBodyETag(body: string): string {
+/** An ETag for a response body: weak unless `strong`. */
+export function generateBodyETag(body: string, strong = false): string {
   const len = Buffer.byteLength(body, "utf8");
   const hash = Bun.hash(body);
-  return `W/"${len.toString(16)}-${hash.toString(16)}"`;
+  return `${strong ? "" : "W/"}"${len.toString(16)}-${hash.toString(16)}"`;
 }
 
 /**

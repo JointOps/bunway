@@ -3,7 +3,7 @@ import { ref, onMounted } from 'vue'
 
 const show    = ref(false)
 const copied  = ref(false)
-const installCmd = 'bun add bunway'
+const installCmd = 'bun add bunway@2'
 
 onMounted(() => setTimeout(() => { show.value = true }, 80))
 
@@ -21,9 +21,9 @@ const copyInstall = async () => {
     <div class="hero-left">
 
       <!-- Version badge -->
-      <a href="https://github.com/JointOps/bunway/releases" target="_blank" class="badge">
+      <a href="/guide/upgrade" target="_blank" class="badge">
         <span class="pulse"></span>
-        v1.1.0 — 26 built-in middleware
+        v2.0.0 · Bun 1.4.0+
         <svg width="11" height="11" viewBox="0 0 24 24" fill="none"
              stroke="currentColor" stroke-width="2.5">
           <path d="M5 12h14M12 5l7 7-7 7"/>
@@ -38,8 +38,8 @@ const copyInstall = async () => {
 
       <!-- Subheadline -->
       <p class="sub">
-        Drop-in replacement. One import replaces 15+ npm packages.<br>
-        Same <code>(req, res, next)</code>. Zero rewrites.
+        31 middleware built in, in place of 15+ npm packages.<br>
+        Same <code>(req, res, next)</code>, tested against Express 5.
       </p>
 
       <!-- Stats -->
@@ -49,12 +49,12 @@ const copyInstall = async () => {
           <span class="stat-label">dependencies</span>
         </div>
         <div class="stat">
-          <span class="stat-value">23</span>
-          <span class="stat-label">built-in middleware</span>
+          <span class="stat-value">31</span>
+          <span class="stat-label">middleware</span>
         </div>
         <div class="stat">
-          <span class="stat-value">97%+</span>
-          <span class="stat-label">Express compat</span>
+          <span class="stat-value">56/56</span>
+          <span class="stat-label"><a href="/guide/compatibility">packages work</a></span>
         </div>
       </div>
 
@@ -111,7 +111,8 @@ const copyInstall = async () => {
         </div>
 
         <pre class="code-body"><code
-><span class="kw">import</span> { bunway, cors, helmet, json, session } <span class="kw">from</span> <span class="str">'bunway'</span>
+><span class="kw">import</span> { bunway, cors, helmet, json,
+         session, validate } <span class="kw">from</span> <span class="str">'bunway'</span>
 
 <span class="kw">const</span> app = <span class="fn">bunway</span>()
 
@@ -129,7 +130,7 @@ app.<span class="fn">post</span>(<span class="str">'/users'</span>, <span class=
 }), createUser)
 
 app.<span class="fn">listen</span>(<span class="num">3000</span>)
-<span class="comment">// That's it. No npm install. No config.</span></code></pre>
+<span class="comment">// Nothing else to install</span></code></pre>
       </div>
     </div>
   </section>
@@ -324,7 +325,7 @@ app.<span class="fn">listen</span>(<span class="num">3000</span>)
   color: var(--text-3);
   text-transform: uppercase;
   letter-spacing: 0.1em;
-  white-space: nowrap;
+  line-height: 1.4;
 }
 
 /* ─── Install command ─────────────────────────────────── */

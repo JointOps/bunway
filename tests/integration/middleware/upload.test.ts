@@ -809,4 +809,29 @@ describe("upload() middleware", () => {
       expect(data.encoding).toBe("7bit");
     });
   });
+
+  // multer before 2.3.0 blocks on these names (CVE-2026-82333)
+  describe("hostile field names", () => {
+    it.each([
+      ["items[4294967294]", "items[x]"],
+      ["items[100000000]", "items[x]"],
+      ["__proto__[polluted]", "constructor[prototype][polluted]"],
+    ])("keeps %s and %s as plain keys", async (first, second) => {
+      const app = bunway();
+      app.post("/upload", upload.any(), (req, res) => res.json(Object.keys(req.body)));
+      const { body, contentType } = buildMultipartBody([
+        { name: first, data: "a" },
+        { name: second, data: "b" },
+      ]);
+
+      const start = performance.now();
+      const response = await app.handle(
+        buildRequest("/upload", { method: "POST", headers: { "Content-Type": contentType }, body }),
+      );
+
+      expect(await response.json()).toEqual([first, second]);
+      expect(performance.now() - start).toBeLessThan(1000);
+      expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    });
+  });
 });

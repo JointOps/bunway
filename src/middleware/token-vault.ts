@@ -1,6 +1,7 @@
 import { BunRequest } from "../core/request";
 import type { BunResponse } from "../core/response";
 import type { CookieOptions } from "../types";
+import { warnUnknownOptions } from "../utils/options";
 import { HttpError } from "../core/errors";
 import { jwtSign, jwtDecode, decodeUnsafe, verifyHmac, type JwtPayload } from "./jwt";
 
@@ -45,6 +46,8 @@ export interface TokenVaultOptions {
   refreshExpiresIn: number;  // seconds (e.g. 604800 = 7 days)
   store?: VaultStore;        // defaults to new VaultMemoryStore()
   cookie?: CookieConfig;     // if absent, cookie mode is disabled
+  /** Revoke every token of the login when a used refresh token comes back. Default: true. */
+  revokeOnReuse?: boolean;
   onReuse?: (familyId: string, req?: BunRequest) => Promise<void> | void;
 }
 
@@ -165,12 +168,16 @@ async function verifyRefreshToken(token: string, secret: string): Promise<JwtPay
 }
 
 export function tokenVault(options: TokenVaultOptions): TokenVault {
+  warnUnknownOptions("tokenVault", options, { accessSecret: 1, refreshSecret: 1, accessExpiresIn: 1, refreshExpiresIn: 1, store: 1, cookie: 1, revokeOnReuse: 1, onReuse: 1 });
   // ── Guard rails ────────────────────────────────────────────────────────────
   if (!options.accessSecret || options.accessSecret.length < 32) {
     throw new Error("tokenVault: accessSecret must be at least 32 characters");
   }
   if (!options.refreshSecret || options.refreshSecret.length < 32) {
     throw new Error("tokenVault: refreshSecret must be at least 32 characters");
+  }
+  if (options.accessSecret === options.refreshSecret) {
+    throw new Error("tokenVault: refreshSecret must differ from accessSecret");
   }
   if (options.cookie !== undefined && !options.cookie.name) {
     throw new Error("tokenVault: cookie.name is required when cookie mode is enabled");
@@ -271,7 +278,9 @@ export function tokenVault(options: TokenVaultOptions): TokenVault {
     const entry = await store.consume(jti);
 
     if (entry === false) {
-      // Token was already consumed — reuse attack
+      // Either the owner or a thief is replaying a used token, and there is no telling
+      // which, so end the login for both
+      if (options.revokeOnReuse !== false) await store.revokeFamily(fid);
       try {
         await onReuse(fid, req);
       } catch {

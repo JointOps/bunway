@@ -5,7 +5,7 @@ description: Morgan-compatible request logging for bunWay with predefined and cu
 
 # Logger Middleware
 
-Request logging compatible with Morgan. Same format strings, same output—just faster.
+`logger()` writes one line per request, in the formats of Morgan.
 
 ## Quick Start
 
@@ -25,6 +25,8 @@ Output:
 ```
 GET / 200 1.234 ms - 17
 ```
+
+The line is written when the response is finished, for every request once: also for errors, 404s, files, streams and requests that the client cancelled. Mount `logger()` first, so that it sees them all. A second `logger()` in the same app is ignored.
 
 ## Predefined Formats
 
@@ -93,17 +95,31 @@ app.use(logger('[:date] ":method :url" :status'));
 | Token | Description |
 |-------|-------------|
 | `:method` | HTTP method (GET, POST, etc.) |
-| `:url` | Request URL |
-| `:path` | Request path |
-| `:status` | Response status code |
-| `:response-time` | Response time in milliseconds |
+| `:url` | Path with query string |
+| `:path` | Path without query string |
+| `:status` | Response status code, `-` if there was no answer |
+| `:response-time[digits]` | Milliseconds until the headers were sent. Default: 3 digits |
+| `:total-time[digits]` | Milliseconds until the whole answer was sent |
 | `:content-length` | Response content length |
-| `:date` | Date in CLF format |
+| `:date[format]` | `clf` (default), `iso` or `web` |
 | `:referrer` | Referrer header |
 | `:user-agent` | User-Agent header |
 | `:remote-addr` | Client IP address |
 | `:remote-user` | Basic auth username |
-| `:http-version` | HTTP version |
+| `:http-version` | Always `1.1` |
+| `:req[header]` / `:res[header]` | A request or response header |
+| `:pid` | Process ID |
+
+### Your own tokens and formats
+
+As with Morgan, `logger.token()` adds a token and `logger.format()` names a format:
+
+```ts
+logger.token("id", (req) => req.id);
+logger.format("with-id", ":id :method :url :status");
+
+app.use(logger("with-id"));
+```
 
 ## Custom Format Function
 
@@ -127,6 +143,7 @@ interface LoggerOptions {
   skip?: (req, res) => boolean;   // Skip logging for certain requests
   stream?: { write: (msg: string) => void };  // Custom output stream
   immediate?: boolean;            // Log on request instead of response
+  useAppLogger?: boolean;         // Write to the app's "logger" setting instead of stream
 }
 ```
 
@@ -147,20 +164,16 @@ app.use(logger('dev', {
 ### Log to File
 
 ```ts
-import { appendFile } from 'fs/promises';
+import { createWriteStream } from 'node:fs';
 
 app.use(logger('combined', {
-  stream: {
-    write: async (msg) => {
-      await appendFile('access.log', msg);
-    }
-  }
+  stream: createWriteStream('access.log', { flags: 'a' })
 }));
 ```
 
 ### Immediate Logging
 
-Log when request arrives (before response):
+Log when the request arrives. Status and length are then `-`:
 
 ```ts
 app.use(logger('dev', { immediate: true }));
@@ -183,10 +196,7 @@ if (process.env.NODE_ENV !== 'production') {
 ### Request ID Logging
 
 ```ts
-app.use((req, res, next) => {
-  req.id = crypto.randomUUID();
-  next();
-});
+app.use(requestId());
 
 app.use(logger((tokens, req, res, meta) => {
   return `[${req.id}] ${req.method} ${req.path} ${res.statusCode} ${meta.responseTime.toFixed(2)}ms`;
@@ -210,18 +220,16 @@ app.use(logger((tokens, req, res, meta) => {
 
 ## Migration from Morgan
 
-The API is identical:
+The predefined formats and the tokens above work without changes:
 
 ```js
 // Express + Morgan
 const morgan = require('morgan');
 app.use(morgan('dev'));
-app.use(morgan(':method :url :status'));
 
 // bunWay
 import { logger } from 'bunway';
 app.use(logger('dev'));
-app.use(logger(':method :url :status'));
 ```
 
-Same formats. Same tokens. Just faster.
+`morgan.token()` and `morgan.format()` become `logger.token()` and `logger.format()`. The `morgan` package itself runs on bunWay too.

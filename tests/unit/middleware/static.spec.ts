@@ -207,13 +207,13 @@ describe("serveStatic — Cache-Control", () => {
   });
 
   it("respects custom maxAge", async () => {
-    const mw = serveStatic(PUBLIC, { maxAge: 3600 });
+    const mw = serveStatic(PUBLIC, { maxAge: 3_600_000 });
     const { response } = await dispatch(mw, req("/hello.txt"), res());
     expect(response.get("Cache-Control")).toContain("max-age=3600");
   });
 
   it("immutable: true appends immutable directive", async () => {
-    const mw = serveStatic(PUBLIC, { maxAge: 31536000, immutable: true });
+    const mw = serveStatic(PUBLIC, { maxAge: 31_536_000_000, immutable: true });
     const { response } = await dispatch(mw, req("/hello.txt"), res());
     expect(response.get("Cache-Control")).toContain("immutable");
   });

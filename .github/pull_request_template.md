@@ -11,7 +11,7 @@ List the commands you ran (Bun-native where possible):
 - [ ] `bun run test`
 - [ ] `bun run typecheck`
 - [ ] `bun run docs:build`
-- [ ] `npm run check:dist`
+- [ ] `bun run compat`
 - [ ] Other (please list)
 
 ## Docs & checklists

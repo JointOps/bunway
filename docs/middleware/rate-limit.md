@@ -1,18 +1,21 @@
 ---
 title: Rate Limiting
-description: Protect your bunWay application from abuse with built-in rate limiting or hitlimit-bun for advanced use cases.
+description: Limit how many requests a client can make, in one process or shared between servers.
 ---
 
 # Rate Limiting
 
-bunWay provides two rate limiting options:
+`rateLimit()` answers `429` when a client sends too many requests in a time window. Clients are told apart by `req.ip`.
 
-1. **Built-in `rateLimit()`** - Simple, zero-config, Express-compatible
-2. **[hitlimit-bun](https://github.com/JointOps/hitlimit-bun)** - Advanced rate limiting with Redis support
+::: tip Coming from Express?
+Replaces `express-rate-limit`. The options have the same names, and its stores work in `store`. Differences: the default is 100 requests per minute, not 5; `X-RateLimit-Reset` is in seconds from now instead of a timestamp; and a failing store lets requests through unless you set `passOnStoreError: false`. The package itself runs on bunWay too.
+:::
 
-## Built-in Rate Limiter
+::: warning Behind a proxy
+Set [`trust proxy`](/guide/server-lifecycle) to the number of your proxies. Without it every visitor has the proxy's address and shares one limit. With `true`, clients can choose their address and avoid the limit.
+:::
 
-The simplest way to add rate limiting. Works exactly like `express-rate-limit`.
+## Usage
 
 ```ts
 import bunway, { rateLimit } from 'bunway';
@@ -21,7 +24,7 @@ const app = bunway();
 
 app.use(rateLimit({
   windowMs: 60 * 1000,  // 1 minute
-  max: 100              // 100 requests per minute
+  limit: 100              // 100 requests per minute
 }));
 
 app.get('/', (req, res) => res.json({ hello: 'world' }));
@@ -36,7 +39,7 @@ Rate limit info is included in response headers:
 ```
 X-RateLimit-Limit: 100
 X-RateLimit-Remaining: 95
-X-RateLimit-Reset: 60
+X-RateLimit-Reset: 60    (seconds until the window ends)
 Retry-After: 60  (only when rate limited)
 ```
 
@@ -45,14 +48,49 @@ Retry-After: 60  (only when rate limited)
 ```ts
 interface RateLimitOptions {
   windowMs?: number;    // Time window in ms (default: 60000)
-  max?: number;         // Max requests per window (default: 100)
-  message?: string | object;  // Error message when limited
-  statusCode?: number;  // Error status (default: 429)
-  headers?: boolean;    // Include rate limit headers (default: true)
-  keyGenerator?: (req) => string;  // Custom key function
-  skip?: (req) => boolean;         // Skip certain requests
-  onLimitReached?: (req) => void;  // Callback when limit hit
+  limit?: number | ((req, res) => number);  // Requests per window (default: 100). `max` is the same
+  store?: RateLimitStore; // Where hits are counted (default: this process)
+  passOnStoreError?: boolean; // Let requests through when the store fails (default: true)
+  message?: string | object | ((req, res) => string | object);  // Body when limited
+  statusCode?: number | ((req, res) => number);  // Error status (default: 429)
+  legacyHeaders?: boolean;    // Send X-RateLimit-* (default: true). `headers` is the same
+  standardHeaders?: boolean | 'draft-6' | 'draft-7' | 'draft-8'; // IETF headers (default: false)
+  identifier?: string | ((req, res) => string);  // Name of the limit in draft-8 headers
+  keyGenerator?: (req, res) => string;  // Custom key function
+  ipv6Subnet?: number | false;     // Count IPv6 clients by network (default: 56)
+  skip?: (req, res) => boolean;    // Skip certain requests
+  skipFailedRequests?: boolean;    // Count only successful requests
+  skipSuccessfulRequests?: boolean; // Count only failed requests
+  requestWasSuccessful?: (req, res) => boolean; // Default: status below 400
+  requestPropertyName?: string;    // Where handlers find the numbers (default: 'rateLimit')
+  handler?: (req, res, next, options) => void; // Answer refused requests yourself
+  onLimitReached?: (req) => void;  // Called for every refused request
 }
+```
+
+The functions may be async. Handlers read the numbers from `req.rateLimit`: `limit`, `used`, `remaining`, `resetTime` and `key`.
+
+::: tip IPv6
+One IPv6 client can use every address in its network. Clients are therefore counted by their `/56` network. Set `ipv6Subnet: false` to count single addresses.
+:::
+
+### Count failed logins only
+
+```ts
+app.use('/login', rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  skipSuccessfulRequests: true
+}));
+```
+
+### Different limits for different users
+
+```ts
+app.use(rateLimit({
+  limit: (req) => (req.session?.plan === 'pro' ? 1000 : 100),
+  keyGenerator: (req) => req.session?.userId || req.ip
+}));
 ```
 
 ### Custom Key Generator
@@ -62,14 +100,14 @@ Rate limit by different criteria:
 ```ts
 // By user ID instead of IP
 app.use(rateLimit({
-  max: 100,
+  limit: 100,
   keyGenerator: (req) => req.session?.userId || req.ip
 }));
 
 // By API key
 app.use(rateLimit({
-  max: 1000,
-  keyGenerator: (req) => req.get('x-api-key') || req.ip
+  limit: 1000,
+  keyGenerator: (req) => req.locals.apiKey || req.ip // set by your key check
 }));
 ```
 
@@ -77,7 +115,7 @@ app.use(rateLimit({
 
 ```ts
 app.use(rateLimit({
-  max: 100,
+  limit: 100,
   skip: (req) => {
     // Skip health checks
     if (req.path === '/health') return true;
@@ -90,36 +128,39 @@ app.use(rateLimit({
 
 ### Resetting and Inspecting the Limiter
 
-The handler returned by `rateLimit()` exposes two members for programmatic control:
+The handler returned by `rateLimit()` has three members:
 
 ```ts
-const limiter = rateLimit({ windowMs: 60000, max: 100 });
+const limiter = rateLimit({ windowMs: 60000, limit: 100 });
 
 app.use(limiter);
 
-// Number of IPs currently tracked
+// Number of clients in memory
 console.log(limiter.size);
 
-// Clear all tracked IPs and reset the interval timer
+// Forget all clients, for example between tests
 limiter.reset();
 ```
 
 | Member | Type | Description |
 |--------|------|-------------|
-| `size` | `number` | Number of IPs currently being tracked |
-| `reset()` | `() => void` | Clears all tracked IPs and resets the window interval |
+| `size` | `number` | Number of clients in memory |
+| `resetKey(key)` | `(key: string) => Promise<void>` | Forgets one client, for example after a correct password |
+| `reset()` | `() => void` | Forgets all clients and stops the cleanup timer. Limits still work, but old entries are no longer removed |
+
+`size` and `reset()` concern the built-in memory. With your own `store`, `resetKey()` needs its `reset(key)` or `resetKey(key)` method.
 
 ### Per-Route Limits
 
 ```ts
 const apiLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 100
+  limit: 100
 });
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,  // 15 minutes
-  max: 5,
+  limit: 5,
   message: { error: 'Too many login attempts' }
 });
 
@@ -129,138 +170,70 @@ app.use('/auth/login', authLimiter);
 
 ---
 
-## hitlimit-bun (Advanced)
+## Sharing Limits Between Servers
 
-For production applications needing distributed rate limiting, Redis support, or advanced features, use [hitlimit-bun](https://github.com/JointOps/hitlimit-bun).
+Stores made for `express-rate-limit`, such as `rate-limit-redis`, can be passed as `store`. Or give it an object with an `increment()` method. If it fails, the request is let through and the error is logged; `passOnStoreError: false` refuses it with `500` instead.
 
-### Installation
+`skipFailedRequests` and `skipSuccessfulRequests` also need a `decrement(key)` method.
+
+```ts
+import { rateLimit, type RateLimitStore } from "bunway";
+import { redis } from "bun";
+
+const store: RateLimitStore = {
+  async increment(key, windowMs) {
+    await redis.set(key, "0", "PX", windowMs, "NX"); // starts a window if there is none
+    const count = await redis.incr(key);
+    return { count, resetAt: Date.now() + (await redis.pttl(key)) };
+  },
+};
+
+app.use(rateLimit({ store, limit: 100 }));
+```
+
+## More Algorithms and Stores
+
+The built-in limiter counts in fixed windows. For sliding windows, token buckets or ready-made stores (Redis, Valkey, Postgres, SQLite and others), use [`@joint-ops/hitlimit`](https://github.com/JointOps/hitlimit-monorepo), a separate package from the makers of bunWay. Its Express middleware runs on bunWay:
 
 ```bash
-bun add hitlimit-bun
+bun add @joint-ops/hitlimit
 ```
-
-### Basic Usage
 
 ```ts
-import bunway from 'bunway';
-import { rateLimit } from 'hitlimit-bun';
+import { hitlimit } from '@joint-ops/hitlimit';
 
-const app = bunway();
-
-app.use(rateLimit({
-  windowMs: 60 * 1000,
-  max: 100
-}));
-
-app.listen(3000);
+app.use(hitlimit({ limit: 100, window: '1m', algorithm: 'sliding-window' }));
 ```
-
-### Redis Store (Distributed)
-
-For multi-server deployments where rate limits need to be shared:
 
 ```ts
-import { rateLimit, RedisStore } from 'hitlimit-bun';
+import { redisStore } from '@joint-ops/hitlimit/stores/redis'; // also needs: bun add ioredis
 
-const limiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 100,
-  store: new RedisStore({
-    url: process.env.REDIS_URL
-  })
-});
-
-app.use(limiter);
+app.use(hitlimit({ limit: 100, window: '1m', store: redisStore({ url: process.env.REDIS_URL }) }));
 ```
-
-### Sliding Window Algorithm
-
-More accurate rate limiting that prevents burst traffic at window boundaries:
-
-```ts
-import { rateLimit } from 'hitlimit-bun';
-
-app.use(rateLimit({
-  windowMs: 60 * 1000,
-  max: 100,
-  algorithm: 'sliding-window'  // vs 'fixed-window' (default)
-}));
-```
-
-### Multiple Rate Limits
-
-Apply different limits for different scenarios:
-
-```ts
-import { rateLimit } from 'hitlimit-bun';
-
-// Global limit
-app.use(rateLimit({ windowMs: 60000, max: 1000 }));
-
-// Strict limit for auth endpoints
-app.use('/auth', rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 5,
-  message: { error: 'Too many attempts. Try again in 15 minutes.' }
-}));
-
-// Higher limit for authenticated users
-app.use('/api', (req, res, next) => {
-  const limit = req.session?.userId
-    ? rateLimit({ max: 500 })
-    : rateLimit({ max: 100 });
-  limit(req, res, next);
-});
-```
-
-### Features Comparison
-
-| Feature | Built-in `rateLimit()` | hitlimit-bun |
-|---------|:----------------------:|:------------:|
-| Basic rate limiting | Yes | Yes |
-| Custom key generator | Yes | Yes |
-| Skip function | Yes | Yes |
-| Memory store | Yes | Yes |
-| Redis store | No | Yes |
-| Sliding window | No | Yes |
-| Token bucket | No | Yes |
-| Cluster support | No | Yes |
-
-### When to Use Which?
-
-**Use built-in `rateLimit()`** when:
-- Single server deployment
-- Simple rate limiting needs
-- Getting started quickly
-
-**Use hitlimit-bun** when:
-- Multiple servers/instances
-- Need Redis for distributed state
-- Need sliding window algorithm
-- High-traffic production apps
 
 ---
 
-## Rate Limiting Best Practices
+## Tips
 
 ### 1. Layer Your Limits
 
 ```ts
-// Global: prevent total abuse
-app.use(rateLimit({ windowMs: 60000, max: 1000 }));
+// Everything
+app.use(rateLimit({ windowMs: 60000, limit: 1000 }));
 
-// API: normal usage
-app.use('/api', rateLimit({ windowMs: 60000, max: 100 }));
+// API
+app.use('/api', rateLimit({ windowMs: 60000, limit: 100 }));
 
-// Auth: prevent brute force
-app.use('/auth', rateLimit({ windowMs: 900000, max: 5 }));
+// Login attempts
+app.use('/auth', rateLimit({ windowMs: 900000, limit: 5 }));
 ```
 
 ### 2. Use Appropriate Keys
 
 ```ts
-// For APIs: use API key
-keyGenerator: (req) => req.get('x-api-key') || req.ip
+// For APIs: the key, once you have checked that it is valid.
+// An unchecked header lets a client pick a new key for each request.
+keyGenerator: (req) => req.locals.apiKey || req.ip
 
 // For authenticated users: use user ID
 keyGenerator: (req) => req.session?.userId || req.ip
@@ -273,7 +246,7 @@ keyGenerator: (req) => req.ip
 
 ```ts
 app.use(rateLimit({
-  max: 100,
+  limit: 100,
   message: {
     error: 'Rate limit exceeded',
     retryAfter: 60,
@@ -289,7 +262,3 @@ app.use(rateLimit({
   skip: (req) => req.path === '/health' || req.path === '/ready'
 }));
 ```
-
----
-
-For more details, see the [hitlimit-bun documentation](https://github.com/JointOps/hitlimit-bun).

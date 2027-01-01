@@ -1,4 +1,8 @@
 import { BunWayApp, bunway as createBunway, type BunWayOptions } from "./core/app";
+import { Router } from "./core/router";
+import { Route } from "./core/route";
+import { BunRequest } from "./core/request";
+import { BunResponse } from "./core/response";
 import { json, urlencoded, text, raw } from "./middleware/body-parser";
 import { cors } from "./middleware/cors";
 import { serveStatic } from "./middleware/static";
@@ -21,9 +25,20 @@ import { favicon } from "./middleware/favicon";
 import { jwt, jwtSign, jwtDecode } from "./middleware/jwt";
 import { passport, passportInitialize, passportSession, passportAuthenticate } from "./middleware/passport";
 import { tokenVault, VaultMemoryStore } from "./middleware/token-vault";
+import { detectLanguage } from "./middleware/detect-language";
+import { ipFilter } from "./middleware/ip-filter";
+import { originCheck } from "./middleware/origin-check";
+import { serverTiming } from "./middleware/server-timing";
+import { trailingSlash } from "./middleware/trailing-slash";
 
 interface BunwayFactory {
   (options?: BunWayOptions): BunWayApp;
+  Router: typeof Router;
+  Route: typeof Route;
+  /** Members added to these exist in every app, request and response. */
+  application: BunWayApp & Record<string, any>;
+  request: BunRequest & Record<string, any>;
+  response: BunResponse & Record<string, any>;
   json: typeof json;
   urlencoded: typeof urlencoded;
   text: typeof text;
@@ -52,10 +67,20 @@ interface BunwayFactory {
   passportSession: typeof passportSession;
   passportAuthenticate: typeof passportAuthenticate;
   tokenVault: typeof tokenVault;
+  detectLanguage: typeof detectLanguage;
+  ipFilter: typeof ipFilter;
+  originCheck: typeof originCheck;
+  serverTiming: typeof serverTiming;
+  trailingSlash: typeof trailingSlash;
 }
 
 const bunway = ((options?: BunWayOptions) => createBunway(options)) as BunwayFactory;
 
+bunway.Router = Router;
+bunway.Route = Route;
+bunway.application = BunWayApp.prototype;
+bunway.request = BunRequest.prototype;
+bunway.response = BunResponse.prototype;
 bunway.json = json;
 bunway.urlencoded = urlencoded;
 bunway.text = text;
@@ -84,6 +109,11 @@ bunway.passportInitialize = passportInitialize;
 bunway.passportSession = passportSession;
 bunway.passportAuthenticate = passportAuthenticate;
 bunway.tokenVault = tokenVault;
+bunway.detectLanguage = detectLanguage;
+bunway.ipFilter = ipFilter;
+bunway.originCheck = originCheck;
+bunway.serverTiming = serverTiming;
+bunway.trailingSlash = trailingSlash;
 
 export default bunway;
 export { bunway };
@@ -102,7 +132,7 @@ export { serveStatic } from "./middleware/static";
 export { cookieParser, signCookie, unsignCookie } from "./middleware/cookie-parser";
 export { compression } from "./middleware/compression";
 export { helmet } from "./middleware/helmet";
-export { rateLimit } from "./middleware/rate-limit";
+export { rateLimit, type RateLimitStore } from "./middleware/rate-limit";
 export { csrf } from "./middleware/csrf";
 export { session, MemoryStore, FileStore, fromExpressStore } from "./middleware/session";
 export { logger } from "./middleware/logger";
@@ -118,25 +148,32 @@ export { favicon } from "./middleware/favicon";
 export { jwt, jwtSign, jwtDecode } from "./middleware/jwt";
 export { passport, passportInitialize, passportSession, passportAuthenticate } from "./middleware/passport";
 export { tokenVault, VaultMemoryStore } from "./middleware/token-vault";
+export { detectLanguage, type DetectLanguageOptions } from "./middleware/detect-language";
+export { ipFilter, type IpFilterOptions } from "./middleware/ip-filter";
+export { originCheck, type OriginCheckOptions } from "./middleware/origin-check";
+export { serverTiming, type ServerTimingOptions } from "./middleware/server-timing";
+export { trailingSlash } from "./middleware/trailing-slash";
 export type { VaultStore, VaultEntry, TokenVaultOptions, TokenPair, TokenVault } from "./middleware/token-vault";
 
-export type { Handler, ErrorHandler, NextFunction, RouterOptions, ListenOptions, TlsOptions, CookieOptions, SendFileOptions } from "./types";
+export type { RouteParams } from "./core/route-params";
+export type { StandardSchema } from "./utils/standard-schema";
+export type { HandlerArgument, RoutePath, Validated, ValidatingHandler, QueryValues, Handler, ErrorHandler, NextFunction, RouterOptions, ListenOptions, TlsOptions, CookieOptions, SendFileOptions } from "./types";
 export type { RangeResult, RangeSpec } from "./core/request";
-export type { BunWayOptions } from "./core/app";
+export type { BunWayOptions, BunWayServer } from "./core/app";
 export type { HttpErrorOptions } from "./core/errors";
-export type { JsonOptions, UrlencodedOptions, TextOptions, RawOptions } from "./middleware/body-parser";
-export type { CorsOptions } from "./middleware/cors";
+export type { JsonOptions, BodyType, UrlencodedOptions, TextOptions, RawOptions } from "./middleware/body-parser";
+export type { CorsOptions, CorsOptionsDelegate, OriginCallback } from "./middleware/cors";
 export type { ErrorHandlerOptions } from "./middleware/error-handler";
 export type { StaticOptions } from "./middleware/static";
 export type { CookieParserOptions } from "./middleware/cookie-parser";
 export type { CompressionOptions } from "./middleware/compression";
-export type { HelmetOptions } from "./middleware/helmet";
-export type { RateLimitOptions } from "./middleware/rate-limit";
+export type { HelmetOptions, ContentSecurityPolicyOptions, HstsOptions, PermissionsPolicyOptions } from "./middleware/helmet";
+export type { RateLimitOptions, RateLimitHandler, RateLimitInfo, ExpressRateLimitStore } from "./middleware/rate-limit";
 export type { CsrfOptions } from "./middleware/csrf";
-export type { SessionOptions, SessionStore, SessionData, Session, FileStoreOptions, LegacySessionStore } from "./middleware/session";
-export type { LoggerOptions, FormatFn, TokenFn, RequestMeta, TokenRegistry } from "./middleware/logger";
+export type { SessionOptions, SessionStore, SessionData, Session, FileStoreOptions, LegacySessionStore, SessionCookieData } from "./middleware/session";
+export type { LoggerOptions, FormatFn, TokenFn, RequestMeta, TokenRegistry, Logger } from "./middleware/logger";
 export type { BunWayLogger, UploadedFile } from "./types";
-export type { UploadOptions, UploadLimits, DiskStorageOptions, FieldSpec, StorageEngine, UploadInstance, UploadFactory } from "./middleware/upload";
+export type { UploadOptions, UploadLimits, DiskStorageOptions, FieldSpec, StorageEngine, MulterStorage, UploadInstance, UploadFactory } from "./middleware/upload";
 export type { TimeoutOptions } from "./middleware/timeout";
 export type { HppOptions } from "./middleware/hpp";
 export type { ValidationSchema, ValidationOptions, ValidationError, FieldRule, ValidationSource } from "./middleware/validation";
@@ -145,7 +182,8 @@ export type { ResponseTimeOptions } from "./middleware/response-time";
 export type { RequestIdOptions } from "./middleware/request-id";
 export type { MethodOverrideOptions } from "./middleware/method-override";
 export type { FaviconOptions } from "./middleware/favicon";
-export type { JwtOptions, JwtPayload, JwtHeader, JwtAlgorithm } from "./middleware/jwt";
+export type { JwtOptions, JwtPayload, JwtHeader, JwtAlgorithm, JwtError } from "./middleware/jwt";
+export type { UnlessOptions, UnlessHandler } from "./utils/unless";
 export type { AuthUser } from "./types";
 
 // WebSocket types

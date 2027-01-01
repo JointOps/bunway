@@ -1,15 +1,15 @@
 # Express → bunway Migration Example
 
-This directory demonstrates how easy it is to migrate an Express application to bunway.
+The bunWay 2.0.0 demo uses Bun 1.4.0 or later and the local checkout. [Review middleware order](../../docs/guide/upgrade.md) before porting protected routes.
 
-## The Promise
+The same small app twice, on Express and on bunWay, to compare the code.
 
-> "If you know Express, you know bunway. Change one import line. Your app runs on Bun. Faster."
+The Task API includes application logic outside the timed handlers. The [2.0.0 benchmarks](../../docs/guide/performance.md) measured a separate app with 500 dynamic routes, a JSON endpoint and a ten-middleware chain. This example was not timed.
 
 ## What's Inside
 
 - **`express-version/`** - Full-featured Express app with auth, CRUD, uploads, sessions
-- **`bunway-version/`** - Same app migrated to bunway with minimal changes
+- **`bunway-version/`** - The same app on bunWay
 
 ## Side-by-Side Comparison
 
@@ -17,9 +17,8 @@ This directory demonstrates how easy it is to migrate an Express application to 
 
 | Express | bunway |
 |---------|--------|
-| 7+ npm packages | 3 packages |
-| express, express-session, passport, helmet, cors, express-rate-limit, cookie-parser, multer | bunway, passport, passport-local |
-| ~1.5MB node_modules | smaller `node_modules` |
+| 9 packages, plus their own dependencies | 3 packages, plus those of Passport |
+| express, express-session, passport, passport-local, helmet, cors, express-rate-limit, cookie-parser, multer | bunway, passport, passport-local |
 
 bunway implements session management, security headers, CORS, rate limiting, cookie parsing, and file uploads natively (no extra packages needed for those). `passport` and `passport-local` are still required because bunway's `passportInitialize`/`passportSession`/`passportAuthenticate` middleware drive a real Passport.js instance — they don't reimplement Passport itself.
 
@@ -51,11 +50,9 @@ app.use(passportInitialize(passport));
 app.use(passportSession(passport));
 ```
 
-**Everything else stays the same.**
+The routes and handlers are the same, apart from a few type annotations.
 
-### Features That Just Work
-
-Both versions have identical functionality:
+### In Both Versions
 
 - ✅ Passport authentication with sessions
 - ✅ CRUD operations with validation
@@ -66,13 +63,10 @@ Both versions have identical functionality:
 - ✅ Error handling (sync + async)
 - ✅ Request/response API (`req.params`, `res.json()`, etc.)
 
-### What You Gain
+### What Differs
 
-- **3-10x faster** request throughput (Bun vs Node.js)
-- **Smaller bundle** - single package vs dependency tree
-- **Automatic async error handling** - no try/catch needed
-- **Native TypeScript** - built-in, not bolted-on
-- **Faster cold start** - < 10ms vs ~100ms
+- Errors from `upload` are answered directly as JSON. With Multer they reach the error middleware
+- `passport.initialize()`, `.session()` and `.authenticate()` become functions that take `passport`
 
 ## Try It Yourself
 
@@ -81,6 +75,7 @@ Both versions have identical functionality:
 ```bash
 cd express-version
 npm install
+mkdir -p uploads   # multer does not create it here
 npm start
 ```
 
@@ -89,35 +84,26 @@ Visit http://localhost:3000
 ### Run bunway Version
 
 ```bash
-cd bunway-version
+# in the root of the repository, once: the example uses the local bunWay
+bun install && bun run prepare:dist
+
+cd examples/express-migration/bunway-version
 bun install
 bun start
 ```
 
 Visit http://localhost:3000
 
-**Same endpoints. Same behavior. Faster runtime.**
-
 ## Migration Checklist
 
-Migrating your Express app to bunway:
-
-1. ✅ Replace Express + middleware packages with `bunway`
-2. ✅ Change `import express from "express"` → `import bunway from "bunway"`
-3. ✅ Change `const app = express()` → `const app = bunway()`
-4. ✅ Update middleware: `helmet()` → `bunway.helmet()`, etc.
-5. ✅ Test your app - routes, middleware, error handling should work identically
-
-That's it. No rewrite needed.
-
-## Validation
-
-This example serves as our canary - proof that bunway delivers on the "just migrate" promise. If this example works, your Express app will too.
+1. Change `import express from "express"` to `import bunway from "bunway"`, and `express()` to `bunway()`
+2. Replace the middleware packages with the built-in ones, or keep them: those used here, `multer` included, run on bunWay too
+3. Check your packages on the [compatibility page](https://bunway.jointops.dev/guide/compatibility.html)
+4. Run your tests
 
 ## Next Steps
 
 See the [bunway documentation](https://bunway.jointops.dev) for:
 - Full API reference
 - Migration guide
-- Performance benchmarks
-- Advanced patterns
+- Compatibility with Express packages

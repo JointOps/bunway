@@ -5,10 +5,10 @@ description: Protect your bunWay server from slow or hung requests with the buil
 
 # Request Timeout
 
-`timeout()` prevents slow requests from holding connections open indefinitely. When the deadline passes, bunWay sends a 408 response and sets `req.timedout` so async handlers can bail cleanly.
+`timeout()` answers `408` when a handler takes too long, and sets `req.timedout`. The handler itself keeps running: check the flag to stop early.
 
 ::: tip Coming from Express?
-Replaces `connect-timeout`. Same `req.timedout` flag and options.
+Replaces `connect-timeout`, with the same `req.timedout`. There the status is `503` and the timeout goes to your error middleware; here the answer is sent directly. `haltOnTimedout` and `req.clearTimeout()` do not exist here. The package itself runs on bunWay too.
 :::
 
 ## Quick Start
@@ -36,7 +36,7 @@ app.get("/api/data", async (req, res) => {
 | `ms` | `number` | (required) | Timeout in milliseconds |
 | `statusCode` | `number` | `408` | HTTP status on timeout |
 | `message` | `string \| object` | `"Request Timeout"` | Response body on timeout |
-| `respond` | `boolean` | `true` | Auto-send response on timeout |
+| `respond` | `boolean` | `true` | With `false`, only `req.timedout` is set |
 | `skip` | `(req) => boolean` | — | Skip timeout for specific requests |
 
 ## Examples
@@ -61,11 +61,12 @@ app.use(timeout(5000, {
 ### Manual timeout handling
 
 ```typescript
+// Nobody answers for you: the handler has to
 app.use(timeout(5000, { respond: false }));
 
 app.get("/api", async (req, res) => {
   const result = await longOperation();
-  if (req.timedout) return;
+  if (req.timedout) return res.status(503).json({ error: "Try again later" });
   res.json(result);
 });
 ```
@@ -88,6 +89,5 @@ app.get("/process", async (req, res) => {
 
 ## Related
 
-- [Error Handling](./error-handler) — catch timeout errors in your error middleware
 - [Rate Limiting](./rate-limit) — reject abusive clients before they can cause slow requests
 - [Validation](./validation) — reject malformed requests early

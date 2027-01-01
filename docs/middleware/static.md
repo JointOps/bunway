@@ -5,7 +5,7 @@ description: Serve static files like express.static() with caching, ETags, and s
 
 # Static File Middleware
 
-Serve static files like `express.static()`—with caching, ETags, and path traversal protection.
+`serveStatic()` serves the files of a directory, with caching headers and `Range` requests.
 
 ## Quick Start
 
@@ -41,13 +41,17 @@ app.use('/static', serveStatic('assets'));
 interface StaticOptions {
   index?: string | string[] | false;  // Index files (default: 'index.html')
   dotfiles?: 'allow' | 'deny' | 'ignore';  // Dotfile handling (default: 'ignore')
-  maxAge?: number;      // Cache-Control max-age in ms (default: 0)
+  maxAge?: number | string;  // Browser cache time: ms, or '1d' (default: 0)
+  cacheControl?: boolean;    // Send Cache-Control (default: true)
+  acceptRanges?: boolean;    // Answer Range requests (default: true)
+  setHeaders?: (res, path, stat) => void;  // Change the headers of a file
   immutable?: boolean;  // Add immutable to Cache-Control (default: false)
   etag?: boolean;       // Generate ETags (default: true)
   lastModified?: boolean;  // Set Last-Modified header (default: true)
   fallthrough?: boolean;   // Pass to next middleware if not found (default: true)
   extensions?: string[];   // Try these extensions (default: [])
-  statCacheTtl?: number;   // TTL for stat cache in ms (default: 5000)
+  redirect?: boolean;      // Redirect /dir to /dir/ (default: true)
+  statCacheTtl?: number;   // How long to remember file details, in ms (default: 5000)
 }
 ```
 
@@ -68,7 +72,19 @@ app.use('/assets', serveStatic('dist/assets', {
 }));
 ```
 
+### Headers per file
+
+```ts
+app.use(serveStatic('public', {
+  setHeaders: (res, path) => {
+    if (path.endsWith('.html')) res.set('Cache-Control', 'no-cache');
+  }
+}));
+```
+
 ### ETags
+
+After a change, the old `ETag` can be sent for up to `statCacheTtl` milliseconds. Set it to `0` if you replace files while the server runs.
 
 ETags are enabled by default. The server returns `304 Not Modified` when the file hasn't changed:
 
@@ -79,7 +95,7 @@ app.use(serveStatic('public', {
 }));
 ```
 
-Disable for performance:
+To turn both off:
 
 ```ts
 app.use(serveStatic('public', {
@@ -132,7 +148,7 @@ app.use(serveStatic('public', {
 Control access to dotfiles (`.gitignore`, `.env`, etc.):
 
 ```ts
-// Ignore (default) - return 404
+// Ignore (default) - as if the file did not exist
 app.use(serveStatic('public', { dotfiles: 'ignore' }));
 
 // Deny - return 403
@@ -140,6 +156,13 @@ app.use(serveStatic('public', { dotfiles: 'deny' }));
 
 // Allow - serve them
 app.use(serveStatic('public', { dotfiles: 'allow' }));
+```
+
+The setting applies to every segment of the path, so files inside a dot directory (`/.git/config`) are covered too. That includes `/.well-known`. To publish it, mount it on its own:
+
+```ts
+app.use('/.well-known', serveStatic('public/.well-known'));
+app.use(serveStatic('public'));
 ```
 
 ## Fallthrough
@@ -158,7 +181,7 @@ With fallthrough enabled:
 
 ```ts
 app.use(serveStatic('public'));
-app.get('*', (req, res) => {
+app.get('/{*path}', (req, res) => {
   // Handle SPA routing
   res.sendFile('public/index.html');
 });
@@ -168,12 +191,7 @@ app.get('*', (req, res) => {
 
 ### Path Traversal Protection
 
-bunWay prevents path traversal attacks:
-
-```
-GET /../../../etc/passwd  → 403 Forbidden
-GET /..%2F..%2Fetc/passwd → 403 Forbidden
-```
+A path that leaves the directory, such as `/..%2F..%2Fetc/passwd`, is never served. It goes on to the next middleware, usually a 404, or gets `403` with `fallthrough: false`.
 
 ### Symlink Protection
 
@@ -185,9 +203,8 @@ Symlinks that point outside the root directory are blocked.
 // Secure static file setup
 app.use(helmet());
 app.use(serveStatic('public', {
-  dotfiles: 'deny',      // Block access to dotfiles
-  maxAge: 86400000,      // Enable caching
-  etag: true             // Enable conditional requests
+  dotfiles: 'deny',      // 403 instead of passing on
+  maxAge: 86400000
 }));
 ```
 
@@ -198,13 +215,12 @@ app.use(serveStatic('public', {
 ```ts
 const app = bunway();
 
-// Serve static assets
-app.use(serveStatic('dist', {
-  maxAge: 86400000
-}));
+// Files with a hash in their name never change
+app.use('/assets', serveStatic('dist/assets', { maxAge: 31536000000, immutable: true }));
+app.use(serveStatic('dist'));
 
 // SPA fallback
-app.get('*', (req, res) => {
+app.get('/{*path}', (req, res) => {
   res.sendFile('dist/index.html');
 });
 ```
@@ -235,13 +251,13 @@ const isDev = process.env.NODE_ENV !== 'production';
 
 app.use(serveStatic('public', {
   maxAge: isDev ? 0 : 86400000,
-  etag: !isDev
+  statCacheTtl: isDev ? 0 : 5000
 }));
 ```
 
 ## Migration from express.static()
 
-The API is nearly identical:
+The options are the same. `statCacheTtl` is an addition of bunWay.
 
 ```js
 // Express
@@ -250,7 +266,5 @@ app.use('/assets', express.static('assets', { maxAge: '1d' }));
 
 // bunWay
 app.use(serveStatic('public'));
-app.use('/assets', serveStatic('assets', { maxAge: 86400000 }));
+app.use('/assets', serveStatic('assets', { maxAge: '1d' }));
 ```
-
-Note: bunWay uses milliseconds for `maxAge` instead of a string.

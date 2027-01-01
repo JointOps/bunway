@@ -29,6 +29,12 @@ async function main() {
     throw new Error(`Version mismatch: root(${rootPkg.version}) vs dist(${distPkg.version})`);
   }
 
+  const version = (await fs.readFile(new URL('../VERSION', import.meta.url), 'utf8')).trim();
+  if (version !== distPkg.version) throw new Error('Distribution differs from VERSION');
+  if (!rootPkg.engines?.bun || distPkg.engines?.bun !== rootPkg.engines.bun) {
+    throw new Error('Missing or inconsistent Bun engine requirement');
+  }
+
   const requiredFiles = [
     'dist/index.js',
     'dist/index.d.ts',
