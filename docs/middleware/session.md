@@ -12,10 +12,13 @@ description: Express-session compatible session management for bunWay with memor
 ```ts
 import { bunway, session } from 'bunway';
 
+const envSessionSecret = process.env.SESSION_SECRET;
+if (!envSessionSecret) throw new Error("Set SESSION_SECRET");
+
 const app = bunway();
 
 app.use(session({
-  secret: process.env.SESSION_SECRET!,
+  secret: envSessionSecret,
   cookie: { maxAge: 86400000 } // 24 hours, the default
 }));
 
@@ -113,10 +116,13 @@ In-memory storage. Good for development, not for production.
 ```ts
 import { session, MemoryStore } from 'bunway';
 
+const envSessionSecret = process.env.SESSION_SECRET;
+if (!envSessionSecret) throw new Error("Set SESSION_SECRET");
+
 const store = new MemoryStore();
 
 app.use(session({
-  secret: 'my-secret',
+  secret: envSessionSecret,
   store
 }));
 ```
@@ -160,13 +166,16 @@ One file per session, for apps on a single server. The file of an expired sessio
 ```ts
 import { session, FileStore } from 'bunway';
 
+const envSessionSecret = process.env.SESSION_SECRET;
+if (!envSessionSecret) throw new Error("Set SESSION_SECRET");
+
 const store = new FileStore({
   path: './sessions',  // Directory for session files
   ttl: 86400000        // TTL in ms (default: 24 hours)
 });
 
 app.use(session({
-  secret: 'my-secret',
+  secret: envSessionSecret,
   store
 }));
 ```
@@ -212,7 +221,10 @@ Stores written for `express-session`, such as `connect-redis`, work through `fro
 ```ts
 import { session, fromExpressStore } from 'bunway';
 
-app.use(session({ secret: process.env.SESSION_SECRET!, store: fromExpressStore(expressStore) }));
+const envSessionSecret = process.env.SESSION_SECRET;
+if (!envSessionSecret) throw new Error("Set SESSION_SECRET");
+
+app.use(session({ secret: envSessionSecret, store: fromExpressStore(expressStore) }));
 ```
 
 ### Custom Store
@@ -305,8 +317,11 @@ app.get('/dashboard', requireAuth, (req, res) => {
 ### Session Expiration
 
 ```ts
+const envSessionSecret = process.env.SESSION_SECRET;
+if (!envSessionSecret) throw new Error("Set SESSION_SECRET");
+
 app.use(session({
-  secret: 'my-secret',
+  secret: envSessionSecret,
   cookie: {
     maxAge: 30 * 60 * 1000,  // 30 minutes
     secure: process.env.NODE_ENV === 'production',
@@ -320,13 +335,16 @@ app.use(session({
 ## Migration from express-session
 
 ```js
+const envSessionSecret = process.env.SESSION_SECRET;
+if (!envSessionSecret) throw new Error("Set SESSION_SECRET");
+
 // Express
 const session = require('express-session');
-app.use(session({ secret: 'my-secret' }));
+app.use(session({ secret: envSessionSecret }));
 
 // bunWay
 import { session } from 'bunway';
-app.use(session({ secret: 'my-secret' }));
+app.use(session({ secret: envSessionSecret }));
 ```
 
 Differences: `cookie.maxAge` is 24 hours by default (`express-session`: until the browser closes) and `cookie.sameSite` is `'lax'`; `secret` is required; and stores written for `express-session` go through `fromExpressStore()`. The `express-session` package itself runs on bunWay too.

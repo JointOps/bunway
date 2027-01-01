@@ -7,7 +7,7 @@ description: Which Express behaviour and npm packages work on bunWay, measured a
 
 # Compatibility
 
-For bunWay 2.0.0, the core checks compare responses to identical requests against Express 5. [Review registration order when upgrading from 1.x](./upgrade.md).
+On Bun 1.5.0 with bunWay 2.0.0, the core checks compare responses to identical requests against Express 5. [Review registration order when upgrading from 1.x](./upgrade.md).
 
 | | Same as Express |
 |---|---|
@@ -45,7 +45,9 @@ Packages that attach to a server, such as `socket.io`, `ws` and `express-ws`, ne
 
 ## Bun versions
 
-bunWay 2 requires Bun 1.4.0 or later. Known issues on unsupported Bun 1.3.14 and 1.2.23 include the following.
+bunWay 2 requires Bun 1.4.0 or later. The minimum runtime does not guarantee identical package behavior. On Linux with Bun 1.4.0, 54 of the 56 package and Node pattern checks passed. The @trpc/server and express-http-proxy checks failed on two runs. Both passed on Bun 1.5.0. Test your deployment runtime.
+
+Known issues on unsupported Bun 1.3.14 and 1.2.23 include the following.
 
 - the `cookies` package, and `cookie-session` with it, set no cookies
 - `app.close()` keeps waiting while WebSockets are open

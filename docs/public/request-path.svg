@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 240" fill="none" stroke-linejoin="round">
+  <defs>
+    <linearGradient id="cap" x2=".9" y2="1"><stop stop-color="#144b50"/><stop offset="1" stop-color="#0c232b"/></linearGradient>
+    <linearGradient id="edge"><stop stop-color="#176661"/><stop offset=".5" stop-color="#19373d"/><stop offset=".51" stop-color="#071617"/><stop offset="1" stop-color="#153338"/></linearGradient>
+    <g id="board">
+      <path d="M-80 0v14L0 54l80-40V0" fill="url(#edge)" stroke="#28746f"/>
+      <path d="M-80 0 0-40 80 0 0 40Z" fill="url(#cap)" stroke="#4fada6"/>
+      <path d="M-68 0 0-34 68 0 0 34Z" stroke="#337773"/>
+      <path d="M-64 14l16 8m5 2 5 3" stroke="#81f5d2" stroke-width="3"/>
+    </g>
+    <g id="base"><use href="#board" y="24"/><path d="M-75 19 0 56 75 19" stroke="#50f7d4" stroke-width="4"/><use href="#board"/></g>
+  </defs>
+  <path d="M5 163H715M5 125H715" stroke="#276361" stroke-width="2"/>
+  <path d="M5 144H715" stroke="#79f5d9" stroke-width="3"/>
+  <path d="M249 137l12 7-12 7m-12-14 12 7-12 7m242-14 12 7-12 7m-12-14 12 7-12 7" stroke="#99ffe9" stroke-width="3"/>
+  <use href="#base" x="120" y="132"/><use href="#base" x="360" y="132"/><use href="#base" x="600" y="132"/>
+  <g stroke="#90fbea" stroke-width="2">
+    <path d="M80 84 120 64l40 20v42l-40 20-40-20Z" fill="#197e79"/>
+    <path d="M120 104 160 84v42l-40 20Z" fill="#11544e"/>
+    <path d="M80 84l40-20 40 20-40 20Z" fill="#6ff0ce"/>
+    <path d="M97 76l40 20v18" stroke="#073b3b" stroke-width="5"/>
+  </g>
+  <g transform="translate(360 92)" stroke="#89f9d9" stroke-width="2">
+    <path d="M-45-34 0-52 45-34v23Q45 32 0 57-45 32-45-11Z" fill="#165e59"/>
+    <path d="M-39-30 0-45 39-30v19Q39 27 0 50-39 27-39-11Z" fill="#103233"/>
+    <path d="M-19 0-5 14 21-15" stroke-width="7" stroke-linecap="round"/>
+  </g>
+  <g transform="translate(600 88)" stroke="#bdbaff" stroke-width="2">
+    <path d="M-55-30 44-42 55-34V38L-44 50-55 42Z" fill="#6865ac"/>
+    <path d="M-46-22 55-34V38L-46 50Z" fill="#232742"/>
+    <path d="M-12-7q-11 0-11 11t-9 12q9 0 9 10t11 9M19-11q11-2 11 9t9 10q-9 1-9 12t-11 11" stroke-width="5"/>
+    <path d="M0 15h9" stroke-width="5"/>
+  </g>
+</svg>

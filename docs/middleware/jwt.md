@@ -13,16 +13,23 @@ Replaces `express-jwt`. The claims are on `req.auth`, as there, and on `req.user
 
 ## Quick Start
 
+Implement `verifyCredentials` in your application. Validate the input and return the authenticated user or `null`. Never accept the user ID or role from the login body.
+
 ```ts
 import { bunway, jwt, jwtSign } from 'bunway';
 
+const envJwtSecret = process.env.JWT_SECRET;
+if (!envJwtSecret) throw new Error("Set JWT_SECRET");
+
 const app = bunway();
+app.use(bunway.json());
 
-const SECRET = process.env.JWT_SECRET!; // must be a strong, private value
+const SECRET = envJwtSecret; // must be a strong, private value
 
-app.post('/login', (req, res) => {
-  // ...verify credentials...
-  const token = jwtSign({ sub: 'alice', role: 'admin' }, SECRET, { expiresIn: 3600 });
+app.post('/login', async (req, res) => {
+  const user = await verifyCredentials(req.body);
+  if (!user) return res.status(401).end();
+  const token = jwtSign({ sub: String(user.id) }, SECRET, { expiresIn: 3600 });
   res.json({ token });
 });
 
@@ -69,7 +76,10 @@ interface JwtOptions {
 To leave paths out, use `unless()` as with `express-jwt`:
 
 ```ts
-app.use(jwt({ secret: process.env.JWT_SECRET! }).unless({ path: ["/login", /^\/public\//] }));
+const envJwtSecret = process.env.JWT_SECRET;
+if (!envJwtSecret) throw new Error("Set JWT_SECRET");
+
+app.use(jwt({ secret: envJwtSecret }).unless({ path: ["/login", /^\/public\//] }));
 ```
 
 `onExpired` is called for a token whose only fault is that it has expired. Throw the error to refuse it; if you return, the request goes on with the token's claims.
@@ -85,7 +95,10 @@ Give either `secret` or `jwksUri`. Without both, `jwt()` throws at startup; with
 The simplest setup uses a single shared HMAC secret. This is the only mode `jwtSign()` supports, so it pairs naturally with tokens your own server issues:
 
 ```ts
-app.use(jwt({ secret: process.env.JWT_SECRET! }));
+const envJwtSecret = process.env.JWT_SECRET;
+if (!envJwtSecret) throw new Error("Set JWT_SECRET");
+
+app.use(jwt({ secret: envJwtSecret }));
 ```
 
 ## JWKS / Asymmetric Setup

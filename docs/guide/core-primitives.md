@@ -5,11 +5,11 @@ description: Explore bunWay's BunRequest and BunResponse helpers to understand h
 
 # Request & Response Primitives
 
-`req` and `res` have the Express API on top of Bun's `Request` and `Response`.
+`req` and `res` provide Express-style methods on top of Bun's `Request` and `Response`.
 
 ## Handler Signature
 
-Every handler receives three arguments, just like Express:
+Ordinary HTTP handlers receive three arguments. [Error handlers](/middleware/error-handler) take four arguments in the order `(err, req, res, next)`.
 
 ```ts
 app.use((req, res, next) => {

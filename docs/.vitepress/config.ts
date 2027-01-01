@@ -5,7 +5,7 @@ import type { HeadConfig } from "vitepress";
 const CANONICAL_BASE = "https://bunway.jointops.dev/";
 const SITE_TITLE = "bunWay";
 const SITE_DESCRIPTION =
-  "Express-compatible web framework for Bun. Zero dependencies, 31 built-in middleware, the (req, res, next) API you know, tested against Express 5.";
+  "Express-style routing and middleware on Bun 1.4.0 or later, with TypeScript support and no runtime dependencies.";
 
 function createCanonicalUrl(relativePath?: string): string {
   const base = CANONICAL_BASE.endsWith("/") ? CANONICAL_BASE : `${CANONICAL_BASE}/`;
@@ -25,15 +25,10 @@ export default defineConfig({
   description: SITE_DESCRIPTION,
   appearance: "force-dark",
   cleanUrls: true,
+  router: { prefetchLinks: false },
   lastUpdated: true,
   head: [
-    /* ── Fonts ────────────────────────────────────────────────── */
-    ["link", { rel: "preconnect", href: "https://fonts.googleapis.com" }],
-    ["link", { rel: "preconnect", href: "https://fonts.gstatic.com", crossorigin: "" }],
-    ["link", {
-      rel: "stylesheet",
-      href: "https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400&family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;1,400&display=swap",
-    }],
+    ["link", { rel: "preload", href: "/fonts/space-grotesk.woff2", as: "font", type: "font/woff2", crossorigin: "" }],
     /* ── Meta ─────────────────────────────────────────────────── */
     ["link", { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" }],
     ["meta", { name: "theme-color", content: "#3fc5b7" }],
@@ -68,15 +63,16 @@ export default defineConfig({
       "name": "bunWay Documentation",
       "alternateName": "bunway docs",
       "url": "https://bunway.jointops.dev",
-      "potentialAction": {
-        "@type": "SearchAction",
-        "target": "https://bunway.jointops.dev/?search={search_term_string}",
-        "query-input": "required name=search_term_string",
-      },
     })],
   ],
   sitemap: { hostname: CANONICAL_BASE },
-  transformHead({ pageData }) {
+  transformHead({ pageData, head: tags }) {
+    // VitePress 1.6 includes dynamic page imports in its preload list.
+    // shouldPreload(false) would still prefetch the walkthrough.
+    for (let i = tags.length - 1; i >= 0; i--) {
+      const [tag, attrs] = tags[i];
+      if (tag === "link" && /\/requestScene[.-]/.test(attrs.href ?? "")) tags.splice(i, 1);
+    }
     const canonical = createCanonicalUrl(pageData.relativePath);
     const head: HeadConfig[] = [["link", { rel: "canonical", href: canonical }]];
     const pageTitle = pageData.title
@@ -91,14 +87,7 @@ export default defineConfig({
     head.push(["meta", { name: "twitter:title", content: pageTitle }]);
     head.push(["meta", { name: "twitter:description", content: pageDescription }]);
 
-    // Per-page OG image routing — swap filenames once assets are created
-    const ogImage = pageData.relativePath.startsWith("guide/express")
-      ? "https://bunway.jointops.dev/og-express-migration.png"
-      : pageData.relativePath.startsWith("middleware/")
-      ? "https://bunway.jointops.dev/og-middleware.png"
-      : pageData.relativePath.startsWith("guide/")
-      ? "https://bunway.jointops.dev/og-guide.png"
-      : "https://bunway.jointops.dev/og-image.png";
+    const ogImage = CANONICAL_BASE + "og-image.png";
     head.push(["meta", { property: "og:image", content: ogImage }]);
     head.push(["meta", { property: "og:image:alt", content: "bunWay — Express API. Bun speed. Zero dependencies." }]);
     head.push(["meta", { name: "twitter:image", content: ogImage }]);
@@ -146,111 +135,118 @@ export default defineConfig({
     return head;
   },
   themeConfig: {
+    search: { provider: "local" },
     nav: [
       { text: "Docs",       link: "/guide/overview" },
-      { text: "Middleware", link: "/middleware/index" },
+      { text: "Middleware", link: "/middleware/" },
       { text: "Roadmap",    link: "/community/build-together" },
-      { text: "API",        link: "https://bunway.jointops.dev/api/index.html" },
+      { text: "API",        link: "/api/", target: "_blank" },
     ],
     outline: [2, 3],
     docFooter: { prev: "Previous", next: "Next" },
     sidebar: [
       {
-        text: "Introduction",
+        text: "Start here",
         items: [
-          { text: "Overview",              link: "/guide/overview" },
-          { text: "Getting Started",       link: "/guide/getting-started" },
-          { text: "Upgrading from 1.x",         link: "/guide/upgrade" },
-          { text: "Migrating from Express",link: "/guide/express-migration" },
-          { text: "Compatibility",         link: "/guide/compatibility" },
-          { text: "Performance",           link: "/guide/performance" },
+          { text: "First server", link: "/guide/getting-started" },
+          { text: "Framework overview", link: "/guide/overview" },
+          { text: "Upgrade from 1.x", link: "/guide/upgrade" },
         ],
       },
       {
-        text: "Core",
+        text: "Build an API",
         items: [
-          { text: "Primitives",        link: "/guide/core-primitives" },
-          { text: "Router",            link: "/guide/router" },
-          { text: "Server Lifecycle",  link: "/guide/server-lifecycle" },
-          { text: "Request & Response",link: "/guide/request-response" },
-          { text: "WebSockets",        link: "/guide/websockets" },
+          { text: "Routes & mounts", link: "/guide/router" },
+          { text: "Request & response", link: "/guide/core-primitives" },
+          { text: "Caching, ranges & streams", link: "/guide/request-response" },
+          { text: "Server lifecycle", link: "/guide/server-lifecycle" },
+          { text: "WebSockets", link: "/guide/websockets" },
+        ],
+      },
+      {
+        text: "Migration & evidence",
+        items: [
+          { text: "Move from Express", link: "/guide/express-migration" },
+          { text: "Compatibility tests", link: "/guide/compatibility" },
+          { text: "Benchmarks", link: "/guide/performance" },
         ],
       },
       {
         text: "Middleware",
         items: [
-          { text: "Overview", link: "/middleware/index" },
+          { text: "All middleware", link: "/middleware/" },
           {
-            text: "Parsing",
+            text: "Parse & validate",
             collapsed: true,
             items: [
-              { text: "Body Parsing",  link: "/middleware/body-parsing" },
-              { text: "Cookies",       link: "/middleware/cookies" },
-              { text: "File Uploads",  link: "/middleware/file-uploads" },
+              { text: "Body parsers", link: "/middleware/body-parsing" },
+              { text: "Cookies", link: "/middleware/cookies" },
+              { text: "File uploads", link: "/middleware/file-uploads" },
+              { text: "Validation", link: "/middleware/validation" },
+              { text: "Parameter pollution", link: "/middleware/hpp" },
             ],
           },
           {
-            text: "Security",
+            text: "Identity & sessions",
             collapsed: true,
             items: [
-              { text: "Authentication", link: "/middleware/auth" },
-              { text: "JWT",            link: "/middleware/jwt" },
-              { text: "Passport",       link: "/middleware/passport" },
-              { text: "Token Vault",    link: "/middleware/token-vault" },
-              { text: "CORS",           link: "/middleware/cors" },
-              { text: "Helmet",         link: "/middleware/security" },
-              { text: "CSRF",           link: "/middleware/csrf" },
-              { text: "Origin Check",   link: "/middleware/origin-check" },
-              { text: "IP Filter",      link: "/middleware/ip-filter" },
-              { text: "Rate Limiting",  link: "/middleware/rate-limit" },
-              { text: "Session",        link: "/middleware/session" },
-              { text: "HPP Protection", link: "/middleware/hpp" },
+              { text: "Choose an auth strategy", link: "/middleware/auth" },
+              { text: "Sessions", link: "/middleware/session" },
+              { text: "Passport", link: "/middleware/passport" },
+              { text: "JWT", link: "/middleware/jwt" },
+              { text: "Token vault", link: "/middleware/token-vault" },
             ],
           },
           {
-            text: "Monitoring",
+            text: "Protect routes",
             collapsed: true,
             items: [
-              { text: "Logger",        link: "/middleware/logger" },
-              { text: "Request ID",    link: "/middleware/request-id" },
-              { text: "Response Time", link: "/middleware/response-time" },
-              { text: "Server Timing", link: "/middleware/server-timing" },
+              { text: "CORS", link: "/middleware/cors" },
+              { text: "Helmet headers", link: "/middleware/security" },
+              { text: "CSRF tokens", link: "/middleware/csrf" },
+              { text: "Origin checks", link: "/middleware/origin-check" },
+              { text: "IP filtering", link: "/middleware/ip-filter" },
+              { text: "Rate limits", link: "/middleware/rate-limit" },
             ],
           },
           {
-            text: "Processing",
+            text: "Handle requests",
             collapsed: true,
             items: [
-              { text: "Timeout",         link: "/middleware/timeout" },
-              { text: "Validation",      link: "/middleware/validation" },
-              { text: "Method Override", link: "/middleware/method-override" },
-              { text: "Trailing Slash",  link: "/middleware/trailing-slash" },
-              { text: "Language",        link: "/middleware/detect-language" },
-              { text: "Error Handling",  link: "/middleware/error-handler" },
+              { text: "Method override", link: "/middleware/method-override" },
+              { text: "Trailing slashes", link: "/middleware/trailing-slash" },
+              { text: "Language detection", link: "/middleware/detect-language" },
+              { text: "Timeouts", link: "/middleware/timeout" },
+              { text: "Error handling", link: "/middleware/error-handler" },
             ],
           },
           {
-            text: "Serving",
+            text: "Serve content",
             collapsed: true,
             items: [
-              { text: "Static Files", link: "/middleware/static" },
-              { text: "Compression",  link: "/middleware/compression" },
-              { text: "Favicon",      link: "/middleware/favicon" },
-              { text: "SSE",          link: "/middleware/sse" },
+              { text: "Static files", link: "/middleware/static" },
+              { text: "Compression", link: "/middleware/compression" },
+              { text: "Favicon", link: "/middleware/favicon" },
+              { text: "Server-sent events", link: "/middleware/sse" },
+            ],
+          },
+          {
+            text: "Observe requests",
+            collapsed: true,
+            items: [
+              { text: "Logging", link: "/middleware/logger" },
+              { text: "Request IDs", link: "/middleware/request-id" },
+              { text: "Response time", link: "/middleware/response-time" },
+              { text: "Server timing", link: "/middleware/server-timing" },
             ],
           },
         ],
       },
       {
-        text: "Community",
+        text: "Project",
         items: [
-          { text: "Roadmap", link: "/community/build-together" },
-        ],
-      },
-      {
-        text: "Reference",
-        items: [
-          { text: "API Reference", link: "https://bunway.jointops.dev/api/index.html" },
+          { text: "Roadmap & contributions", link: "/community/build-together" },
+          { text: "API reference ↗", link: "/api/", target: "_blank" },
         ],
       },
     ],

@@ -58,7 +58,7 @@ throw new HttpError(500, "Database error", {
 
 ### HttpError Constructor
 
-```ts
+```text
 new HttpError(status: number, message?: string, options?: HttpErrorOptions)
 ```
 

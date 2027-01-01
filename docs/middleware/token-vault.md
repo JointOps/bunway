@@ -9,12 +9,19 @@ description: Access/refresh token issuance with rotation and reuse detection for
 
 ## Quick Start
 
+Implement `verifyCredentials` in your application. Validate the input and return the authenticated user or `null`. Never accept the user ID or role from the login body.
+
 ```ts
 import { bunway, tokenVault } from 'bunway';
 
+const envAccessSecret = process.env.ACCESS_SECRET;
+if (!envAccessSecret) throw new Error("Set ACCESS_SECRET");
+const envRefreshSecret = process.env.REFRESH_SECRET;
+if (!envRefreshSecret) throw new Error("Set REFRESH_SECRET");
+
 const vault = tokenVault({
-  accessSecret:     process.env.ACCESS_SECRET!,   // >= 32 characters
-  refreshSecret:     process.env.REFRESH_SECRET!,  // >= 32 characters
+  accessSecret:     envAccessSecret,   // >= 32 characters
+  refreshSecret:     envRefreshSecret,  // >= 32 characters
   accessExpiresIn:  900,      // 15 minutes
   refreshExpiresIn: 604800,   // 7 days
 });
@@ -23,8 +30,9 @@ const app = bunway();
 app.use(bunway.json());
 
 app.post('/auth/login', async (req, res) => {
-  // ...verify credentials...
-  const pair = await vault.issue({ sub: 'alice', role: 'admin' });
+  const user = await verifyCredentials(req.body);
+  if (!user) return res.status(401).end();
+  const pair = await vault.issue({ sub: String(user.id) });
   res.json(pair); // { accessToken, refreshToken }
 });
 
@@ -45,7 +53,10 @@ app.post('/auth/logout', async (req, res) => {
 Access tokens issued by `tokenVault()` are standard HS256 JWTs — verify them with [`jwt()`](./jwt) using the same `accessSecret`:
 
 ```ts
-app.get('/api/profile', jwt({ secret: process.env.ACCESS_SECRET! }), (req, res) => {
+const envAccessSecret = process.env.ACCESS_SECRET;
+if (!envAccessSecret) throw new Error("Set ACCESS_SECRET");
+
+app.get('/api/profile', jwt({ secret: envAccessSecret }), (req, res) => {
   res.json({ sub: req.user?.sub });
 });
 ```
@@ -80,7 +91,7 @@ If `cookie` is omitted, **cookie mode is disabled** entirely: calling `issue()`/
 
 Each method is overloaded for two calling conventions:
 
-```ts
+```text
 // Body mode — caller stores and sends back the refresh token explicitly
 issue(payload): Promise<{ accessToken, refreshToken }>
 rotate(token): Promise<{ accessToken, refreshToken }>
@@ -108,7 +119,7 @@ Every refresh token carries a unique `jti` and a `familyId` (`fid`) shared acros
 4. If the `jti` is unknown or was wiped by `revokeAll()`, `rotate()` throws `HttpError(401, "Refresh token not found or revoked")`
 5. Otherwise, a new access/refresh token pair is issued, the new refresh token's `jti` is stored under the **same** `familyId`, and the old entry stays consumed
 
-This makes `rotate()` single-use per refresh token: rotating a token, then trying to rotate the same token again, always fails and ends the login. A client that sends the same token twice at the same time, for example from two tabs, is logged out too: let only one refresh run at a time, or set `revokeOnReuse: false`. Use `onReuse` to log or report it.
+This makes `rotate()` single-use per refresh token: rotating a token, then trying to rotate the same token again, fails and revokes the refresh family by default. Previously issued access tokens can still work until expiry. A client that sends the same token twice at the same time, for example from two tabs, is logged out too: let only one refresh run at a time, or set `revokeOnReuse: false`. Use `onReuse` to log or report it.
 
 `rotate()` throws a distinct `HttpError(401, ...)` for each of: missing/invalid token, expired token, bad signature, missing `jti`/`fid`/`sub` claims, already-used token, and unknown/revoked token — all surfaced the same way via `next(err)` if you `await` it inside a try/catch and forward the error.
 

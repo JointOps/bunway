@@ -7,26 +7,17 @@ description: Discover bunWay's mission to bring Express-style routing to Bun, it
 
 bunWay 2.0.0 requires Bun 1.4.0 or later. [Upgrading from 1.x?](./upgrade.md) Move auth before protected routes first.
 
-bunway brings the Express API to Bun. The goal: **if you know Express, you know bunway**.
+bunWay runs HTTP handlers on Bun. Start with a route, add middleware in registration order and return JSON or a native `Response`.
 
-::: tip Express Compatibility
-Handlers have the `(req, res, next)` signature of Express. The [compatibility page](./compatibility.md) lists what is tested against Express 5, including what does not work.
-:::
+## Who is bunWay for?
 
-The [performance guide](./performance.md) compares the 2.0.0 candidate with an earlier PR build, bunWay 1.1.0 and Express 5.3.0 on Bun.
-
-## Who is bunway for?
-
-- **Express developers** wanting Bun's speed without learning a new API
-- **Teams** migrating Node.js apps to Bun
-- **Anyone** who prefers the battle-tested Express patterns over newer abstractions
+- **Building a new service?** [Run a server and test it](./getting-started).
+- **Moving from Express?** [Compare defaults](./express-migration) and [check your packages](./compatibility).
+- **Evaluating throughput?** [Compare workloads and read the benchmark limits](./performance).
 
 ## Goals
 
-- **Express-compatible** – same `(req, res, next)` signature, familiar middleware patterns
-- **Bun-native** – built on Bun's Fetch primitives (`Request`, `Response`, `Bun.serve`)
-- **Batteries included** – 31 middleware covering most production needs
-- **Zero dependencies** – nothing else is installed with it
+Keep the handler signature familiar while using Bun’s native HTTP server. Check the [five default differences](./compatibility#deliberate-differences) before porting an Express app.
 
 ## Current capabilities
 
@@ -46,54 +37,25 @@ The [performance guide](./performance.md) compares the 2.0.0 candidate with an e
 
 ### Built-in Middleware
 
-| Middleware       | Description                    | Express Equivalent    |
-| ---------------- | ------------------------------ | --------------------- |
-| `json()`         | JSON body parsing              | `express.json()`      |
-| `urlencoded()`   | URL-encoded body parsing       | `express.urlencoded()`|
-| `text()`         | Text body parsing              | `express.text()`      |
-| `cors()`         | CORS handling                  | `cors`                |
-| `helmet()`       | Security headers               | `helmet`              |
-| `session()`      | Session management             | `express-session`     |
-| `cookieParser()` | Cookie parsing                 | `cookie-parser`       |
-| `compression()`  | Response compression           | `compression`         |
-| `serveStatic()`  | Static file serving            | `express.static()`    |
-| `rateLimit()`    | Rate limiting                  | `express-rate-limit`  |
-| `csrf()`         | CSRF protection                | `csurf`               |
-| `logger()`       | Request logging                | `morgan`              |
-| `upload()`       | File uploads (multipart)       | `multer`              |
-| `timeout()`        | Request timeout                    | `connect-timeout`     |
-| `hpp()`            | HPP protection                     | `hpp`                 |
-| `validate()`       | Request validation                 | `express-validator`   |
-| `errorHandler()`   | Error handling                     | Custom middleware     |
-| `raw()`            | Raw binary body parsing            | `express.raw()`       |
-| `sse()`            | Server-Sent Events with heartbeat  | `express-sse`         |
-| `responseTime()`   | X-Response-Time header             | `response-time`       |
-| `requestId()`      | X-Request-Id generation            | `express-request-id`  |
-| `methodOverride()` | PUT/DELETE/PATCH from HTML forms   | `method-override`     |
-| `favicon()`        | Serve favicon.ico with ETag        | `serve-favicon`       |
-| `jwt()` / `jwtSign()` / `jwtDecode()` | Bearer JWT verification, signing, decoding | `express-jwt` |
-| `passportInitialize()` / `passportSession()` / `passportAuthenticate()` | Adapters for the real `passport` package | `passport` |
-| `ipFilter()` | Allow or refuse requests by address | `express-ipfilter` |
-| `originCheck()` | CSRF protection without tokens | — |
-| `serverTiming()` | Times in the browser's developer tools | `server-timing` |
-| `trailingSlash()` | One address per page | `express-slash` |
-| `detectLanguage()` | Choose `req.language` from query, cookie or header | — |
-| `tokenVault()`     | Access/refresh token issuance with rotation & reuse detection | Custom |
+The [middleware catalog](/middleware/) groups 31 entries, including four body parsers, the Passport adapters and the token vault helper. bunWay has no runtime package dependencies. Install any external strategies, template engines or schema libraries you choose separately.
 
 ## Quick example
 
 ```ts
 import bunway, { cors, json, helmet, session, logger } from "bunway";
 
+const envSessionSecret = process.env.SESSION_SECRET;
+if (!envSessionSecret) throw new Error("Set SESSION_SECRET");
+
 const app = bunway();
 
 // Familiar middleware stack
 app.use(logger("dev"));
-app.use(cors({ origin: true }));
+app.use(cors({ origin: "https://app.example.com" }));
 app.use(helmet());
 app.use(json());
 // Set SESSION_SECRET to a private random value before starting the app.
-app.use(session({ secret: process.env.SESSION_SECRET! }));
+app.use(session({ secret: envSessionSecret }));
 
 // Express-style routes
 app.get("/", (req, res) => res.json({ message: "Hello bunway!" }));
@@ -123,8 +85,6 @@ See [Roadmap & Contributions](../community/build-together.md) for the full pictu
 
 ## Philosophy
 
-- **Express patterns**: the API you know, without a new abstraction
-- **Community-led**: issues and discussions decide what comes next
-- **Honest about gaps**: what does not work is listed and tested
+Treat compatibility as a set of tested behaviors. Run `bun run compat` in the repository and add tests for your own routes and dependencies.
 
-Ready to build? Continue with [Getting Started](getting-started.md) or jump to the [Express Migration Guide](express-migration.md).
+For exact signatures and exported types, open the <a href="/api/" target="_blank" rel="noopener">API reference</a>.

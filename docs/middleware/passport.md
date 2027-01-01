@@ -18,6 +18,9 @@ import { bunway, passportInitialize, passportSession, passportAuthenticate, sess
 import passport from 'passport';
 import { Strategy as LocalStrategy } from 'passport-local';
 
+const envSessionSecret = process.env.SESSION_SECRET;
+if (!envSessionSecret) throw new Error("Set SESSION_SECRET");
+
 passport.use(new LocalStrategy(async (username, password, done) => {
   try {
     const user = await findUser(username);
@@ -33,7 +36,7 @@ passport.deserializeUser((id, done) => done(null, findUserById(id)));
 
 const app = bunway();
 app.use(bunway.json());
-app.use(session({ secret: process.env.SESSION_SECRET! }));
+app.use(session({ secret: envSessionSecret }));
 app.use(passportInitialize(passport));
 app.use(passportSession(passport));
 
@@ -60,7 +63,10 @@ Add app.use(bunway.passportInitialize(passport)) before your route handlers.
 If you're using session-based (rather than stateless) authentication, mount [`session()`](./session) and `passportSession()` before any route that needs `req.user` restored from a previous login — `passportSession()` reads `req.session.passport.user` and calls `passport.deserializeUser()` to populate `req.user`:
 
 ```ts
-app.use(session({ secret: process.env.SESSION_SECRET! }));
+const envSessionSecret = process.env.SESSION_SECRET;
+if (!envSessionSecret) throw new Error("Set SESSION_SECRET");
+
+app.use(session({ secret: envSessionSecret }));
 app.use(passportInitialize(passport));
 app.use(passportSession(passport));
 ```
@@ -105,7 +111,7 @@ app.post('/login', (req, res, next) => {
 
 ## `req.login()` / `req.logout()`
 
-```ts
+```text
 // Signatures
 req.login(user: AuthUser, options?: { session?: boolean }): Promise<void>;
 req.login(user: AuthUser, callback: (err?: unknown) => void): Promise<void>;

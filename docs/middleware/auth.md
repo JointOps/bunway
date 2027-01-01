@@ -17,25 +17,35 @@ bunWay ships three building blocks for authentication, each solving a different 
 
 **JWT + Token Vault** — the most common pairing for a stateless API: `tokenVault()` issues access tokens that are themselves verified by [`jwt()`](./jwt) on protected routes, plus a rotating refresh token to get new access tokens without re-authenticating.
 
+Implement `verifyCredentials` in your application. Validate the input and return the authenticated user or `null`. Never accept the user ID or role from the login body.
+
 ```ts
 import { bunway, jwt, tokenVault } from "bunway";
 
+const envAccessSecret = process.env.ACCESS_SECRET;
+if (!envAccessSecret) throw new Error("Set ACCESS_SECRET");
+const envRefreshSecret = process.env.REFRESH_SECRET;
+if (!envRefreshSecret) throw new Error("Set REFRESH_SECRET");
+
+const app = bunway();
+app.use(bunway.json());
 const vault = tokenVault({
-  accessSecret: process.env.ACCESS_SECRET!,
-  refreshSecret: process.env.REFRESH_SECRET!,
+  accessSecret: envAccessSecret,
+  refreshSecret: envRefreshSecret,
   accessExpiresIn: 900,
   refreshExpiresIn: 604800,
 });
 
 app.post("/auth/login", async (req, res) => {
-  // ...verify credentials...
-  res.json(await vault.issue({ sub: "alice" }));
+  const user = await verifyCredentials(req.body);
+  if (!user) return res.status(401).end();
+  res.json(await vault.issue({ sub: String(user.id) }));
 });
 
-app.use("/api", jwt({ secret: process.env.ACCESS_SECRET! }));
+app.use("/api", jwt({ secret: envAccessSecret }));
 ```
 
-**Passport + JWT/CSRF** — Passport handles the login strategy (e.g. `passport-local`), while `jwt()` or [`csrf()`](./csrf) protect subsequent API routes. Use Passport and JWT on different routes: both set `req.user` and `req.auth`.
+**Passport + JWT/CSRF** — Passport handles the login strategy (e.g. `passport-local`), then `jwt()` can authenticate API requests. [CSRF protection](./csrf) checks request tokens and cannot establish identity. Use Passport and JWT on different routes: both set `req.user` and `req.auth`.
 
 **Passport with sessions** — for traditional server-rendered login flows, pair Passport with [`session()`](./session): `session()` → `passportInitialize()` → `passportSession()`, in that order, so `req.user` is restored from the session on every request. `session()` must come first because both `passportSession()` and `req.login()` read and write `req.session`. See the [setup order](./passport#setup-order) note on the Passport page.
 

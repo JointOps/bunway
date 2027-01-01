@@ -1,11 +1,13 @@
 ---
 title: Middleware Overview
-description: All built-in middleware in bunWay, with the Express package each one replaces.
+description: Choose middleware for parsing, authentication, security, observability and serving content.
 ---
 
 # Middleware Overview
 
-These ship with bunWay. Each page lists where the options differ from the Express package. Many other Express packages run too, see [Compatibility](/guide/compatibility).
+The catalog counts 31 entries across 28 modules. The four body parsers count separately. Passport adapters share one entry and require Passport. Token Vault is a helper you call from routes. Compare [package compatibility](/guide/compatibility) before swapping implementations.
+
+**Order matters in 2.0.0.** Parse input before reading it. Put authentication before protected routes and mounts. Register error handlers last. [See a safe order](/guide/upgrade).
 
 ::: tip Authentication
 Choosing between JWT, Passport, and Token Vault? See the [Authentication overview](./auth) for how they compare and compose.
@@ -15,7 +17,7 @@ The [ten-middleware benchmark](../guide/performance.md) measures synchronous `ne
 
 ## Built-in Middleware
 
-| bunWay | Express Equivalent | Description |
+| bunWay | Comparable package | Description |
 |--------|-------------------|-------------|
 | [`json()`](body-parsing.md) | `express.json()` | Parse JSON request bodies |
 | [`urlencoded()`](body-parsing.md) | `express.urlencoded()` | Parse URL-encoded form data |
@@ -68,8 +70,11 @@ app.use(text());
 ```ts
 import { helmet, csrf, rateLimit } from 'bunway';
 
+const envCsrfSecret = process.env.CSRF_SECRET;
+if (!envCsrfSecret) throw new Error("Set CSRF_SECRET");
+
 app.use(helmet());
-app.use(csrf({ secret: process.env.CSRF_SECRET! }));
+app.use(csrf({ secret: envCsrfSecret }));
 app.use(rateLimit({ windowMs: 60000, max: 100 }));
 ```
 
@@ -80,8 +85,11 @@ app.use(rateLimit({ windowMs: 60000, max: 100 }));
 ```ts
 import { session } from 'bunway';
 
+const envSessionSecret = process.env.SESSION_SECRET;
+if (!envSessionSecret) throw new Error("Set SESSION_SECRET");
+
 app.use(session({
-  secret: 'my-secret',
+  secret: envSessionSecret,
   cookie: { maxAge: 86400000 }
 }));
 
@@ -125,7 +133,10 @@ app.use('/assets', serveStatic('assets', {
 ```ts
 import { cookieParser } from 'bunway';
 
-app.use(cookieParser({ secret: 'my-secret' }));
+const envCookieSecret = process.env.COOKIE_SECRET;
+if (!envCookieSecret) throw new Error("Set COOKIE_SECRET");
+
+app.use(cookieParser(envCookieSecret));
 
 app.get('/preferences', (req, res) => {
   console.log(req.cookies);        // Unsigned cookies

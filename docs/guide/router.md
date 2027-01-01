@@ -5,7 +5,7 @@ description: Paths, middleware order, sub-routers, groups, parameters and error 
 
 # Router Deep Dive
 
-Routing follows Express 5. This page covers paths, the order things run in, sub-routers and errors.
+bunWay supports Express 5 path patterns and some older forms. This page covers paths, the order things run in, sub-routers and errors.
 
 The router can index fixed prefixes in large parameterized route tables while preserving registration order. See the [500-route benchmark](./performance.md).
 
@@ -15,10 +15,15 @@ The router can index fixed prefixes in large parameterized route tables while pr
 2. **Continue or answer**: each one either answers or calls `next()`. Until it does one of them, the request waits.
 3. **Finish**: the answer goes out with the headers middleware has set, also when a handler returned its own `Response`. If nothing answered, it is a 404 or 405.
 
+::: warning Protect the mount
+In 2.0.0, put guards before protected routes and router mounts, including in Express mode. [Check the order when upgrading](./upgrade).
+:::
+
 ## Registering routes
 
 ```ts
 const app = bunway();
+app.use(bunway.json());
 
 app.get("/health", (req, res) => res.text("OK"));
 app.post("/users", (req, res) => res.created(req.body));

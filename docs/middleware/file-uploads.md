@@ -132,7 +132,7 @@ const configured = upload({
   storage: diskStorage({
     destination: './uploads',
     filename: (req, file, cb) => {
-      cb(null, `${crypto.randomUUID()}-${file.originalname}`);
+      cb(null, crypto.randomUUID());
     }
   }),
   limits: { fileSize: 5 * 1024 * 1024 },
@@ -180,7 +180,7 @@ const configured = upload({
   storage: diskStorage({
     destination: './uploads',
     filename: (req, file, cb) => {
-      const uniqueName = `${crypto.randomUUID()}-${file.originalname}`;
+      const uniqueName = crypto.randomUUID();
       cb(null, uniqueName);
     }
   })
@@ -213,7 +213,7 @@ const configured = upload({
       cb(null, dir);
     },
     filename: (req, file, cb) => {
-      cb(null, `${Date.now()}-${file.originalname}`);
+      cb(null, crypto.randomUUID());
     }
   })
 });
@@ -221,7 +221,7 @@ const configured = upload({
 
 ## File Object
 
-`originalname` has no directories in it, so it is safe to use in a file name, unless you set `preservePath: true`. The name and `mimetype` come from the client and say nothing certain about the content. Do not serve uploads from your own site without checking them.
+Generate storage names on the server. Treat `originalname` as untrusted metadata, especially with `preservePath: true`. The name and `mimetype` come from the client and say nothing certain about the content. Do not serve uploads from your own site without checking them.
 
 Each uploaded file has the following shape:
 

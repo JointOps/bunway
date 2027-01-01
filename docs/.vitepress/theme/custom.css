@@ -157,8 +157,7 @@ body {
 
 .VPNavBar {
   background: rgba(7, 8, 9, 0.88) !important;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+
   border-bottom: 1px solid var(--border) !important;
 }
 
@@ -571,10 +570,9 @@ pre code {
 ───────────────────────────────────────────────────────── */
 
 .VPNav {
-  background: rgba(7, 8, 9, 0.92) !important;
+  background: var(--bg-base) !important;
   border-bottom: 1px solid var(--border) !important;
-  backdrop-filter: blur(12px) !important;
-  -webkit-backdrop-filter: blur(12px) !important;
+
 }
 
 /* VitePress sets its own blur pseudo — remove it */
@@ -1016,7 +1014,8 @@ pre code {
   border: 1px solid var(--border) !important;
   border-radius: var(--r-md) !important;
   overflow: hidden !important;
-  display: table !important;
+  display: block !important;
+  overflow-x: auto !important;
   max-width: 100% !important;
 }
 
@@ -1381,7 +1380,7 @@ pre code {
 ───────────────────────────────────────────────────────── */
 
 .VPLocalNav {
-  background: rgba(7, 8, 9, 0.92) !important;
+  background: var(--bg-base) !important;
   border-bottom: 1px solid var(--border) !important;
   backdrop-filter: blur(12px) !important;
 }
@@ -1497,72 +1496,6 @@ pre code {
   border: none !important;
 }
 
-/* ═══════════════════════════════════════════════════════════
-   DOCS PAGE TRANSITION — Part 5
-═══════════════════════════════════════════════════════════ */
-
-@media (prefers-reduced-motion: no-preference) {
-  .VPDoc .container {
-    animation: doc-page-in 240ms cubic-bezier(0.25, 0, 0, 1) both;
-  }
-
-  @keyframes doc-page-in {
-    from { opacity: 0; }
-    to   { opacity: 1; }
-  }
-}
-
-/* ═══════════════════════════════════════════════════════════
-   SCROLL REVEAL UTILITIES — Part 5
-   Applied by useScrollReveal composable via .is-revealed class.
-═══════════════════════════════════════════════════════════ */
-
-@media (prefers-reduced-motion: no-preference) {
-  /* Single element fade-up */
-  .reveal-up {
-    opacity: 0;
-    transform: translateY(28px);
-    transition:
-      opacity   560ms cubic-bezier(0.25, 0, 0, 1),
-      transform 560ms cubic-bezier(0.25, 0, 0, 1);
-  }
-
-  .reveal-up.is-revealed {
-    opacity: 1;
-    transform: translateY(0);
-  }
-
-  /* Staggered children — wraps a grid or flex list */
-  .reveal-stagger > * {
-    opacity: 0;
-    transform: translateY(20px);
-    transition:
-      opacity   480ms cubic-bezier(0.25, 0, 0, 1),
-      transform 480ms cubic-bezier(0.25, 0, 0, 1);
-  }
-
-  .reveal-stagger.is-revealed > *:nth-child(1) { transition-delay:   0ms; }
-  .reveal-stagger.is-revealed > *:nth-child(2) { transition-delay:  80ms; }
-  .reveal-stagger.is-revealed > *:nth-child(3) { transition-delay: 160ms; }
-  .reveal-stagger.is-revealed > *:nth-child(4) { transition-delay: 240ms; }
-  .reveal-stagger.is-revealed > *:nth-child(5) { transition-delay: 320ms; }
-  .reveal-stagger.is-revealed > *:nth-child(6) { transition-delay: 400ms; }
-
-  .reveal-stagger.is-revealed > * {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-/* Reduced motion: skip reveal entirely — show all content immediately */
-@media (prefers-reduced-motion: reduce) {
-  .reveal-up,
-  .reveal-stagger > * {
-    opacity: 1 !important;
-    transform: none !important;
-    transition: none !important;
-  }
-}
 
 /* ═══════════════════════════════════════════════════════════
    FOCUS-VISIBLE — Part 5
@@ -2025,3 +1958,46 @@ html {
     grid-template-columns: 1fr;
   }
 }
+
+/* Local variable fonts keep the navigation and code legible offline. */
+@font-face { font-family: "Space Grotesk"; src: url(/fonts/space-grotesk.woff2); font-weight: 300 700; font-display: swap; }
+@font-face { font-family: Inter; src: url(/fonts/inter.woff2); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url(/fonts/jetbrains-mono.woff2); font-weight: 500; font-display: swap; }
+:root { --text-3: #a1acb5; --text-4: #94a2ae; }
+body :is(a, button, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--brand-light) !important;
+  outline-offset: 3px;
+}
+.VPSidebarItem .item .text { line-height: 1.45; }
+.VPSidebarItem .item .link { min-height: 36px; display: flex; align-items: center; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto !important; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+.VPSidebarItem .item .caret, .VPSidebarItem .item .text { color: #bdcacc; }
+.VPSidebarItem.is-active > .item .text { color: var(--brand-light); }
+.vp-doc { overflow-wrap: anywhere; }
+.vp-doc td { min-width: 9rem; }
+.vp-doc td:first-child { min-width: 7rem; }
+.VPDocFooter .pager { min-width: 0; }
+.swap-card { flex-wrap: wrap; }
+.swap-card :is(.swap-new, .swap-old) { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+.swap-card .swap-old { color: #ffa4a4 !important; }
+@media (max-width: 540px) {
+  .VPDocFooter .prev-next { grid-template-columns: minmax(0, 1fr) !important; }
+  .VPDocFooter .pager:empty { display: none; }
+}
+/* Make the navigation usable while local typefaces load. */
+.VPNavBar .content-body { background-color: var(--bg-base); }
+@media (max-width: 767px) {
+  .DocSearch-Button .DocSearch-Button-Placeholder {
+    display: block !important;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+.VPSidebar::after { display: none !important; }
+.VPDocAsideOutline .outline-link { white-space: normal; line-height: 1.5; padding-block: 5px; }

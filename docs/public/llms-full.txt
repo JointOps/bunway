@@ -2,7 +2,7 @@
 
 > **bunWay 2.0.0 requires Bun 1.4.0 or later.** Upgrading from 1.x? Register `app.use(auth)` **before** protected routes and mounts. Routes registered first can answer anonymous requests. [Review the migration checklist](https://bunway.jointops.dev/guide/upgrade.html).
 
-## Performance (unreleased 2.0.0)
+## Performance (2.0.0 candidate)
 
 The 2.0.0 candidate indexes common parameterized routes, reduces per-request allocations, shortens synchronous `next()` handling and avoids intermediate header copies for simple JSON responses.
 
@@ -20,7 +20,7 @@ https://bunway.jointops.dev/guide/performance.html
 ## When it fits
 
 bunWay suits:
-- Web servers and REST APIs on Bun with the Express API
+- Web servers and REST APIs on Bun with Express-style handlers
 - Express apps that move to Bun
 - Projects that want sessions, JWT, uploads, CORS and rate limiting without further packages
 
@@ -52,7 +52,9 @@ app.get("/", (req, res) => {
 app.listen(3000)
 ```
 
-### Production REST API
+### REST API skeleton
+
+Supply your own authorization and validated data access functions.
 
 ```typescript
 import {
@@ -60,10 +62,15 @@ import {
   session, rateLimit, errorHandler
 } from "bunway"
 
+const envSessionSecret = process.env.SESSION_SECRET;
+if (!envSessionSecret) throw new Error("Set SESSION_SECRET");
+
+
 const app = bunway()
 
 // Security & logging
-app.set("trust proxy", 1) // number of proxies in front of the app, leave out if none
+// Only behind one trusted proxy that sanitizes forwarded headers on every path:
+// app.set("trust proxy", 1)
 app.use(logger("combined"))
 app.use(helmet())
 app.use(cors({ origin: "https://myapp.com", credentials: true }))
@@ -72,7 +79,7 @@ app.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 100 }))
 // Parsing
 app.use(json({ limit: "10mb" }))
 app.use(session({
-  secret: process.env.SESSION_SECRET!,
+  secret: envSessionSecret,
   resave: false,
   saveUninitialized: false,
   cookie: { secure: true },
@@ -82,15 +89,16 @@ app.use(session({
 // Routes
 app.get("/api/health", (req, res) => res.json({ status: "ok" }))
 
+app.use("/api/users", requireAdmin) // deny unauthorized requests before the routes
 app.get("/api/users/:id", async (req, res) => {
   const user = await db.users.findById(req.params.id)
   if (!user) return res.status(404).json({ error: "User not found" })
-  res.json(user)
+  res.json({ id: user.id })
 })
 
 app.post("/api/users", async (req, res) => {
-  const user = await db.users.create(req.body)
-  res.status(201).json(user)
+  const user = await db.users.create(validateNewUser(req.body))
+  res.status(201).json({ id: user.id })
 })
 
 // Error handling, after the routes
@@ -121,7 +129,7 @@ app.post("/photos", upload.array("photos", 10), (req, res) => {
 // Disk storage
 const storage = diskStorage({
   destination: "./uploads",
-  filename: (req, file, cb) => cb(null, `${crypto.randomUUID()}-${file.originalname}`)
+  filename: (req, file, cb) => cb(null, crypto.randomUUID())
 })
 
 app.post("/documents", upload({ storage, limits: { fileSize: 50 * 1024 * 1024 } }).array("docs"), (req, res) => {
@@ -190,8 +198,8 @@ users.get("/:id", async (req, res) => {
   res.json(user)
 })
 users.post("/", async (req, res) => {
-  const user = await db.users.create(req.body)
-  res.status(201).json(user)
+  const user = await db.users.create(validateNewUser(req.body))
+  res.status(201).json({ id: user.id })
 })
 
 // Post routes with merged params
@@ -218,6 +226,9 @@ app.listen(3000)
 ```typescript
 import { bunway, json, jwt, jwtSign } from "bunway"
 
+const envJwtSecret = process.env.JWT_SECRET;
+if (!envJwtSecret) throw new Error("Set JWT_SECRET");
+
 const app = bunway()
 app.use(json())
 
@@ -226,11 +237,11 @@ app.post("/login", async (req, res) => {
   if (!user || !(await Bun.password.verify(req.body.password, user.passwordHash))) {
     return res.status(401).json({ error: "Invalid credentials" })
   }
-  res.json({ token: jwtSign({ sub: user.id }, process.env.JWT_SECRET!, { expiresIn: 3600 }) })
+  res.json({ token: jwtSign({ sub: user.id }, envJwtSecret, { expiresIn: 3600 }) })
 })
 
 // Everything below /api needs a token
-app.use("/api", jwt({ secret: process.env.JWT_SECRET! }))
+app.use("/api", jwt({ secret: envJwtSecret }))
 app.get("/api/profile", (req, res) => {
   res.json({ id: req.user?.sub })
 })
@@ -244,6 +255,9 @@ app.listen(3000)
 import { bunway, raw } from "bunway"
 import { createHmac, timingSafeEqual } from "node:crypto"
 
+const envGithubWebhookSecret = process.env.GITHUB_WEBHOOK_SECRET;
+if (!envGithubWebhookSecret) throw new Error("Set GITHUB_WEBHOOK_SECRET");
+
 const app = bunway()
 
 // Register before app.use(json()), which would read the body first
@@ -254,7 +268,7 @@ app.post("/webhook/github",
     verify: (req, res, buf) => {
       const sent = Buffer.from(req.get("x-hub-signature-256") ?? "")
       const expected = Buffer.from(
-        "sha256=" + createHmac("sha256", process.env.GITHUB_WEBHOOK_SECRET!).update(buf).digest("hex")
+        "sha256=" + createHmac("sha256", envGithubWebhookSecret).update(buf).digest("hex")
       )
       if (sent.length !== expected.length || !timingSafeEqual(sent, expected)) throw new Error("Invalid signature")
     }
@@ -304,7 +318,7 @@ res.send(42)             // Content-Type: application/json, also for booleans
 ```typescript
 app.get("/users{/:id}", handler)                  // optional part: /users and /users/42
 app.get("/files/*path", handler)                  // req.params.path is an array of segments
-app.get(/fly$/, (req, res) => { ... })           // Matches /fly, /butterfly
+app.get(/fly$/, handler)           // Matches /fly, /butterfly
 app.get(/\/users\/(?<id>\d+)/, (req, res) => {
   res.json({ id: req.params.id })                // Named capture → params
 })
@@ -363,11 +377,11 @@ app.set("jsonp callback name", "cb")
 app.get("trust proxy")          // When called with 1 arg, gets setting
 
 // Server
-app.listen(port, callback?)
+app.listen(port, callback)
 app.listen({ port, tls: { cert, key } })
 await app.close()
 app.close(callback)              // waits for running requests, closes WebSockets
-app.server                       // Bun.Server instance
+app.server                       // Bun.Server or null
 
 // WebSockets
 app.ws("/path", { open, message, close })
@@ -403,7 +417,7 @@ req.locals       // Your own data for this request
 req.get(header)             // Get request header value
 req.is(type)                // Check content type ("json", "html", etc.)
 req.accepts(...types)       // Content negotiation
-req.range(size, options?)   // Parse Range header → [{start, end}] or -1/-2
+req.range(size, options)   // Parse Range header → [{start, end}] or -1/-2
 ```
 
 ### Response Object (res)
@@ -416,8 +430,8 @@ res.text(str)                 // Send plain text
 res.html(str)                 // Send HTML
 res.jsonp(data)               // Send JSONP (configurable callback name)
 res.sendStatus(code)          // Send status with default message (e.g., 200 → "OK")
-res.sendFile(path, options?)  // Send file (auto-handles Range requests → 206)
-res.download(path, filename?) // Force file download
+res.sendFile(path, options)  // Send file (auto-handles Range requests → 206)
+res.download(path, filename) // Force file download
 res.redirect(url)             // 302 redirect
 res.redirect(status, url)     // Redirect with custom status (301, 303, etc.)
 res.end()                     // End response with no body
@@ -548,8 +562,11 @@ app.use(helmet({
 Session management with memory or file store. Stores for express-session work through `fromExpressStore()`.
 ```typescript
 import { session } from "bunway"
+const envSessionSecret = process.env.SESSION_SECRET;
+if (!envSessionSecret) throw new Error("Set SESSION_SECRET");
+
 app.use(session({
-  secret: "your-secret-key",
+  secret: envSessionSecret,
   cookie: { maxAge: 24 * 60 * 60 * 1000, secure: true, httpOnly: true },
   resave: false,
   saveUninitialized: false
@@ -572,9 +589,12 @@ app.get("/profile", (req, res) => {
 Checks `Authorization: Bearer` tokens. Claims are in `req.user` and `req.auth`. `jwt({ … }).unless({ path: ["/login"] })` leaves paths out.
 ```typescript
 import { jwt, jwtSign } from "bunway"
-const token = jwtSign({ sub: "alice", role: "admin" }, process.env.JWT_SECRET!, { expiresIn: 3600 })
-app.use("/api", jwt({ secret: process.env.JWT_SECRET! }))
-app.use("/admin", jwt({ secret: process.env.JWT_SECRET!, role: "admin" }))
+const envJwtSecret = process.env.JWT_SECRET;
+if (!envJwtSecret) throw new Error("Set JWT_SECRET");
+
+const token = jwtSign({ sub: "alice", role: "admin" }, envJwtSecret, { expiresIn: 3600 })
+app.use("/api", jwt({ secret: envJwtSecret }))
+app.use("/admin", jwt({ secret: envJwtSecret, role: "admin" }))
 app.use("/partner", jwt({ jwksUri: "https://tenant.example.com/.well-known/jwks.json", algorithms: ["RS256"], issuer: "https://tenant.example.com/" }))
 ```
 
@@ -583,7 +603,10 @@ Connects the `passport` package and its strategies.
 ```typescript
 import passport from "passport"
 import { passportInitialize, passportSession, passportAuthenticate, session } from "bunway"
-app.use(session({ secret: process.env.SESSION_SECRET! }))
+const envSessionSecret = process.env.SESSION_SECRET;
+if (!envSessionSecret) throw new Error("Set SESSION_SECRET");
+
+app.use(session({ secret: envSessionSecret }))
 app.use(passportInitialize(passport))
 app.use(passportSession(passport))
 app.post("/login", passportAuthenticate(passport, "local"), (req, res) => res.json({ id: req.user?.id }))
@@ -593,9 +616,14 @@ app.post("/login", passportAuthenticate(passport, "local"), (req, res) => res.js
 Issues access and refresh tokens. Each refresh token works once; using it again ends that login.
 ```typescript
 import { tokenVault } from "bunway"
+const envAccessSecret = process.env.ACCESS_SECRET;
+if (!envAccessSecret) throw new Error("Set ACCESS_SECRET");
+const envRefreshSecret = process.env.REFRESH_SECRET;
+if (!envRefreshSecret) throw new Error("Set REFRESH_SECRET");
+
 const vault = tokenVault({
-  accessSecret: process.env.ACCESS_SECRET!,   // at least 32 characters
-  refreshSecret: process.env.REFRESH_SECRET!, // another one
+  accessSecret: envAccessSecret,   // at least 32 characters
+  refreshSecret: envRefreshSecret, // another one
   accessExpiresIn: 900, refreshExpiresIn: 604800 // seconds
 })
 const { accessToken, refreshToken } = await vault.issue({ sub: "alice" })
@@ -617,7 +645,10 @@ logger.token("id", (req) => req.id) // your own token :id
 CSRF protection. Put `urlencoded()` or `json()` before it to use the `_csrf` body field.
 ```typescript
 import { csrf } from "bunway"
-app.use(csrf({ secret: process.env.CSRF_SECRET! })) // required
+const envCsrfSecret = process.env.CSRF_SECRET;
+if (!envCsrfSecret) throw new Error("Set CSRF_SECRET");
+
+app.use(csrf({ secret: envCsrfSecret })) // required
 // req.csrfToken() goes into the _csrf field or the x-csrf-token header.
 // The cookie is Secure: on http:// addresses other than localhost set cookie: { secure: false }
 ```
@@ -655,7 +686,10 @@ app.use("/assets", serveStatic("assets", { maxAge: 86400000, index: "index.html"
 Signed cookies. `req.cookies` works without it.
 ```typescript
 import { cookieParser } from "bunway"
-app.use(cookieParser(process.env.COOKIE_SECRET!))
+const envCookieSecret = process.env.COOKIE_SECRET;
+if (!envCookieSecret) throw new Error("Set COOKIE_SECRET");
+
+app.use(cookieParser(envCookieSecret))
 // res.cookie("id", "42", { signed: true, maxAge: 86400000 }), then req.signedCookies.id (false if changed)
 ```
 
@@ -666,7 +700,7 @@ import { upload, diskStorage } from "bunway"
 
 // Strategies:
 upload.single("fieldname")         // req.file (one file)
-upload.array("fieldname", max?)    // req.files (array)
+upload.array("fieldname", max)    // req.files (array)
 upload.fields([{ name, maxCount }]) // req.files (object)
 upload.none()                       // No files, text fields only
 upload.any()                        // Any files
@@ -674,7 +708,7 @@ upload.any()                        // Any files
 // With disk storage:
 const store = diskStorage({
   destination: "./uploads",
-  filename: (req, file, cb) => cb(null, `${crypto.randomUUID()}-${file.originalname}`)
+  filename: (req, file, cb) => cb(null, crypto.randomUUID())
 })
 const simple = upload({ dest: "./uploads" }) // random names
 const configured = upload({ storage: store, limits: { fileSize: 5 * 1024 * 1024 } })
@@ -926,6 +960,9 @@ The handler signature `(req, res, next)` is the same. Middleware and routes run 
 ### Migration example
 
 ```typescript
+const envSessionSecret = process.env.SESSION_SECRET;
+if (!envSessionSecret) throw new Error("Set SESSION_SECRET");
+
 // Express (6 packages)
 import express from "express"
 import cors from "cors"
@@ -939,7 +976,7 @@ app.use(cors())
 app.use(helmet())
 app.use(morgan("dev"))
 app.use(express.json())
-app.use(session({ secret: "s" }))
+app.use(session({ secret: envSessionSecret }))
 app.use(rateLimit({ windowMs: 900000, max: 100 }))
 
 // bunWay (1 package)
@@ -950,7 +987,7 @@ app.use(cors())
 app.use(helmet())
 app.use(logger("dev"))
 app.use(json())
-app.use(session({ secret: "s" }))
+app.use(session({ secret: envSessionSecret }))
 app.use(rateLimit({ windowMs: 900000, max: 100 }))
 
 // Routes stay as they are:
@@ -968,7 +1005,7 @@ It has 2,700+ tests, is compared with Express 5 in CI and has no production depe
 Express-style APIs with documented differences, no dependencies, types included, and 31 middleware built in.
 
 ### Can I use my existing Express middleware with bunWay?
-bunWay includes built-in equivalents for the most common Express middleware. Third-party middleware is tested against bunWay and Express 5: 56 of 56 packages and patterns work.
+bunWay includes built-in equivalents for the most common Express middleware. Third-party middleware is tested against bunWay and Express 5: 56 of 56 package and pattern checks on Bun 1.5.0 work.
 
 ### Does bunWay support TypeScript?
 Yes, natively. bunWay is written in TypeScript with strict mode. All types are included — no @types packages needed. Types include BunRequest, BunResponse, NextFunction, Router, Handler, and all middleware option types.
@@ -1022,6 +1059,6 @@ Anywhere Bun runs, for example with the `oven/bun` Docker image. Start with `bun
 - License: MIT
 - Author: JointOps (https://jointops.dev)
 - Test suite: 2,700+ tests
-- Express compatibility: 35 of 40 core checks, 56 of 56 packages and patterns, measured against Express 5
+- Express compatibility: 35 of 40 core checks, 56 of 56 package and pattern checks on Bun 1.5.0, measured against Express 5
 - Production dependencies: 0
-- Built-in middleware: 31
+- Middleware and helper catalog: 31 entries
