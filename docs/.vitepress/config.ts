@@ -72,7 +72,9 @@ export default defineConfig({
     for (let i = tags.length - 1; i >= 0; i--) {
       const [tag, attrs] = tags[i];
       if (pageData.relativePath === "index.md" && tag === "link" && attrs.href === "/fonts/space-grotesk.woff2") {
-        tags[i] = ["link", { ...attrs, href: "/fonts/inter.woff2" }];
+        // The landing page uses Inter. Let the stylesheet and hero load first.
+        tags.splice(i, 1);
+        continue;
       }
       if (tag === "link" && /\/requestScene[.-]/.test(attrs.href ?? "")) tags.splice(i, 1);
     }

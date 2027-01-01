@@ -103,7 +103,7 @@ app.use('/api', api)</code></pre>
         <span v-else role="status">Static view</span>
       </div>
       <div class="board" aria-hidden="true">
-        <img v-show="['static','loading','fallback'].includes(state)" src="/request-path.svg" width="720" height="240" alt="">
+        <img v-show="['static','loading','fallback'].includes(state)" loading="lazy" src="/request-path.svg" width="720" height="240" alt="">
         <svg v-if="denied && ['static','loading','fallback'].includes(state)" class="reject" viewBox="0 0 720 240">
           <path d="M315 58 360 40 405 58v23q0 43-45 68-45-25-45-68Z" fill="#432820" stroke="#ffbe96" stroke-width="3"/>
           <path d="M343 74l34 34m0-34-34 34" stroke="#ffbe96" stroke-width="7" stroke-linecap="round"/>
