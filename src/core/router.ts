@@ -1050,8 +1050,9 @@ export interface RouterConstructor {
 }
 
 export type Router<Inherited = Record<string, string>> = RouterClass<Inherited>;
-export const Router = function Router(options?: RouterOptions) {
-  return Reflect.construct(RouterClass, [options], new.target ?? RouterClass);
+export const Router: RouterConstructor = function (options?: RouterOptions) {
+  if (!new.target) return new Router(options);
+  return Reflect.construct(RouterClass, [options], new.target);
 } as unknown as RouterConstructor;
 Router.prototype = RouterClass.prototype;
 

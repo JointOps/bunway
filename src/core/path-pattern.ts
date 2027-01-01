@@ -235,7 +235,7 @@ export const NO_LISTS: Set<string> = new Set();
 export function regexKeys(regex: RegExp): string[] {
   const keys: string[] = [];
   let unnamed = 0;
-  for (const [, name] of regex.source.replace(/\\.|\[(?:\\.|[^\]])*\]/g, "").matchAll(/\((?!\?)|\(\?<(?![=!])(\w+)>/g)) {
+  for (const [, name] of regex.source.replace(/\\.|\[(?:\\.|[^\\\]])*\]/g, "").matchAll(/\((?!\?)|\(\?<(?![=!])(\w+)>/g)) {
     keys.push(name ?? String(unnamed++));
   }
   return keys;

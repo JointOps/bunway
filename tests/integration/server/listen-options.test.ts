@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { connect } from "node:net";
-import { bunway, json, text } from "../../../src";
+import { bunway, text } from "../../../src";
 
 const running: Array<{ stop(force?: boolean): unknown }> = [];
 afterEach(() => { for (const server of running.splice(0)) server.stop(true); });

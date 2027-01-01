@@ -232,7 +232,7 @@ describe("Chainable Routes", () => {
     it("allows fluent chaining syntax", async () => {
       const app = bunway();
 
-      const route = app
+      app
         .route("/fluent")
         .get((req, res) => res.json({ method: "GET" }))
         .post((req, res) => res.json({ method: "POST" }))

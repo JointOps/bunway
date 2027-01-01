@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach, afterEach } from "bun:test";
+import { describe, expect, it, afterEach } from "bun:test";
 import { rateLimit } from "../../../src/middleware/rate-limit";
 import type { RateLimitHandler } from "../../../src/middleware/rate-limit";
 import { BunRequest } from "../../../src/core/request";

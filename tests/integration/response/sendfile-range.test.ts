@@ -1,14 +1,17 @@
+import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "bun:test";
-import { mkdirSync, writeFileSync, rmSync } from "fs";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import bunway from "../../../src";
 
-const TEST_DIR = "/tmp/bunway-sendfile-range-test";
-const TEST_FILE = `${TEST_DIR}/sample.txt`;
 const TEST_CONTENT = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"; // 26 bytes
 
 describe("Integration: res.sendFile() range support", () => {
+  let TEST_DIR: string;
+  let TEST_FILE: string;
   beforeAll(() => {
-    mkdirSync(TEST_DIR, { recursive: true });
+    TEST_DIR = mkdtempSync(join(tmpdir(), "bunway-range-"));
+    TEST_FILE = join(TEST_DIR, "sample.txt");
     writeFileSync(TEST_FILE, TEST_CONTENT);
   });
 

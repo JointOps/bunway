@@ -1,5 +1,4 @@
 import type { BunRequest } from "../core/request";
-import { BunResponse } from "../core/response";
 import type { Handler } from "../types";
 import { ReportedPromise } from "../utils/reported-promise";
 

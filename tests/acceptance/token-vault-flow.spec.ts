@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach } from "bun:test";
 import bunway from "../../src";
 import { tokenVault, VaultMemoryStore } from "../../src/middleware/token-vault";
-import { jwt, jwtSign, jwtDecode } from "../../src/middleware/jwt";
+import { jwt } from "../../src/middleware/jwt";
 import { errorHandler } from "../../src/middleware/error-handler";
 
 const ACCESS_SECRET  = "acceptance-vault-access-32chars!!";
@@ -171,15 +171,15 @@ describe("TokenVault Acceptance — body mode", () => {
     const victimRes = await app.handle(jsonPost("/auth/refresh", { refreshToken }));
     expect(victimRes.status).toBe(200);
     const { refreshToken: victimRt2 } = await victimRes.json<any>();
+    expect(victimRt2).not.toBe(refreshToken);
 
     // Attacker reuses the original stolen token
     const attackRes = await app.handle(jsonPost("/auth/refresh", { refreshToken }));
     expect(attackRes.status).toBe(401);
     expect(reuseEvents).toHaveLength(1);
 
-    // Victim's new token is also now revoked (revokeAll was called)
-    // The default onReuse in this test only records events — it doesn't call revokeAll.
-    // This test validates onReuse FIRES; the revokeAll side-effect is tested separately.
+    const retry = await app.handle(jsonPost("/auth/refresh", { refreshToken: victimRt2 }));
+    expect(retry.status).toBe(401);
     expect(reuseEvents[0]).toBeDefined();
   });
 

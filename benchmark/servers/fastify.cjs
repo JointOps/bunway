@@ -8,7 +8,7 @@ fastify.get("/plaintext", async (request, reply) => {
 
 fastify.get("/params/:id", async (request) => ({ id: request.params.id }));
 
-fastify.get("/params/:a/:b/:c", async (request) => request.params);
+fastify.get("/params/:a/:b/:c", async ({ params: { a, b, c } }) => ({ a, b, c }));
 
 fastify.get("/db", async () => {
   await new Promise((resolve) => setTimeout(resolve, 5));

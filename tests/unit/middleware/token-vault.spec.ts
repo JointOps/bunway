@@ -182,16 +182,10 @@ describe("tokenVault.issue() — body mode", () => {
     await expect(wrongVault.rotate(refreshToken)).rejects.toBeInstanceOf(HttpError);
   });
 
-  it("access token is signed with accessSecret (wrong secret fails jwt() middleware)", () => {
-    // Verified indirectly — access token uses different alg key so jwt() with wrong secret rejects.
-    // Direct: decode header and confirm alg is HS256
-    (async () => {
-      const { accessToken } = await vault.issue({ sub: "u1" }) as any;
-      const header = JSON.parse(
-        Buffer.from(accessToken.split(".")[0], "base64url").toString("utf8")
-      );
-      expect(header.alg).toBe("HS256");
-    });
+  it("issues access tokens with an HS256 header", async () => {
+    const { accessToken } = await vault.issue({ sub: "u1" });
+    const header = JSON.parse(Buffer.from(accessToken.split(".")[0]!, "base64url").toString("utf8"));
+    expect(header.alg).toBe("HS256");
   });
 
   it("every call generates a unique jti and unique familyId", async () => {
@@ -660,7 +654,7 @@ describe("tokenVault — cookie mode", () => {
 
   it("rotate(req, res) reads cookie from req.cookies", async () => {
     const res1 = new BunResponse();
-    const { accessToken } = await vault.issue({ sub: "u1" }, res1);
+    await vault.issue({ sub: "u1" }, res1);
     const cookieHeader = getSetCookie(res1)!;
     const cookieValue = decodeURIComponent(cookieHeader.split(";")[0]!.split("=").slice(1).join("="));
     const req = makeReqWithCookie(COOKIE_NAME, encodeURIComponent(cookieValue));

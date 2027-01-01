@@ -301,6 +301,7 @@ describe("BunWayApp (Unit)", () => {
     it("should overwrite previous mountpath", () => {
       const app = new BunWayApp();
       app.mountpath = "/v1";
+      expect(app.mountpath).toBe("/v1");
       app.mountpath = "/v2";
       expect(app.mountpath).toBe("/v2");
     });

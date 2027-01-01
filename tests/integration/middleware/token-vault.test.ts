@@ -1,10 +1,9 @@
 import { describe, expect, it, beforeEach } from "bun:test";
 import { Router } from "../../../src";
 import { tokenVault, VaultMemoryStore } from "../../../src/middleware/token-vault";
-import { jwt, jwtSign, jwtDecode } from "../../../src/middleware/jwt";
+import { jwt, jwtDecode } from "../../../src/middleware/jwt";
 import { errorHandler } from "../../../src/middleware/error-handler";
 import { json } from "../../../src/middleware/body-parser";
-import { cookieParser } from "../../../src/middleware/cookie-parser";
 
 const ACCESS_SECRET  = "integration-vault-access-32chars!";
 const REFRESH_SECRET = "integration-vault-refresh-32chars";
@@ -143,8 +142,7 @@ describe("TokenVault (Integration)", () => {
   });
 
   it("logout-all → all rotates in that family rejected", async () => {
-    const { accessToken, refreshToken } = await router.handle(post("/auth/login")).then(r => r.json<any>());
-    // Inject fid into access token — we need a vault where issue() puts fid in the AT
+    const { refreshToken } = await router.handle(post("/auth/login")).then(r => r.json<any>());
     // The default integration vault doesn't put fid in the AT, so we test via the familyId directly
     const fid = jwtDecode(refreshToken)!.fid as string;
     await store.revokeFamily(fid); // simulate logout-all
