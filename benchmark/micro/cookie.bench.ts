@@ -34,7 +34,7 @@ const rawReq = new Request("http://localhost:3000/cookies", {
 group("cookies", () => {
   bench("BunRequest cookies", () => {
     const req = new BunRequest(rawReq, "/cookies");
-    req.cookies;
+    return req.cookies;
   });
 
   bench("cookieParser middleware", () => {

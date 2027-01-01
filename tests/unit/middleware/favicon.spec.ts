@@ -1,21 +1,22 @@
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { unlinkSync, writeFileSync } from "fs";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import bunway from "../../../src";
 import { favicon } from "../../../src/middleware/favicon";
 
-const FAVICON_PATH = "/tmp/bunway-test-favicon.ico";
 const FAVICON_BYTES = new Uint8Array([0, 0, 1, 0, 1, 0, 16, 16]);
+let dir: string;
+let FAVICON_PATH: string;
 
 beforeAll(() => {
+  dir = mkdtempSync(join(tmpdir(), "bunway-favicon-"));
+  FAVICON_PATH = join(dir, "favicon.ico");
   writeFileSync(FAVICON_PATH, FAVICON_BYTES);
 });
 
 afterAll(() => {
-  try {
-    unlinkSync(FAVICON_PATH);
-  } catch {
-    // Ignore cleanup failures.
-  }
+  if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
 describe("favicon middleware", () => {

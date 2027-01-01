@@ -11,16 +11,18 @@ function parseIPv4(ip: string): bigint {
 
 /** Read an address. An IPv4 address written as IPv6 ("::ffff:127.0.0.1") counts as IPv4. */
 export function parseIp(text: string): IpAddress | null {
-  const ip = text.replace(/%.*$/, "");
+  const zone = text.indexOf("%");
+  const ip = zone < 0 ? text : text.slice(0, zone);
   const version = isIP(ip);
   if (version === 0) return null;
   if (version === 4) return { bits: 32, value: parseIPv4(ip) };
 
-  const hex = ip.replace(/[\d.]+$/, (tail) => {
-    if (!tail.includes(".")) return tail;
-    const value = parseIPv4(tail);
-    return `${(value >> 16n).toString(16)}:${(value & 0xffffn).toString(16)}`;
-  });
+  let hex = ip;
+  if (ip.includes(".")) {
+    const start = ip.lastIndexOf(":") + 1;
+    const v4 = parseIPv4(ip.slice(start));
+    hex = ip.slice(0, start) + (v4 >> 16n).toString(16) + ":" + (v4 & 0xffffn).toString(16);
+  }
   const [head = "", tail] = hex.split("::");
   const left = head ? head.split(":") : [];
   const right = tail ? tail.split(":") : [];

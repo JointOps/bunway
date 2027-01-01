@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from "bun:test";
-import { mkdirSync, writeFileSync, rmSync, symlinkSync } from "fs";
+import { mkdirSync, writeFileSync, rmSync } from "fs";
 import { join } from "path";
 import { serveStatic } from "../../../src/middleware/static";
 import { BunRequest } from "../../../src/core/request";
@@ -61,6 +61,7 @@ describe("serveStatic — isPathSafe (path traversal prevention)", () => {
     const mw = serveStatic(PUBLIC, { fallthrough: false });
     const r = req("/%2e%2e/outside/secret.txt");
     const { nextCalled, response } = await dispatch(mw, r, res());
+    expect(response.statusCode).toBe(403);
     // decodeURIComponent resolves to ../ which resolve() normalises — still caught
     expect(nextCalled).toBe(false);
   });

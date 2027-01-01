@@ -9,7 +9,7 @@
  */
 
 import { spawn, type Subprocess } from "bun";
-import { existsSync, mkdirSync, writeFileSync, readFileSync } from "fs";
+import { existsSync, mkdirSync, writeFileSync } from "fs";
 import { join, dirname } from "path";
 
 // ============================================================================

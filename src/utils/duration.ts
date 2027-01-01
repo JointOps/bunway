@@ -8,7 +8,7 @@ const NAMES: Record<string, string> = {
 /** Milliseconds, given as a number or as text such as "1d", "2 hours" or "90s". */
 export function toMilliseconds(value: number | string, option: string): number {
   if (typeof value === "number" && !Number.isNaN(value)) return value;
-  const [, amount, name = "ms"] = /^\s*(\d+(?:\.\d+)?)\s*([a-z]+)?\s*$/i.exec(String(value)) ?? [];
+  const [, amount, name = "ms"] = /^(\d+(?:\.\d+)?)(?:\s*([a-z]+))?$/i.exec(String(value).trim()) ?? [];
   const unit = UNITS[NAMES[name.toLowerCase()] ?? name.toLowerCase()];
   if (amount === undefined || unit === undefined) throw new TypeError(`${option} must be milliseconds or text such as "1d", got ${JSON.stringify(value)}`);
   return Number(amount) * unit;

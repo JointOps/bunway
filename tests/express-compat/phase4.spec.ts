@@ -1,20 +1,21 @@
 import { describe, it, expect, beforeAll, afterAll } from "bun:test";
-import { existsSync, writeFileSync, unlinkSync } from "fs";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "path";
 import bunway from "../../src";
 
-const FAVICON_PATH = join(process.cwd(), "tests/express-compat/fixtures/favicon.ico");
+const FAVICON_BYTES = Buffer.alloc(16, 0);
+let dir: string;
+let FAVICON_PATH: string;
 
 beforeAll(() => {
-  if (!existsSync(FAVICON_PATH)) {
-    writeFileSync(FAVICON_PATH, Buffer.alloc(16, 0));
-  }
+  dir = mkdtempSync(join(tmpdir(), "bunway-favicon-"));
+  FAVICON_PATH = join(dir, "favicon.ico");
+  writeFileSync(FAVICON_PATH, FAVICON_BYTES);
 });
 
 afterAll(() => {
-  if (existsSync(FAVICON_PATH)) {
-    unlinkSync(FAVICON_PATH);
-  }
+  if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
 describe("Express Compatibility: Phase 4 — DX Middleware", () => {

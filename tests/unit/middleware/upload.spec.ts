@@ -626,12 +626,6 @@ describe("Upload Middleware (Unit)", () => {
       });
 
       writer.write(new Uint8Array([1, 2, 3]));
-      const endResult = await storage.createWriter(fakeReq, {
-        fieldname: "file",
-        originalname: "abort2.txt",
-        mimetype: "text/plain",
-        encoding: "7bit",
-      });
       writer.write(new Uint8Array([4, 5]));
       await writer.abort();
     });

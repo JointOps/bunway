@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { compression } from "../../../src/middleware/compression";
 import { BunRequest } from "../../../src/core/request";
 import { BunResponse } from "../../../src/core/response";
-import { brotliDecompressSync, gunzipSync, inflateSync } from "zlib";
+import { brotliDecompressSync } from "zlib";
 
 const createRequest = (
   headers: Record<string, string> = {},

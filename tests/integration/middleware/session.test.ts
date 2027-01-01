@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach, afterEach } from "bun:test";
 import { Router, session, MemoryStore, FileStore } from "../../../src";
 import { cookieParser } from "../../../src/middleware/cookie-parser";
-import { sign, signSessionId } from "../../../src/utils/crypto";
+import { signSessionId } from "../../../src/utils/crypto";
 import type { SessionStore } from "../../../src/middleware/session";
 import { SpyStore } from "../../utils/test-helpers";
 import { rm, mkdir } from "fs/promises";

@@ -5,7 +5,7 @@ import type { BunRequest } from "./request";
 import { NodeResponse, type HeaderValue } from "./node-compat";
 import { STATUS_CODES } from "node:http";
 import { existsSync, statSync } from "fs";
-import { join, extname, basename, resolve, relative, isAbsolute } from "path";
+import { join, basename, resolve, relative, isAbsolute } from "path";
 import { hasDotSegment, isInside } from "../utils/path";
 import { getBaseMimeType, getMimeType } from "../utils/mime";
 import { parseByteRange, rangeStillValid } from "../utils/range";

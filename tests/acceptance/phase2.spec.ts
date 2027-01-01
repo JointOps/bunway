@@ -1,11 +1,11 @@
-import { describe, it, expect, afterEach, beforeEach } from "bun:test";
-import { mkdirSync, writeFileSync, rmSync } from "fs";
+import { join } from "node:path";
+import { describe, it, expect, afterEach } from "bun:test";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import bunway from "../../src";
 
-const TEST_DIR = "/tmp/bunway-phase2-acceptance";
-const TEST_FILE = `${TEST_DIR}/video.bin`;
-
 describe("Acceptance: Phase 2 features (full HTTP round-trip)", () => {
+  let dir: string | undefined;
   let server: ReturnType<typeof Bun.serve> | null = null;
 
   afterEach(async () => {
@@ -13,6 +13,8 @@ describe("Acceptance: Phase 2 features (full HTTP round-trip)", () => {
       server.stop();
       server = null;
     }
+    if (dir) rmSync(dir, { recursive: true, force: true });
+    dir = undefined;
   });
 
   it("req.fresh returns 304 via real HTTP", async () => {
@@ -36,7 +38,8 @@ describe("Acceptance: Phase 2 features (full HTTP round-trip)", () => {
   });
 
   it("res.sendFile() returns 206 for Range requests via real HTTP", async () => {
-    mkdirSync(TEST_DIR, { recursive: true });
+    dir = mkdtempSync(join(tmpdir(), "bunway-phase2-"));
+    const TEST_FILE = join(dir, "video.bin");
     writeFileSync(TEST_FILE, "0123456789ABCDEF"); // 16 bytes
 
     const app = bunway();
@@ -55,7 +58,6 @@ describe("Acceptance: Phase 2 features (full HTTP round-trip)", () => {
     expect(body).toBe("01234567");
     expect(response.headers.get("Content-Range")).toBe("bytes 0-7/16");
 
-    rmSync(TEST_DIR, { recursive: true, force: true });
   });
 
   it("res.jsonp() returns JSONP via real HTTP", async () => {
@@ -126,7 +128,8 @@ describe("Acceptance: Phase 2 features (full HTTP round-trip)", () => {
   });
 
   it("res.sendFile() returns 304 for matching If-None-Match via real HTTP", async () => {
-    mkdirSync(TEST_DIR, { recursive: true });
+    dir = mkdtempSync(join(tmpdir(), "bunway-phase2-"));
+    const TEST_FILE = join(dir, "video.bin");
     writeFileSync(TEST_FILE, "0123456789ABCDEF");
 
     const etag = '"static-etag-v1"';
@@ -151,6 +154,5 @@ describe("Acceptance: Phase 2 features (full HTTP round-trip)", () => {
     });
     expect(second.status).toBe(304);
 
-    rmSync(TEST_DIR, { recursive: true, force: true });
   });
 });

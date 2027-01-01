@@ -712,7 +712,7 @@ describe("res.jsonp()", () => {
     res.setApp({ get: () => "callback", getEngine: () => undefined, locals: {} });
     res.jsonp({ x: 1 });
     // alert(1)// sanitized to alert1
-    const response = res.toResponse();
+    expect(res.toResponse().headers.get("content-type")).toBe("text/javascript; charset=utf-8");
     expect(res.get("Content-Type")).toBe("text/javascript; charset=utf-8");
   });
 

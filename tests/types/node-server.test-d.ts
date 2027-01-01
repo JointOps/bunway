@@ -17,4 +17,4 @@ app.on("mount", (parent) => { parent.get("title"); });
 app.request.who = () => "me";
 bunway.Router({ mergeParams: true }).get("/", (_req, res) => { res.send(""); });
 app.use(rateLimit({ limit: (req) => req.ip.length }), responseTime((req, _res, time) => { req.path.at(time); }));
-app.use((req) => { req.pipe(process.stdout); req.socket.remoteAddress; });
+app.use((req) => { req.pipe(process.stdout); req.socket.remoteAddress satisfies string | undefined; });

@@ -8,7 +8,7 @@
  * and res.end.
  */
 
-import { describe, it, expect, beforeEach } from "bun:test";
+import { describe, it, expect } from "bun:test";
 import passport from "passport";
 import { Strategy as LocalStrategy } from "passport-local";
 import bunway from "../../../src";
@@ -568,7 +568,7 @@ describe("passport-local Integration (real npm packages)", () => {
       expect(loginRes.status).toBe(200);
 
       const cookies = loginRes.headers.getSetCookie();
-      const sessionCookie = cookies.find(c => c.toLowerCase().includes("connect.sid=") || c.includes("bunway.sid=") || c.includes("=s%3A") || c.length > 0);
+      expect(cookies.length).toBeGreaterThan(0);
       const cookieHeader = cookies.map(c => c.split(";")[0]).join("; ");
 
       // Step 2: use session cookie on profile route
