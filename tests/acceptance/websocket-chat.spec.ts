@@ -79,7 +79,7 @@ function createChatApp() {
       );
 
       // Broadcast join to others in room
-      for (const [client, clientUser] of room) {
+      for (const client of room.keys()) {
         if (client !== ws) {
           client.send(
             JSON.stringify({
